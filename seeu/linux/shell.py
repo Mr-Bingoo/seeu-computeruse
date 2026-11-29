@@ -27,10 +27,55 @@ def _bus():
     return Gio, Gio.bus_get_sync(Gio.BusType.SESSION)
 
 
-# 只读的问话:GNOME 一时卡住(没显卡加速的机器上,新窗口刚打开那一两秒;旧 Intel Mac 虚拟机实测)超时了就再问,
+# 只读的问话:GNOME 一时卡住(没显卡加速的机器上,新窗口刚打开那一两秒;旧 Intel Mac)超时了就再问,
 # 最多再问 2 次(合计最多约 6 秒)。会动东西的(挪指针、拉前台、写剪贴板…)不重发,免得做两遍。
 READ_ONLY = {"Ping", "GetRects", "GetPointer", "GetFocus", "GetClipboard"}
 RETRY = 2
+# 小插件不在时(锁屏、被停用)org.seeu.SeeU 这个名字谁都能占:占了就能回假的「没锁屏」「窗口在这儿」、读走剪贴板、拿到挪指针的指令。
+# 所以第一次调用先核对名字的主人是 gnome-shell(核对方法跟悬浮标认「手按」同一个:floatwin.sender_is_shell),
+# 核对通过就记下它的唯一名(:1.x),之后所有调用直接发给这个唯一名,不再按公共名发(公共名中途换了主人也发不到别人那里)。
+# 唯一名发不到(gnome-shell 重启了)或那边没有这个对象(小插件被停用,比如锁屏)时清掉记下的唯一名,重新核对一次。
+_OWNER = [None]
+
+
+def _gone(ex):
+    """这次调用发不到小插件:唯一名没了,或那边没有 /org/seeu_lib/SeeU 这个对象(GDBus 对没导出的对象回 UnknownMethod「No such interface」)。
+    老版本小插件没有某个方法(UnknownMethod「No such method」)不算,照旧往外抛,调用方自己退回老方法。"""
+    m = str(ex)
+    return (any(k in m for k in ("ServiceUnknown", "NameHasNoOwner", "UnknownObject", "UnknownInterface"))
+            or ("UnknownMethod" in m and "No such interface" in m))
+
+
+def _owner_changed(Gio, bus, dest):
+    """回了 UnknownMethod:报错文字随 GLib 版本和系统语言变,不靠它认。公共名没人占了 / 换了主人 → 小插件不在了(停用、锁屏);
+    主人还是 dest → 是老版小插件缺这个方法,照旧往外抛。"""
+    try:
+        return str(_dbus_ask(Gio, bus, "GetNameOwner", NAME)) != dest
+    except Exception:   # noqa: BLE001   NameHasNoOwner 等
+        return True
+
+
+def _dbus_ask(Gio, bus, method, arg):
+    from gi.repository import GLib
+    r = bus.call_sync("org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus", method,
+                      GLib.Variant("(s)", (arg,)), None, Gio.DBusCallFlags.NONE, 500, None)
+    return r.unpack()[0]
+
+
+def _shell_owner(Gio, bus):
+    """公共名现在的主人(唯一名),核对过是 gnome-shell 才返回;名字没人占 / 主人不是 gnome-shell → NoHelper。"""
+    from gi.repository import GLib
+    from seeu.linux import floatwin
+    try:
+        owner = str(_dbus_ask(Gio, bus, "GetNameOwner", NAME))
+    except GLib.Error as ex:
+        if "NameHasNoOwner" in str(ex):
+            raise NoHelper(why_missing()) from None
+        raise RuntimeError(f"问不到 GNOME 小插件在总线上是谁:{ex}") from None
+    if not floatwin.sender_is_shell(owner, lambda snd: int(_dbus_ask(Gio, bus, "GetConnectionUnixProcessID", snd)),
+                                    lambda nm: str(_dbus_ask(Gio, bus, "GetNameOwner", nm))):
+        raise NoHelper(why_missing())
+    return owner
 
 
 def _call(method, args=None, sig=None):
@@ -38,14 +83,24 @@ def _call(method, args=None, sig=None):
     from gi.repository import GLib
     params = GLib.Variant(sig, args) if sig else None
     tries = 1 + (RETRY if method in READ_ONLY else 0)
-    for i in range(tries):
+    rechecked = False
+    i = 0
+    while True:
+        dest = _OWNER[0]
+        if not dest:
+            dest = _OWNER[0] = _shell_owner(Gio, bus)
+            rechecked = True
         try:
-            r = bus.call_sync(NAME, PATH, IFACE, method, params, None, Gio.DBusCallFlags.NO_AUTO_START, CALL_MS, None)
+            r = bus.call_sync(dest, PATH, IFACE, method, params, None, Gio.DBusCallFlags.NO_AUTO_START, CALL_MS, None)
             break
         except GLib.Error as ex:
-            if "ServiceUnknown" in str(ex) or "NameHasNoOwner" in str(ex):
-                raise NoHelper(why_missing()) from None
-            if "Timeout" in str(ex) and i + 1 < tries:
+            if _gone(ex) or ("UnknownMethod" in str(ex) and _owner_changed(Gio, bus, dest)):
+                _OWNER[0] = None
+                if rechecked:
+                    raise NoHelper(why_missing()) from None
+                continue                            # 记下的唯一名不灵了:重新核对一次再发(这次没发出去,不算重发)
+            i += 1
+            if "Timeout" in str(ex) and i < tries:
                 continue
             if "Timeout" in str(ex):
                 raise RuntimeError(f"GNOME 一直没回话(问了 {tries} 次、每次等 {CALL_MS // 1000} 秒):桌面可能正卡着,等几秒再试") from None
@@ -241,6 +296,35 @@ def is_gnome():
         "gnome" in (os.environ.get("DESKTOP_SESSION") or "").lower()
 
 
+GNOME_MIN = 45          # 小插件是新写法(ES 模块),GNOME 45 起才认;metadata.json 里 shell-version 也从 45 写起
+GNOME_OLD = ",SeeU 的 GNOME 小插件要 GNOME 45 以上(如 Ubuntu 24.04、Fedora 39、Debian 13 起),这个版本上用不了;请先升级系统"
+_GVER = []
+
+
+def gnome_version():
+    """gnome-shell --version 读出的大版本号(如 46);读不到(没装、超时、认不出)返回 None,调用方跳过版本检查。"""
+    if _GVER:
+        return _GVER[0]
+    v = None
+    try:
+        import re
+        out = subprocess.run(["gnome-shell", "--version"], capture_output=True, text=True, timeout=5).stdout
+        m = re.search(r"(\d+)(?:\.\d+)*", out or "")
+        v = int(m.group(1)) if m else None
+    except Exception:   # noqa: BLE001
+        v = None
+    _GVER.append(v)
+    return v
+
+
+def gnome_too_old():
+    """GNOME 低于 45 返回提示句(中文,打印 / 给 AI 时转英文),否则 None。"""
+    v = gnome_version() if is_gnome() else None
+    if v is not None and v < GNOME_MIN:
+        return f"GNOME 版本是 {v}" + GNOME_OLD
+    return None
+
+
 def dest_dir():
     base = os.environ.get("XDG_DATA_HOME") or os.path.expanduser("~/.local/share")
     return os.path.join(base, "gnome-shell", "extensions", UUID)
@@ -373,6 +457,9 @@ def why_missing():
     if not is_gnome():
         return ("现在的桌面不是 GNOME;SeeU Linux 版第一版只支持 GNOME(Ubuntu 默认桌面),"
                 "别的桌面拿不到窗口位置")
+    old = gnome_too_old()
+    if old:
+        return old
     if not installed():
         return "SeeU 的 GNOME 小插件还没装:运行 python3 -m seeu 检查 --fix 装上,然后注销重新登录一次"
     if not enabled():

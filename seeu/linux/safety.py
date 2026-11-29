@@ -2,7 +2,7 @@
 """SeeU Linux 版 · 安全底线(硬拦,写死、不留开关;跟 Mac / Windows 版同一套口径)。
 
 不管谁下的指令(包括网页上藏的字、AI 自己的判断),这几类一律不做,抛 Refused(动作层报 refused「这一步请你自己来」):
-  0. 🔴 锁屏 / 屏保时什么都不做(Linux 新加:实测 Cua Driver 锁屏时照样能后台写字、点按钮)。
+  0. 🔴 锁屏 / 屏保时什么都不做(Linux 新加:Cua Driver 锁屏时照样能后台写字、点按钮)。
   1. 危险打字内容:下载后直接运行、sudo / pkexec、删整个硬盘 / 家目录、格式化、抹盘、fork 炸弹。
   2. 终端类程序(GNOME 终端 / Console / Ptyxis、Konsole、xterm、kitty…):不看、不点、不写字。
   3. 系统权限 / 密码弹窗:管理员授权框(polkit)、钥匙环密码框、GPG 密码框、系统的授权确认框(截图、远程操作…由
@@ -71,6 +71,9 @@ def check_keys(key, mods=()):
         raise Refused("这是注销 / 锁屏 / 开终端一类的系统快捷键,SeeU 不按(这一步请你自己来)")
     if "alt" in m and k in ("f2",):
         raise Refused("Alt+F2 是「运行命令」框,SeeU 不按(这一步请你自己来)")
+    # Ctrl+Alt+F1~F12 切到文字控制台(那里是登录 / 命令行),跟开终端一样拦
+    if {"ctrl", "alt"} <= m and re.fullmatch(r"f([1-9]|1[0-2])", k):
+        raise Refused("Ctrl+Alt+F1~F12 会切到文字控制台(命令行登录界面),SeeU 不按(这一步请你自己来)")
 
 
 # ---------------------------------------------------------------- 打字内容
@@ -103,7 +106,7 @@ TERMINALS = {
     "qterminal": "QTerminal", "mate-terminal": "MATE 终端", "guake": "Guake", "tilda": "Tilda", "blackbox": "Black Box",
     "cosmic-term": "COSMIC 终端", "warp": "Warp", "warp-terminal": "Warp", "ghostty": "Ghostty", "hyper": "Hyper",
     "tabby": "Tabby", "deepin-terminal": "深度终端", "terminology": "Terminology", "st": "st", "urxvt": "urxvt", "rxvt": "rxvt",
-    # 复查补:名单外的终端
+    # 名单外的终端
     "sakura": "Sakura", "roxterm": "ROXTerm", "cool-retro-term": "cool-retro-term", "contour": "Contour", "rio": "Rio",
     "yakuake": "Yakuake", "mlterm": "mlterm", "eterm": "Eterm", "aterm": "aterm", "zutty": "Zutty", "st-256color": "st",
     "extraterm": "Extraterm", "termite": "Termite", "kermit": "Kermit", "xiterm": "xiterm", "lilyterm": "LilyTerm",
@@ -195,6 +198,21 @@ def why_not(win):
     if win.get("pid") in host_pids():
         return "这是正在运行 SeeU 的程序自己(防止 AI 替自己批准)"
     return None
+
+
+# 程序里嵌着的 xterm.js 终端(VS Code、Cursor 这类 Electron 程序的内置终端):收键盘的是一个隐藏的输入框,
+# AT-SPI 多半报成普通 entry / text,不是 terminal 角色。认法照 Mac 版 cdp.py 查 .xterm 的思路:
+# 控件属性 class 里带 xterm,或名字 / 描述形如「Terminal 1, bash」「Terminal input」「终端 1，bash」。
+# 🔴 这条是读代码推断的(Chromium 给 AT-SPI 的属性里有没有 class、VS Code 终端框的名字怎么报都没在真机上看过),
+# 要在虚拟机里打开 VS Code 终端,看一眼收键盘那个框报的角色、名字、描述、属性再定。
+_XTERM_NAME = re.compile(r"^\s*(terminal(\s+input|\s*\d+)|终端(\s*\d+|\s*输入)?)\s*($|[,，:：;；])", re.I)
+
+
+def looks_terminal(cls="", name="", desc=""):
+    """可写的框看着像内嵌终端(xterm.js):class 含 xterm,或名字 / 描述形如「Terminal 1, bash」「Terminal input」「终端」。"""
+    if "xterm" in str(cls or "").lower():
+        return True
+    return any(_XTERM_NAME.search(str(s)) for s in (name, desc) if s)
 
 
 def check_control(e):

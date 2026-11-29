@@ -82,7 +82,7 @@ def _plist(path):
 def _shell_kind(path):
     """(内核, 是否藏得深);不是网页壳返回 (None, False)。
     先按框架名认(cdp.kind,只看顶层 Frameworks);认不出再往里找 Chromium 的通用特征「… Helper (Renderer).app」——
-    豆包实测:Chromium 改名叫「Doubao Browser Framework」、埋在 Contents/Helpers/Doubao Browser.app 里,按名字认不出。"""
+    豆包:Chromium 改名叫「Doubao Browser Framework」、埋在 Contents/Helpers/Doubao Browser.app 里,按名字认不出。"""
     from seeu import cdp
     k = cdp.kind(path)
     if k:

@@ -15,7 +15,7 @@
 
 加 Codex(命令行和 Codex App 共用一份 %USERPROFILE%\\.codex\\config.toml,设了 CODEX_HOME 就用那个):
     python -m seeu 接入 codex      /  python -m seeu 移除 codex
-  ① 直接往 config.toml 末尾追加一节 [mcp_servers.seeu](不用 `codex mcp add`:它会重写整份文件、打乱顺序,Mac 实测);
+  ① 直接往 config.toml 末尾追加一节 [mcp_servers.seeu](不用 `codex mcp add`:它会重写整份文件、打乱顺序,Mac 上试过就是这样);
      移除时只删这一节,别的一个字不动。写完自己核对一遍,读不懂就拿备份还原。
   ② Skill 复制到 .codex\\skills\\seeu(带记号文件,移除只删带记号的)。
   ③ 试连一次。Codex 开着的话要退出再开才读得到。
@@ -91,8 +91,8 @@ EN = [
     ("Claude 桌面版:", "Claude desktop: "), ("Claude Code:", "Claude Code: "), ("Codex:", "Codex: "),
     ("没有 claude 命令", "no claude command"), ("已接 ✅", "connected ✅"), ("没装", "not installed"), ("没接", "not connected"),
     ("已有一条叫 seeu 的,不是这份 SeeU 接的", "there is an entry named seeu that this copy of SeeU didn't add"),
-    ("接入:python -m seeu 接入 claude|codex|cursor|trae|vscode    移除:python -m seeu 移除 claude|codex|cursor|trae|vscode",
-     "Connect: python -m seeu install claude|codex|cursor|trae|vscode    Remove: python -m seeu uninstall claude|codex|cursor|trae|vscode"),
+    ("接入:python -m seeu 接入 claude|codex|cursor|trae|vscode|kilo    移除:python -m seeu 移除 claude|codex|cursor|trae|vscode|kilo",
+     "Connect: python -m seeu install claude|codex|cursor|trae|vscode|kilo    Remove: python -m seeu uninstall claude|codex|cursor|trae|vscode|kilo"),
     ("① Claude 桌面版:已经接过了(", "① Claude desktop: already connected ("),
     ("① Claude 桌面版:已接上 ✅(改了 ", "① Claude desktop: connected ✅ (edited "), (",备份 ", ", backup "),
     ("   Claude 开着的话:托盘图标右键退出(要完全退出),再打开。",
@@ -137,10 +137,10 @@ EN = [
     ("· MCP 已拿掉,设置文件是接入时新建的,已删掉 ✅", "· MCP removed; the config file was created when connecting, so it was deleted ✅"),
     ("· MCP 已拿掉,设置文件恢复成接入前的原样 ✅(", "· MCP removed; the config file is back exactly as it was before connecting ✅ ("),
     ("· MCP 已拿掉(只删了 seeu 那一节,别的没动)→ ", "· MCP removed (only the seeu section was deleted, nothing else touched) → "),
-    ("认不出是在哪家 AI 里运行的,请写明:python -m seeu 接入 claude|codex|cursor|trae|vscode",
-     "Can't tell which AI client is running this; name it: python -m seeu install claude|codex|cursor|trae|vscode"),
-    ("Windows 预览版现在支持接 Claude、Codex、Cursor、Trae、VS Code:python -m seeu 接入 claude|codex|cursor|trae|vscode    移除:python -m seeu 移除 claude|codex|cursor|trae|vscode",
-     "The Windows preview can connect Claude, Codex, Cursor, Trae and VS Code: python -m seeu install claude|codex|cursor|trae|vscode    Remove: python -m seeu uninstall claude|codex|cursor|trae|vscode"),
+    ("认不出是在哪家 AI 里运行的,请写明:python -m seeu 接入 claude|codex|cursor|trae|vscode|kilo",
+     "Can't tell which AI client is running this; name it: python -m seeu install claude|codex|cursor|trae|vscode|kilo"),
+    ("Windows 预览版现在支持接 Claude、Codex、Cursor、Trae、VS Code、Kilo Code:python -m seeu 接入 claude|codex|cursor|trae|vscode|kilo    移除:python -m seeu 移除 claude|codex|cursor|trae|vscode|kilo",
+     "The Windows preview can connect Claude, Codex, Cursor, Trae, VS Code and Kilo Code: python -m seeu install claude|codex|cursor|trae|vscode|kilo    Remove: python -m seeu uninstall claude|codex|cursor|trae|vscode|kilo"),
     (QIANWEN_HOW_ZH, QIANWEN_HOW_EN), (QIANWEN_REMOVE_ZH, QIANWEN_REMOVE_EN),
 ]
 
@@ -269,7 +269,7 @@ def status():
             _pl(f"{c['label']}:已接 ✅  ({cfg})", f"{c['label']}: connected ✅  ({cfg})")
         else:
             _pl(f"{c['label']}:已有一条叫 seeu 的,不是这份 SeeU 接的  ({cfg})", f"{c['label']}: has an entry named seeu that this copy didn't add  ({cfg})")
-    _p("接入:python -m seeu 接入 claude|codex|cursor|trae|vscode    移除:python -m seeu 移除 claude|codex|cursor|trae|vscode")
+    _p("接入:python -m seeu 接入 claude|codex|cursor|trae|vscode|kilo    移除:python -m seeu 移除 claude|codex|cursor|trae|vscode|kilo")
     return 0
 
 
@@ -417,13 +417,20 @@ def _codex_skill_dir():
     return os.path.join(_codex_home(), "skills", NAME)
 
 
+def _sys32(*parts):
+    """System32 里系统程序的全路径(裸写程序名会先找当前目录,同名程序能顶替;照 ocr.py / openapp.py 的写法)。找不到退回程序名。"""
+    root = os.environ.get("SystemRoot") or r"C:\Windows"
+    p = os.path.join(root, "System32", *parts)
+    return p if os.path.exists(p) else parts[-1]
+
+
 def _codex_app():
-    """装了 Codex App(微软商店里叫 ChatGPT,包名 OpenAI.Codex)就返回版本号。虚拟机实测:刚装完、没打开过时
+    """装了 Codex App(微软商店里叫 ChatGPT,包名 OpenAI.Codex)就返回版本号。刚装完、没打开过时
     还没有 .codex 文件夹,也没有 codex 命令,只能这样认。"""
     if sys.platform != "win32":
         return None
     try:
-        r = subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command", "(Get-AppxPackage OpenAI.Codex).Version"],
+        r = subprocess.run([_sys32("WindowsPowerShell", "v1.0", "powershell.exe"), "-NoProfile", "-NonInteractive", "-Command", "(Get-AppxPackage OpenAI.Codex).Version"],
                            capture_output=True, text=True, timeout=30, creationflags=0x08000000)   # 不弹黑窗
         return r.stdout.strip() or None
     except Exception:
@@ -624,7 +631,7 @@ def uninstall_codex():
 
 # ---------------------------------------------------------------- 改 mcp.json 的三家(Cursor / Trae / VS Code;照 Mac 版 install_json)
 # 这三家没有命令行,接入 = 往它的 mcp.json 里加一条 seeu(别的不动)。root = 放服务的键(VS Code 叫 servers,别家 mcpServers)。
-# 🔴 路径是照各家公开说明 + Mac 版对应位置写的,Windows 上还没拿真客户端验收过(见 win/README.md)。
+# 🔴 路径是照各家公开说明 + Mac 版对应位置写的,Windows 上还没拿真客户端测过(见 win/README.md)。
 
 def _env(name, default):
     return os.environ.get(name) or os.path.expanduser(default)
@@ -655,14 +662,36 @@ def _json_clients():
                        hint=("VS Code 里打开 Copilot 对话(Agent 模式)。第一次用会问「信任工作区」,每个 SeeU 工具第一次用会问要不要允许,都点允许。",
                              "In VS Code open Copilot Chat (Agent mode). The first time it asks to trust the workspace, and each SeeU tool asks "
                              "for permission on first use: allow both.")),
+        # Kilo Code 是 VS Code 插件(也有命令行),设置是用户级 %USERPROFILE%\.config\kilo\kilo.jsonc 的「mcp」
+        # (同 Mac;装没装、设置在哪见 _json_app 的 kilo 分支)。插件自带的 kilo.exe 在 VS Code 底下跑 → 父进程链先碰到 kilo.exe
+        "kilo": dict(label="Kilo Code", root="mcp", procs=("kilo.exe",), cmd="kilo", get="VS Code 插件市场搜 Kilo Code(或 https://kilo.ai)",
+                     variants=[("Kilo Code", os.path.join(home_, ".config", "kilo", "kilo.jsonc"), [])],
+                     hint=("在 VS Code 里按 Ctrl+Shift+P,运行「Kilo Code: Reload Config and Skills」(或重开 VS Code),Kilo 才会读到 SeeU。",
+                           "In VS Code press Ctrl+Shift+P and run \"Kilo Code: Reload Config and Skills\" (or reopen VS Code) so Kilo picks up SeeU.")),
     }
 
 
-JSON_KEYS = ("cursor", "trae", "vscode")
+JSON_KEYS = ("cursor", "trae", "vscode", "kilo")
+
+
+def _kilo_json():
+    """Kilo 装了没 + 设置文件:已有 kilo.jsonc / kilo.json 用哪个,都没有就新建 kilo.jsonc(Kilo 自己默认写这个)。没装 (None, None)。"""
+    import glob
+    home_ = os.path.expanduser("~")
+    d = os.path.join(os.environ.get("XDG_CONFIG_HOME") or os.path.join(home_, ".config"), "kilo")   # Linux 借用这份,认 XDG
+    ext = glob.glob(os.path.join(home_, ".vscode", "extensions", "kilocode.kilo-code-*"))
+    if not (ext or shutil.which("kilo") or os.path.isdir(d)):
+        return None, None
+    for n in ("kilo.jsonc", "kilo.json"):
+        if os.path.exists(os.path.join(d, n)):
+            return "Kilo Code", os.path.join(d, n)
+    return "Kilo Code", os.path.join(d, "kilo.jsonc")
 
 
 def _json_app(key):
     """(装了的那个的显示名, 设置文件);没装 (None, None)。"""
+    if key == "kilo":
+        return _kilo_json()
     c = _json_clients()[key]
     for name, cfg, marks in c["variants"]:
         if any(os.path.exists(m) for m in marks):
@@ -682,6 +711,8 @@ def _json_read_safe(path):
 
 
 def _json_entry(key):
+    if key == "kilo":   # Kilo 的写法:command 是一整个数组,没有 args;type 叫 local(同 Mac)
+        return {"type": "local", "command": [_python(), SERVER], "enabled": True}
     return {"type": "stdio", **_entry()} if key == "vscode" else _entry()
 
 
@@ -690,7 +721,9 @@ def _json_mine(rec, entry):
     if rec:
         return True
     try:
-        return any(os.path.normcase(os.path.normpath(str(a))) == os.path.normcase(os.path.normpath(SERVER)) for a in (entry.get("args") or []))
+        cmd = entry.get("command")
+        return any(os.path.normcase(os.path.normpath(str(a))) == os.path.normcase(os.path.normpath(SERVER))
+                   for a in list(entry.get("args") or []) + (list(cmd) if isinstance(cmd, list) else []))
     except Exception:   # noqa: BLE001
         return False
 
@@ -702,7 +735,7 @@ def _pl(zh, en):
 
 
 def _other_client_hint():
-    """ZCode Windows 实测:认不出客户端时只列一键接入的几家,模型照字面列成选项问用户 →
+    """认不出客户端时只列一键接入的几家,模型照字面列成选项问用户 →
     补一段:别的 MCP 客户端直接把 SeeU 加进自己的 MCP 设置(给出 command / args)。带路径,不过对照表。"""
     snip = json.dumps({"mcpServers": {"seeu": {"command": _python(), "args": [SERVER]}}}, ensure_ascii=False)
     _pl("不在这几家(别的支持 MCP 的 AI 客户端,如 ZCode、DeepSeek、Kimi):不用问用户接哪家,直接把 SeeU 加进"
@@ -721,7 +754,7 @@ def _stop_running(procs):
           "ForEach-Object { \"$($_.ProcessId)`t$($_.CommandLine)\" }")
     try:
         from seeu.win import safety as S
-        r = subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command",
+        r = subprocess.run([_sys32("WindowsPowerShell", "v1.0", "powershell.exe"), "-NoProfile", "-NonInteractive", "-Command",
                             "[Console]::OutputEncoding=[Text.Encoding]::UTF8; " + ps],
                            capture_output=True, timeout=15, creationflags=0x08000000)
         table = S._process_table()
@@ -742,7 +775,7 @@ def _stop_running(procs):
                 break
         if hit:
             try:
-                subprocess.run(["taskkill", "/PID", pid.strip(), "/F"], capture_output=True, timeout=10, creationflags=0x08000000)
+                subprocess.run([_sys32("taskkill.exe"), "/PID", pid.strip(), "/F"], capture_output=True, timeout=10, creationflags=0x08000000)
                 n += 1
             except Exception:   # noqa: BLE001
                 pass
@@ -861,6 +894,8 @@ def _auto():
         seen.add(cur)
         parent, name = table[cur]
         n = name.lower()
+        if n in ("kilo.exe", "kilo"):              # Kilo 插件在 VS Code 里跑,不认它会被当成 VS Code(Copilot)接错地方
+            return "kilo"
         if "codex" in n:
             return "codex"
         if n.startswith("claude"):
@@ -889,7 +924,7 @@ def main(cmd, args):
     if which in ("自动", "auto"):
         which = _auto() or ""
         if not which:
-            _p("认不出是在哪家 AI 里运行的,请写明:python -m seeu 接入 claude|codex|cursor|trae|vscode")
+            _p("认不出是在哪家 AI 里运行的,请写明:python -m seeu 接入 claude|codex|cursor|trae|vscode|kilo")
             _other_client_hint()
             return 2
     if cmd in ("接入", "install"):
@@ -908,5 +943,5 @@ def main(cmd, args):
             return uninstall_codex()
         if which in JSON_KEYS:
             return uninstall_json(which)
-    _p("Windows 预览版现在支持接 Claude、Codex、Cursor、Trae、VS Code:python -m seeu 接入 claude|codex|cursor|trae|vscode    移除:python -m seeu 移除 claude|codex|cursor|trae|vscode")
+    _p("Windows 预览版现在支持接 Claude、Codex、Cursor、Trae、VS Code、Kilo Code:python -m seeu 接入 claude|codex|cursor|trae|vscode|kilo    移除:python -m seeu 移除 claude|codex|cursor|trae|vscode|kilo")
     return 2

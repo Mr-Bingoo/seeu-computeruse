@@ -17,7 +17,7 @@ import re
 import time
 
 # 自己打不开 App 的客户端(包名)。千问 5.2:跑的命令在沙箱里,打开 App 要用户批准。
-# DeepSeek Harness / Kimi Code / ZCode 照新用户路子实测时都没有正规工具,只好自己跑 `open -a`
+# DeepSeek Harness / Kimi Code / ZCode 照新用户路子都没有正规工具,只好自己跑 `open -a`
 # (Kimi 不带 -g,App 跳到前台;DeepSeek 违反「只用 seeu_」),也给。包名照本机 /Applications 里的 Info.plist。
 NEED_OPEN = {"com.alibaba.tongyi": "千问", "com.deepseek.dsh": "DeepSeek", "com.kimi.code.desktop": "Kimi Code",
              "dev.zcode.app": "ZCode"}

@@ -46,6 +46,11 @@ def check():
          f"{platform.python_version()}({platform.machine()})" if good else
          L(f"{platform.python_version()} 太旧,要 {PY_MIN[0]}.{PY_MIN[1]} 以上:到 python.org 装新版",
            f"{platform.python_version()} is too old, {PY_MIN[0]}.{PY_MIN[1]}+ is needed: install a newer one from python.org"))
+    if sys.maxsize <= 2 ** 32:
+        # 32 位 Python 上悬浮窗要用的 GetWindowLongPtrW 没有,别的几处系统调用的结构大小也按 64 位写的
+        _row(rows, BAD, L("64 位 Python", "64-bit Python"),
+             L("现在是 32 位 Python:要 64 位 Python,到 python.org 装 64 位(Windows installer (64-bit))",
+               "this is 32-bit Python: SeeU needs 64-bit Python, install the 64-bit one from python.org (Windows installer (64-bit))"))
     _row(rows, OK, "Windows", f"{platform.release()} · {platform.version()}")
 
     try:
@@ -108,6 +113,14 @@ def main(argv=None):
     from seeu import version
     print(L("SeeU 检查(Windows 预览版)· Windows 上不用开系统授权", "SeeU check (Windows preview) · no Windows permissions are needed") + "\n")
     print("  " + L(f"版本 v{version.current()}", f"Version v{version.current()}") + "\n")
+    try:                                                         # 自动检查更新查到新版就说一句(只读记录,不联网;同 Mac)
+        from seeu import upcheck
+        n = upcheck.notice()
+        if n:
+            print("  " + L(f"🆕 有新版 v{n['latest']}(可能修了 bug):{n['how']}",
+                           f"🆕 New version v{n['latest']} is out (may fix bugs): {upcheck.how_en(n)}") + "\n")
+    except Exception:   # noqa: BLE001
+        pass
     rows = check()
     w = max(_w(r["name"]) for r in rows)
     for r in rows:

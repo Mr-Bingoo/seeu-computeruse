@@ -1,0 +1,25 @@
+<!doctype html><html lang="zh"><head><meta charset="utf-8"><title>SeeU 测试 · 没有控件角色的可点文字</title>
+<style>
+body{font:15px -apple-system,sans-serif;padding:24px}
+.link{cursor:pointer;color:#06c}
+.card{cursor:pointer;border:1px solid #ccc;padding:8px;margin:8px 0;width:260px}
+.card b{display:block}
+</style></head>
+<body>
+<h2>没有控件角色的可点文字(11-28,仿魔搭设置页的 Edit)</h2>
+<p>README <span class="link" id="edit">Edit</span></p>
+<p><span onclick="out('点到了 onclick 文字')">删除这一项</span></p>
+<div class="card" id="card"><b>卡片标题</b><span>卡片里的说明文字</span></div>
+<p><button class="link" id="btn">真按钮</button> <a class="link" href="#a">真链接</a></p>
+<p class="link">手型的整段长文字,不该被当成一个可点的东西,因为它太长了。这里再多写几句话把它撑到超过八十个字,模拟网页里整块区域都是手型光标的情况,比如整个侧边栏、整张商品卡片列表、整块评论区,这些都不该算成一个按钮。</p>
+<p>普通文字,不能点</p>
+<div class="card" id="row">表格行(外层手型)<span onclick="out('点到了行里的 onclick')">行里的删除</span></div>
+<div id="grid" style="display:grid;grid-template-columns:repeat(20,28px);gap:2px"></div>
+<p id="out"></p>
+<script>
+for(let d=1;d<=120;d++){const c=document.createElement("span");c.className="link";c.textContent=d;document.getElementById("grid").appendChild(c)}
+function out(t){document.getElementById("out").textContent=t}
+document.getElementById("edit").addEventListener("click",()=>out("点到了 Edit"));
+document.getElementById("card").addEventListener("click",()=>out("点到了卡片"));
+document.getElementById("btn").addEventListener("click",()=>out("点到了真按钮"));
+</script></body></html>

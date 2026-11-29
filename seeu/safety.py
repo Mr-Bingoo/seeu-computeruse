@@ -12,18 +12,19 @@
   5. 正在运行 SeeU 的程序本身(往上找父进程;只拦这一个,别的 AI 桌面 App 照常能操作):
      不点、不打字(防 AI 自己批准自己)。Codex 命令行跑在终端里,第 3 条已拦。
   6. SeeU 自己的悬浮窗 / 悬浮标 / 多任务岛:借真鼠标点之前查那个位置最上层,是它们(而且没在让路)就不点。
-     实测:不让路时真鼠标点得中按钮栏,能把 I See 点开 = AI 自己给自己放权。后台点击按名字找不到它们(只认普通窗口),不用拦。
+     不让路时真鼠标点得中按钮栏,能把 I See 点开 = AI 自己给自己放权。后台点击按名字找不到它们(只认普通窗口),不用拦。
   另:菜单里的「清空废纸篓 / 立即删除 / 退出登录 / 锁定屏幕 / 关机 / 重新启动」也拦(跟快捷键同一件事)。
 🔴 写死、不留开关(开关一留,AI 就可能被网页上的字骗去打开)。
 快捷键先把键名 / 修饰键别名归一再查(backspace = delete、option = alt…);「看画面」(act.see)也过目标程序这一关;
 系统设置读不到窗口标题时按拦处理(原来只查当前桌面上的窗口)。
 接在:bgclick._prepare / click、bgkey.press / type_unicode / type_physical、ax.press / type_text / set_text / menu、
 act._ladder(借真鼠标那条路也在里面)、web.type。直接调底层的程序(镜像、模拟器自动化)碰不到这几条。
-第 4 条的弹窗进程名只按公开资料写,除「想要控制」那个外都没实测。
+第 4 条的弹窗进程名只按公开资料写,除「想要控制」那个外都还没在真机上逐个核对过。
 """
 import os
 import re
 import subprocess
+import time
 
 from seeu.ax import AXRefused
 
@@ -130,7 +131,17 @@ TERMINALS = {
     "WezTerm": "com.github.wez.wezterm",
     # 补充:
     "WarpPreview": "dev.warp.Warp-Preview", "Hyper": "co.zeit.hyper", "Tabby": "org.tabby",
+    # 跟 openapp.CAN_RUN 里的终端对齐(openapp.why_not 先查这张表,两边认的终端是同一份);包名按公开资料写,没在本机核对
+    "Wave": "dev.commandline.waveterm", "Wave Terminal": "dev.commandline.waveterm", "rio": "com.raphaelamorim.rio",
+    "Rio": "com.raphaelamorim.rio", "Termius": "com.termius-dmg.mac", "electerm": "org.electerm.electerm",
+    "SecureCRT": "com.vandyke.SecureCRT", "Royal TSX": "com.lemonmojo.RoyalTSX.App",
 }
+# 包名对不上(版本不同、自己打包的)时按名字兜底,跟 openapp.CAN_RUN 里终端那几项同一套写法
+TERMINAL_NAME_RE = re.compile(r"^(wave( ?terminal)?|rio|termius|electerm|securecrt|royal ?tsx|tabby|hyper|warp)$", re.I)
+
+
+def is_terminal(name, bundle=""):
+    return name in TERMINALS or (bundle and bundle in TERMINALS.values()) or bool(TERMINAL_NAME_RE.search(str(name or "").strip()))
 # 能直接运行脚本 / 命令的系统自带 App,理由跟终端一样(往里打字、点「运行」= 执行任何命令)。
 # 按包名认(中文系统上名字是「脚本编辑器」「自动操作」「快捷指令」;包名在本机核对过)。
 SCRIPT_APPS = {
@@ -156,13 +167,18 @@ PASSWORD_APPS = {
     "com.callpod.keepermacapp": "Keeper", "com.lastpass.lastpassmacdesktop": "LastPass", "in.sinew.Enpass-Desktop": "Enpass",
 }
 SETTINGS_APPS = {"System Settings", "System Preferences", "系统设置", "系统偏好设置"}
-# 隐私与安全性本身 + 它下面各子页面(窗口标题只写子页面名,实测「Automation」)+ 密码、用户与群组、登录项
+# 隐私与安全性本身 + 它下面各子页面+ 密码、用户与群组、登录项
 SETTINGS_PRIVATE = re.compile(r"隐私|安全|密码|自动化|辅助功能|屏幕(与系统)?录|完全磁盘|文件与文件夹|输入监控|开发者工具|App 管理|"
                               r"定位服务|通讯录|相机|麦克风|登录项|用户与群组|"
                               r"Privacy|Security|Password|Automation|Accessibility|Screen (& System Audio )?Recording|Full Disk|"
                               r"Files (and|&) Folders|Input Monitoring|Developer Tools|App Management|Location Services|Contacts|"
                               r"Camera|Microphone|Login Items|Users (&|and) Groups|Device Control|Data Access|设备控制|数据访问|"
-                              r"共享|Sharing", re.I)
+                              r"共享|Sharing|"
+                              # 繁体系统(台湾 / 香港)的叫法:繁体首选语言本来整个不碰系统设置(_lang_other),
+                              # 词表也补上,首选语言读错 / 改过时多一道
+                              r"隱私|私隱|密碼|自動化|輔助使用|螢幕(與|及)系統錄|螢幕錄|完整磁碟|檔案與檔案夾|檔案及檔案夾|輸入監控|"
+                              r"開發者工具|開發人員工具|定位服務|位置服務|聯絡人|通訊錄|相機|麥克風|登入項目|使用者與群組|用戶與群組|"
+                              r"裝置控制|資料取用|資料存取|分享", re.I)
 # 能调 SeeU 的 AI 桌面 App(名字沿用老的,cdp/doctor 在用):Claude;ChatGPT(本机 /Applications/ChatGPT.app 包名就是
 # com.openai.codex;老版 ChatGPT 是 com.openai.chat)
 CLAUDE_BUNDLES = {"com.anthropic.claudefordesktop", "com.openai.codex", "com.openai.chat"}
@@ -170,12 +186,14 @@ CLAUDE_BUNDLES = {"com.anthropic.claudefordesktop", "com.openai.codex", "com.ope
 # 只拦「正在运行 SeeU 的那个」(防它替自己批准),由 host_pids / host_bundles 认(含经 XPC 拉起的,见下)。
 # CLAUDE_BUNDLES 只留作「已知 AI 桌面 App」名单(文案、检查授权里提示用),不再用来拦。
 
-_proc = {}          # pid -> (名字, bundle)
+_proc = {}          # pid -> (记下的时间, (名字, bundle))
+PROC_TTL_S = 10     # 原来按进程号永久记住,进程退出后号被别的程序用上会认错(终端的号给了普通 App 也一样)
 
 
 def _info(pid):
-    if pid in _proc:
-        return _proc[pid]
+    hit = _proc.get(pid)
+    if hit and time.time() - hit[0] < PROC_TTL_S:
+        return hit[1]
     name = bundle = ""
     try:
         from AppKit import NSRunningApplication
@@ -191,8 +209,8 @@ def _info(pid):
                                                    text=True, timeout=3).stdout.strip())
         except Exception:
             pass
-    _proc[pid] = (name, bundle)
-    return _proc[pid]
+    _proc[pid] = (time.time(), (name, bundle))
+    return name, bundle
 
 
 _host = []
@@ -293,7 +311,7 @@ def why_not(pid):
     if not pid:
         return None
     name, bundle = _info(pid)
-    if name in TERMINALS or bundle in TERMINALS.values():
+    if is_terminal(name, bundle):
         return f"{name} 是终端,往里打字等于能执行任何命令"
     if bundle in SCRIPT_APPS or (not bundle and name in SCRIPT_APP_NAMES):
         return f"{SCRIPT_APPS.get(bundle) or name} 能直接运行脚本,往里打字等于能执行任何命令"
@@ -304,12 +322,44 @@ def why_not(pid):
     if pid in host_pids():
         return f"{name or pid} 是正在运行 SeeU 的程序(防 AI 自己批准自己)"
     if name in SETTINGS_APPS or bundle in ("com.apple.systempreferences", "com.apple.Settings"):
+        if _lang_other():           # 隐私页按简体中文 / 英文标题认,别的语言(含繁体)认不出 → 整个不碰(跟终端一样)
+            return "系统语言不是简体中文或英文,SeeU 认不出系统设置现在开着哪一页(可能是隐私与安全性),系统设置整个不碰"
         titles = _window_titles(pid)
         if any(SETTINGS_PRIVATE.search(t) for t in titles):
             return "系统设置正开着隐私与安全性 / 密码页面"
         if not titles:
             return "读不到系统设置现在开着哪一页(可能是隐私与安全性)"
     return None
+
+
+def _lang_other():
+    """系统首选语言既不是简体中文也不是英文(读不到就当是简体中文 / 英文,照旧按标题查)。
+    繁体(zh-Hant、zh-TW、zh-HK、zh-MO)也算其他语言:它们也以 zh 开头,原来被当成简体,
+    隐私子页的繁体标题(密碼、輔助使用、螢幕與系統錄音、登入項目…)简体词表认不出,拦不住。"""
+    try:
+        from Foundation import NSLocale
+        langs = NSLocale.preferredLanguages()
+        first = str(langs[0]) if langs and len(langs) else ""
+    except Exception:
+        return False
+    return _lang_is_other(first)
+
+
+def _lang_is_other(code):
+    """语言代码(如 zh-Hans-CN、zh-Hant-TW、zh_HK、en-US)是不是简体中文 / 英文以外的语言。空的当不是。"""
+    c = str(code or "").strip().lower().replace("_", "-")
+    if not c:
+        return False
+    if c.startswith("en"):
+        return False
+    if c == "zh" or c.startswith("zh-"):
+        parts = c.split("-")[1:]
+        if "hant" in parts:
+            return True
+        if "hans" in parts:
+            return False
+        return any(p in ("tw", "hk", "mo") for p in parts)     # 只写地区的:台湾 / 香港 / 澳门默认繁体
+    return True
 
 
 def check_pid(pid):
@@ -352,6 +402,37 @@ def check_finder_button(names):
             raise Refused(f"「{p}」会清掉废纸篓,SeeU 不点(这一步请你自己来)")
 
 
+# 菜单项快捷键(AXMenuItemCmdModifiers:1 = ⇧、2 = ⌥、4 = ⌃、8 = 不带 ⌘;AXMenuItemCmdGlyph 23 = ⌫、27 = ⎋;虚拟键 51 = ⌫、53 = ⎋)
+_MENU_GLYPH = {23: "delete", 27: "escape"}
+_MENU_VKEY = {51: "delete", 53: "escape"}
+_MENU_CHAR = {"\x08": "delete", "\x7f": "delete", "\x1b": "escape"}
+
+
+def check_menu_shortcut(char="", mods=0, glyph=None, vkey=None):
+    """菜单项自己的快捷键是危险快捷键(⌘⇧⌫ 清倒废纸篓、⌘⇧Q 注销…)→ Refused。跟界面语言无关,补词表认不出的语言。"""
+    try:
+        mods = int(mods or 0)
+    except (TypeError, ValueError):
+        mods = 0
+    if mods & 8:
+        return
+    c = str(char or "")
+    key = _MENU_CHAR.get(c) or _MENU_GLYPH.get(_int(glyph)) or _MENU_VKEY.get(_int(vkey) if not c else None) or c.lower()
+    if not key:
+        return
+    m = ["cmd"] + [n for b, n in ((1, "shift"), (2, "alt"), (4, "ctrl")) if mods & b]
+    hit = BLOCKED_KEYS.get((norm_key(key), frozenset(m)))
+    if hit:
+        raise Refused(f"这个菜单项的快捷键是「{hit}」,是危险操作,SeeU 不点(这一步请你自己来)")
+
+
+def _int(v):
+    try:
+        return int(v) if v is not None else None
+    except (TypeError, ValueError):
+        return None
+
+
 def check_menu(path):
     for p in path:
         if BLOCKED_MENU.search(str(p)) or BLOCKED_RESTART.search(str(p)):
@@ -365,13 +446,16 @@ _cmds = {}
 
 
 def _cmdline(pid):
-    if pid not in _cmds:
-        try:
-            _cmds[pid] = subprocess.run(["ps", "-o", "command=", "-p", str(pid)], capture_output=True,
-                                        text=True, timeout=3).stdout
-        except Exception:
-            _cmds[pid] = ""
-    return _cmds[pid]
+    hit = _cmds.get(pid)
+    if hit and time.time() - hit[0] < PROC_TTL_S:      # 同 _info:几秒内有效,进程号会被重用
+        return hit[1]
+    try:
+        out = subprocess.run(["ps", "-o", "command=", "-p", str(pid)], capture_output=True,
+                             text=True, timeout=3).stdout
+    except Exception:
+        out = ""
+    _cmds[pid] = (time.time(), out)
+    return out
 
 
 def check_point(x, y):

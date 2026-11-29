@@ -36,12 +36,47 @@ class WebError(cdp.CDPError):
     pass
 
 
+def _env_dirs():
+    """朋友 Win11 上系统变量 ProgramFiles / ProgramFiles(x86) 没了,expandvars 原样留下「%ProgramFiles(x86)%」
+    → Chrome / Edge 都找不到(检查也报没有)。变量缺了就用系统盘的默认位置顶上。"""
+    drive = os.environ.get("SystemDrive") or "C:"
+    local = os.environ.get("LOCALAPPDATA") or (os.environ.get("USERPROFILE") or os.path.expanduser("~")) + "\\AppData\\Local"
+    return {"ProgramFiles": os.environ.get("ProgramFiles") or drive + "\\Program Files",
+            "ProgramFiles(x86)": os.environ.get("ProgramFiles(x86)") or drive + "\\Program Files (x86)",
+            "LOCALAPPDATA": local}
+
+
+def _expand(p):
+    for k, v in _env_dirs().items():
+        p = p.replace("%" + k + "%", v)
+    return p
+
+
+def _app_path(name):
+    """系统登记的安装位置(注册表 App Paths,装 Chrome / Edge 时都会写);装在别的盘时靠它找到。拿不到就算了。"""
+    if not name:
+        return None
+    try:
+        import winreg
+    except ImportError:
+        return None
+    for root in (winreg.HKEY_CURRENT_USER, winreg.HKEY_LOCAL_MACHINE):
+        try:
+            with winreg.OpenKey(root, r"SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths" + "\\" + name) as k:
+                p = (winreg.QueryValue(k, None) or "").strip().strip('"')
+            if p and os.path.exists(p):
+                return p
+        except OSError:
+            continue
+    return None
+
+
 def _exe(browser):
     for p in BROWSERS.get(browser, []):
-        p = os.path.expandvars(p)
+        p = _expand(p)
         if os.path.exists(p):
             return p
-    return None
+    return _app_path({"chrome": "chrome.exe", "edge": "msedge.exe"}.get(browser, ""))
 
 
 def _via_edge(browser):
@@ -61,7 +96,7 @@ def _state_file(browser):
 
 def _extra_args(exe):
     """Edge 第一次起专用配置时会自动登录这台 Windows 的微软账号、开同步(「隐式登录」),
-    SeeU 的隐藏浏览器就带上了用户的账号 → Edge 加 msImplicitSignin 关掉 + --disable-sync(Win11 虚拟机实测:加了账号 0 条)。
+    SeeU 的隐藏浏览器就带上了用户的账号 → Edge 加 msImplicitSignin 关掉 + --disable-sync(Win11:加了账号 0 条)。
     只管 SeeU 自己这份;用户自己开的浏览器不受影响。Chrome 照旧。"""
     if (exe or "").replace("\\", "/").rsplit("/", 1)[-1].lower() == "msedge.exe":
         return ["--disable-features=Translate,msImplicitSignin", "--disable-sync"]
@@ -92,12 +127,19 @@ def _save(browser, d):
         json.dump(d, f)
 
 
+def _sys32(*parts):
+    """System32 里系统程序的全路径(裸写程序名会先找当前目录,同名程序能顶替;照 ocr.py / openapp.py 的写法)。找不到退回程序名。"""
+    root = os.environ.get("SystemRoot") or r"C:\Windows"
+    p = os.path.join(root, "System32", *parts)
+    return p if os.path.exists(p) else parts[-1]
+
+
 def _profile_pids(browser):
     """还占着专用配置的进程(命令行里带这份配置的路径)。Chrome 同一份配置只许一个主进程:旧的还在,新起的会把活交给它、自己退出,
     端口就永远等不到(真机:上一次没起成功留下的进程把后面全堵了)。"""
     prof = _profile(browser).lower()
     try:
-        r = subprocess.run(["powershell", "-NoProfile", "-Command",
+        r = subprocess.run([_sys32("WindowsPowerShell", "v1.0", "powershell.exe"), "-NoProfile", "-Command",
                             "Get-CimInstance Win32_Process -Filter \"Name='chrome.exe' or Name='msedge.exe'\" | "
                             "ForEach-Object { \"$($_.ProcessId)`t$($_.CommandLine)\" }"],
                            capture_output=True, text=True, timeout=20, creationflags=0x08000000)
@@ -114,7 +156,7 @@ def _profile_pids(browser):
 def _kill_profile(browser):
     pids = _profile_pids(browser)
     for pid in pids:
-        subprocess.run(["taskkill", "/pid", str(pid), "/t", "/f"], capture_output=True, timeout=10, creationflags=0x08000000)
+        subprocess.run([_sys32("taskkill.exe"), "/pid", str(pid), "/t", "/f"], capture_output=True, timeout=10, creationflags=0x08000000)
     if pids:
         time.sleep(1.0)
 
@@ -137,7 +179,7 @@ def start(browser="chrome", visible=False):
         args += ["--headless=new", "--window-size=1280,900"]
     args.append("about:blank")
     # DETACHED | BREAKAWAY_FROM_JOB | NEW_PROCESS_GROUP:脱离启动它的程序,prlctl exec 那种一结束就收掉整组的才活得下来。
-    # Codex 实测:Codex 拉起的 SeeU 在一个不许脱离的作业里,带 BREAKAWAY 直接「拒绝访问」(WinError 5)
+    # Codex 拉起的 SeeU 在一个不许脱离的作业里,带 BREAKAWAY 直接「拒绝访问」(WinError 5)
     # → 被拒就不带它再起一次(浏览器跟着 Codex 走,Codex 关掉时一起没,下次用再起)。
     try:
         p = subprocess.Popen(args, creationflags=0x00000008 | 0x01000000 | 0x00000200, close_fds=True)
@@ -178,7 +220,7 @@ def stop(browser="chrome"):
 
 
 def show(browser="chrome"):
-    """用户要登录时:把专用那份开成普通窗口(会出现在桌面上,只在用户要求时调)。"""
+    """要登录网站时:把专用那份开成普通窗口(会出现在桌面上,只在要登录时调)。"""
     return start(browser, visible=True)
 
 

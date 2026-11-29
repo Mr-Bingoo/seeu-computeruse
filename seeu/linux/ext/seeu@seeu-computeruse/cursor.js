@@ -1,4 +1,4 @@
-// SeeU 代理光标(Linux 版,11-18):跟 Mac 版 seeu_lib/cursor_overlay.py、Windows 版 seeu/win/cursor.py 同一套样子和数字。
+// SeeU 代理光标(Linux 版):跟 Mac 版 seeu_lib/cursor_overlay.py、Windows 版 seeu/win/cursor.py 同一套样子和数字。
 //   - 后台模式 = 紫色 + 「SeeU」;借用户鼠标键盘 = 亮橙 + 署名。颜色由 SeeU 传(读 设置.json)。
 //   - 箭头白描边、身后一团光晕、右下角名牌胶囊;移动走一条弧线、到点冲过一点再回、按速度倾斜;点击时箭头缩一下 + 一圈波纹。
 //   - 停下 5 秒后原地呼吸(放大 18%)、每 3 次呼吸扫一道反光、尖端闪一下;60 秒没动作淡出。
@@ -16,13 +16,13 @@ const MOVE_S = 0.28, MOVE_MAX_S = 0.65;
 const RING_S = 0.45, FADE_AFTER_S = 60;
 const ARC_K = 0.22, ARC_MAX = 90, OVERSHOOT = 1.25;
 const TILT_K = 0.04, TILT_MAX = 0.35, GLOW_R = 30;
-const GLOW_K = 0.55;     // 光晕浓度:渐变比 Windows 一圈圈叠的实,11-18 跟 Mac 真截图对过调到这个
+const GLOW_K = 0.55;     // 光晕浓度:渐变比 Windows 一圈圈叠的实,跟 Mac 真截图对过调到这个
 const PRESS_S = [0.09, 0.17];
 const IDLE_AFTER_S = 5, BREATH_AMP = 0.18, BREATH_S = 2.8;
 const FOCUS_EVERY = 3, FOCUS_S = 1.0;
 const SHINE_TAIL = [12.5, 16.5], SHINE_TIP = [0.8, 0.6], SHINE_W = 5.0;
 const ARROW_C = [7, 9];
-// 11-18 C-3.0 多任务(同 Mac / Windows 11-17):一个任务一只光标;排队中整只变淡 + 箭头右上飘 z、不呼吸
+// 多任务(同 Mac / Windows):一个任务一只光标;排队中整只变淡 + 箭头右上飘 z、不呼吸
 const MAX_CURSORS = 8, WAIT_ALPHA = 0.45, WAIT_MAX_S = 40, WAIT_FADE_S = 0.25;
 const ZZ_S = 2.7, ZZ_FROM = [17, 3], ZZ_TO = [32, -22];
 // 箭头外形(相对尖端,同 Mac):M 起点、L 直线、Q 二次曲线
@@ -151,7 +151,14 @@ export class ProxyCursor {
   _run() {
     if (this._timer) return;
     this._timer = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 16, () => {
-      const alive = this._step();
+      let alive = false;
+      try {
+        alive = this._step();
+      } catch (e) {               // 第 15 版:出错别让计时器留着「已开」的记号(下次就再也起不来,光标冻住)
+        logError(e, 'SeeU cursor');
+        alive = false;
+        try { this.area.hide(); } catch (e2) { /* 不要紧 */ }    // 第 16 版:光标也藏起来,别冻在屏幕上(同光圈)
+      }
       if (!alive) this._timer = 0;
       return alive ? GLib.SOURCE_CONTINUE : GLib.SOURCE_REMOVE;
     });
@@ -212,7 +219,7 @@ export class ProxyCursor {
     const [tx, ty] = TIP;
     const still = st.to === null && Math.abs(st.tilt) < 0.002;
     const bt = t - st.arrive - IDLE_AFTER_S;
-    const breathing = still && bt >= 0 && !st.waiting;      // 排队中(打瞌睡)不呼吸:两种等法分开(用户 11-17 定)
+    const breathing = still && bt >= 0 && !st.waiting;      // 排队中(打瞌睡)不呼吸:两种等法分开
     const bk = breathing ? breathK(bt) : 0;
     // 光晕:径向渐变。平时透明度 0.19~0.41 来回;呼吸时跟着呼吸、略放大;点击时鼓一下
     let ga, gs;

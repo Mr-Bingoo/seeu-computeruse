@@ -106,7 +106,7 @@ def _open_stream(window_id, fps=30, max_w=None, background=True, out_cls=None):
     # 独立进程里没碰过窗口服务时,ScreenCaptureKit 会断言崩溃(CGS_REQUIRE_INIT),先建立连接
     # 同时设成"禁止型"App:不在 Dock 出图标、不跳动、不抢焦点(反馈 Dock 上 Python 火箭一直跳)
     # 🔴 光靠 setActivationPolicy 太晚,sharedApplication 一调就先登记成前台,Dock 闪 ~14ms;
-    #    先在 Info 里标 LSBackgroundOnly,出生就是后台(lsappinfo listen 实测不再有 Foreground)
+    #    先在 Info 里标 LSBackgroundOnly,出生就是后台
     if background:
         NSBundle.mainBundle().infoDictionary()["LSBackgroundOnly"] = "1"
         NSApplication.sharedApplication().setActivationPolicy_(2)   # NSApplicationActivationPolicyProhibited

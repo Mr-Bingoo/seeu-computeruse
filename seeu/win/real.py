@@ -38,8 +38,13 @@ class KEYBDINPUT(ctypes.Structure):
                 ("dwExtraInfo", ctypes.c_size_t)]
 
 
+class HARDWAREINPUT(ctypes.Structure):
+    _fields_ = [("uMsg", wt.DWORD), ("wParamL", wt.WORD), ("wParamH", wt.WORD)]
+
+
 class _U(ctypes.Union):
-    _fields_ = [("mi", MOUSEINPUT), ("ki", KEYBDINPUT), ("pad", ctypes.c_byte * 32)]
+    # 原来用 32 字节垫片撑大小,只在 64 位 Python 上对(INPUT 40 字节);照系统定义放三种成员,32 / 64 位都对
+    _fields_ = [("mi", MOUSEINPUT), ("ki", KEYBDINPUT), ("hi", HARDWAREINPUT)]
 
 
 class INPUT(ctypes.Structure):
@@ -88,7 +93,7 @@ def _key(vk=0, scan=0, flags=0):
     return i
 
 
-FRONT_IDLE_NEED = 1.0  # 借前台前用户停手多久。先定 0.5 秒,真机实测打字中间停半秒就被放行 →提到 1 秒(同借真鼠标)
+FRONT_IDLE_NEED = 1.0  # 借前台前用户停手多久。先定 0.5 秒,打字中间停半秒就被放行 →提到 1 秒(同借真鼠标)
 FRONT_WAIT_MAX = 3.0
 FRONT_BUSY = "用户正在用电脑,SeeU 先不借前台(等用户停手再试)"
 
@@ -257,29 +262,86 @@ def click(top, sx, sy, right=False):
     return borrow(top, act)
 
 
+SECRET = "光标在密码框里,SeeU 不往里打字(这一步请你自己来)"
+STOPPED = "借真键盘打到第 {n} 个字(共 {total} 个)时目标窗口不在最前面了(多半是你切走了),后面的没打、没按回车。先 see 看看打到了哪"
+BATCH = 40          # 一批最多发这么多个按键事件
+
+
+def _groups(text, plain):
+    """每个字的按键事件分成一组(Shift+回车四个事件是一组,分批时不拆开)。"""
+    out = []
+    for ch in text:
+        if ch == "\n" and plain:
+            out.append([_key(0x0D), _key(0x0D, flags=KEYUP)])
+            continue
+        if ch == "\n":
+            # 换行按 Shift+回车,不按单独的回车 —— 微信 / Slack / Teams 这类「回车就发送」的框里,多行字原来第一行打完就发出去了;编辑器里 Shift+回车同样换行。\r\n、单独的 \r 先并成一个换行(原来 \r\n 按两下、空一行)
+            out.append([_key(0x10), _key(0x0D), _key(0x0D, flags=KEYUP), _key(0x10, flags=KEYUP)])
+            continue
+        g = []
+        b = ch.encode("utf-16-le")
+        for i in range(0, len(b), 2):
+            unit = int.from_bytes(b[i:i + 2], "little")
+            g += [_key(0, unit, UNICODE), _key(0, unit, UNICODE | KEYUP)]
+        out.append(g)
+    return out
+
+
+def _batches(groups):
+    """按组拼成一批批(每批不超过 BATCH 个事件,一组不拆;单组超过也整组发)。返回 [(事件, 这批打完累计几个字)]。"""
+    out, cur, n = [], [], 0
+    for g in groups:
+        if cur and len(cur) + len(g) > BATCH:
+            out.append((cur, n))
+            cur = []
+        cur += g
+        n += 1
+    if cur:
+        out.append((cur, n))
+    return out
+
+
+def _secret_now(top):
+    """借到前台后、打字前再查一次光标是不是在密码框里(复用 act._secret_focus;查不了按不是)。"""
+    try:
+        from seeu.win import act as A
+        return A._secret_focus(top, inputs.type_target(top))
+    except Exception:   # noqa: BLE001
+        return False
+
+
 def type_text(top, text):
-    """真键盘打字(Unicode 输入,跟输入法无关)。换行按 Shift+回车。"""
+    """真键盘打字(Unicode 输入,跟输入法无关)。换行按 Shift+回车。
+    打到一半前台换了就停,返回里带 stopped=(打了几个字, 共几个字)。"""
     text = str(text).replace("\r\n", "\n").replace("\r", "\n")
     plain = not inputs._newline_mods(top)      # VS Code / Jupyter / 表格按单独回车(seeu/newline.py)
+    groups = _groups(text, plain)
+    state = {}
 
     def act():
-        items = []
-        for ch in text:
-            if ch == "\n" and plain:
-                items += [_key(0x0D), _key(0x0D, flags=KEYUP)]
-                continue
-            if ch == "\n":
-                # 换行按 Shift+回车,不按单独的回车 —— 微信 / Slack / Teams 这类「回车就发送」的框里,多行字原来第一行打完就发出去了;编辑器里 Shift+回车同样换行。\r\n、单独的 \r 先并成一个换行(原来 \r\n 按两下、空一行)
-                items += [_key(0x10), _key(0x0D), _key(0x0D, flags=KEYUP), _key(0x10, flags=KEYUP)]
-                continue
-            b = ch.encode("utf-16-le")
-            for i in range(0, len(b), 2):
-                unit = int.from_bytes(b[i:i + 2], "little")
-                items += [_key(0, unit, UNICODE), _key(0, unit, UNICODE | KEYUP)]
-        for i in range(0, len(items), 40):
-            _send(*items[i:i + 40])
+        # 后台查焦点时可能还是旧的(比如回车跳页后到了密码框),真到前台后再查一次
+        if _secret_now(top):
+            raise safety.Refused(SECRET)
+        done = 0
+        for items, n in _batches(groups):
+            # 每批前核对前台还是目标窗口(原来不看,用户中途切走时后面的字会打进用户正在用的程序)
+            if W.foreground() != int(top):
+                state["stopped"] = (done, len(groups))
+                return
+            try:
+                _send(*items)
+            except Exception:
+                try:
+                    _send(_key(0x10, flags=KEYUP))  # 出错时 Shift 可能停在按下:补发抬起再报错
+                except Exception:   # noqa: BLE001
+                    pass
+                raise
+            done = n
             time.sleep(0.01)
-    return borrow(top, act, "keyboard")
+    r = borrow(top, act, "keyboard")
+    if state.get("stopped"):
+        r["stopped"] = state["stopped"]
+    return r
 
 
 def long_press(top, sx, sy, ms=1000):
@@ -310,7 +372,7 @@ def drag(top, pts, hold_ms=0):
         _send(_mouse(LEFTDOWN))
         try:
             time.sleep(max(0, hold_ms) / 1000 + 0.05)
-            # 画图实测:中间点用 SetCursorPos 挪,画图(WinUI 指针输入)不当成「按着移动」,L 形拖成了起点到终点的斜线
+            # 画图:中间点用 SetCursorPos 挪,画图(WinUI 指针输入)不当成「按着移动」,L 形拖成了起点到终点的斜线
             # → 中间点改用 SendInput 发真的鼠标移动(绝对坐标,按整个虚拟桌面换算到 0~65535)
             for (ax, ay), (bx, by) in zip(pts, pts[1:]):
                 n = max(2, int(max(abs(bx - ax), abs(by - ay)) / 20))

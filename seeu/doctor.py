@@ -23,7 +23,7 @@ OK, BAD, NA = "✅", "❌", "—"
 
 
 def _bundle_name(app_dir):
-    """系统设置授权列表里显示的名字:实测是 .app 文件名(Claude 自带的 claude.app 包名叫「Claude Code」,设置里却显示「claude」)。"""
+    """系统设置授权列表里显示的名字:是 .app 文件名(Claude 自带的 claude.app 包名叫「Claude Code」,设置里却显示「claude」)。"""
     return os.path.basename(app_dir)[:-4]
 
 
@@ -44,7 +44,7 @@ def _responsible():
 def host_app():
     """授权对象 = 系统认的"负责进程"。找不到返回 None。
     默认是父进程链里最外层的 .app(终端、Claude);但链里有 Claude 的 disclaimer 时,它下面那一个才是负责进程
-    (实测:Code 页 = Claude 自带的 claude.app;聊天页直接拉起 Python → 授权要给 Python;接 SeeU 小程序后 = SeeU)。"""
+    (Code 页 = Claude 自带的 claude.app;聊天页直接拉起 Python → 授权要给 Python;接 SeeU 小程序后 = SeeU)。"""
     chain, pid = [], os.getpid()
     for _ in range(20):
         try:
@@ -114,7 +114,7 @@ def _opened_recently(url, now=None):
 
 
 def _who_in(text, who, en):
-    """怎么开那句里的「运行 SeeU 的程序」换成真正要授权的程序名(DeepSeek 实测:标题说授权给 DeepSeek Harness,下面却写终端 / Claude)。"""
+    """怎么开那句里的「运行 SeeU 的程序」换成真正要授权的程序名(标题说授权给 DeepSeek Harness,下面却写终端 / Claude)。"""
     if not who:
         return text
     if en:
@@ -320,6 +320,14 @@ def main(argv=None):
     from seeu import version
     from seeu.i18n import T
     print("  " + T("ver.line", v=version.current()) + "\n")   # 报问题时一眼看出是哪版
+    try:                                                         # 自动检查更新查到新版就说一句(只读记录,不联网)
+        from seeu import upcheck
+        n = upcheck.notice()
+        if n:
+            print("  " + (f"🆕 New version v{n['latest']} is out (may fix bugs): {upcheck.how_en(n)}"
+                          if lang() == "en" else f"🆕 有新版 v{n['latest']}(可能修了 bug):{n['how']}") + "\n")
+    except Exception:   # noqa: BLE001
+        pass
     rows = check()
     for r in rows:
         r["name"], r["note"] = _t(r["name"]), _t(r["note"])

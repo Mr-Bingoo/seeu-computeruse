@@ -109,7 +109,8 @@ def ensure_serve(force=False):
     args = [pyw if os.path.exists(pyw) else py, "-m", "seeu.win.cursor", "serve"]
     for flags in (0x00000008 | 0x01000000 | 0x00000200, 0x00000008 | 0x00000200):   # 先试脱离作业,被拒(Codex 里)就不带
         try:
-            subprocess.Popen(args, env=env, creationflags=flags, close_fds=True)
+            # 起始目录设成库目录 —— python -m 会把当前目录放在搜索路径最前,用户项目里放个 json.py 就会被当成标准库执行
+            subprocess.Popen(args, env=env, cwd=lib, creationflags=flags, close_fds=True)
             break
         except OSError:
             continue

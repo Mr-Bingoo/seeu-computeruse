@@ -214,7 +214,10 @@ def serve(label=None, color=None):
     sock.bind(("127.0.0.1", PORT))
     sock.setblocking(False)
 
-    screen_h = NSScreen.screens()[0].frame().size.height
+    def screen_h():
+        # 主屏(菜单栏那块)高度每次现取:插拔显示器 / 改分辨率后启动时记的高度就错了,光标上下错位
+        scs = NSScreen.screens()
+        return scs[0].frame().size.height if scs else 0.0
     st = dict(cur=None, frm=None, to=None, t0=0.0, ring_t0=None, dur=MOVE_S, ctl=None, tilt=0.0, sway=0.0,
               press_t0=None, arrive_t=0.0, redraw_n=0,
               last=time.time(), shown=False, label=label, color=color,
@@ -361,7 +364,12 @@ def serve(label=None, color=None):
             gw.setFrame_display_(f, False)
             gw.setAlphaValue_(0.0)
             glows.append(gw)
-        st["glow_screens"] = len(NSScreen.screens())
+        st["glow_screens"] = screens_sig()
+
+    def screens_sig():
+        """各屏的位置和大小:只比个数的话,改分辨率 / 换排列后光圈不贴边。"""
+        return tuple((f.origin.x, f.origin.y, f.size.width, f.size.height)
+                     for f in (sc.frame() for sc in NSScreen.screens()))
 
     class CursorView(NSView):
         def isFlipped(self):
@@ -395,7 +403,7 @@ def serve(label=None, color=None):
         win.setHasShadow_(False)   # 有光晕后窗口阴影会把半透明光晕投成一圈深色圆盘
         win.setIgnoresMouseEvents_(True)
         win.setLevel_(NSScreenSaverWindowLevel)
-        # 实测切桌面残影:光标窗口不再"跨所有桌面",改成"显示时跟到当前桌面":
+        # 光标窗口不再"跨所有桌面",改成"显示时跟到当前桌面":
         # 用户切走时它留在原桌面、跟着原桌面一起滑走,不会在新桌面上停一下;再出现时 orderFront 把它带到当前桌面。
         win.setCollectionBehavior_(NSWindowCollectionBehaviorMoveToActiveSpace
                                    | NSWindowCollectionBehaviorStationary
@@ -406,7 +414,7 @@ def serve(label=None, color=None):
         win.setAlphaValue_(0.0)
 
         # ---- 箭头 / 光晕 / 名牌做成图层:原地摆、光晕呼吸交给系统动画,Python 不用每帧重画
-        # (实测每帧重画时进程 ~9%,旧版不画 ~2.7%)。图层坐标统一成 y 朝下(跟 TIP 一致)。
+        # (每帧重画时进程 ~9%,旧版不画 ~2.7%)。图层坐标统一成 y 朝下(跟 TIP 一致)。
         view.setWantsLayer_(True)
         _root = view.layer()
         host = Quartz.CALayer.layer()
@@ -629,7 +637,7 @@ def serve(label=None, color=None):
         build_layers()
 
         def place(x, y):
-            win.setFrameOrigin_(NSMakePoint(x - TIP[0], screen_h - y - (WIN_H - TIP[1])))
+            win.setFrameOrigin_(NSMakePoint(x - TIP[0], screen_h() - y - (WIN_H - TIP[1])))
 
 
         # ---- 打瞌睡(排队中):箭头右上方飘起 3 个 z,越飘越大淡出;整只光标变淡在 tick 里做
@@ -741,6 +749,8 @@ def serve(label=None, color=None):
     def on_move(msg, now):
         activity[0] = now
         x, y = float(msg[1]), float(msg[2])
+        if not (math.isfinite(x) and math.isfinite(y)):
+            return                                   # 坐标不是有限数(nan / inf)就丢掉,不然每帧拿它摆窗口
         # 可选第 4/5 段:名牌(URL 编码)、颜色 "r,g,b";不带就回到启动时的默认(老发法不受影响)
         lab = unquote(msg[3]) if len(msg) >= 4 and msg[3] != "-" else label
         col = _parse_color(msg[4]) if len(msg) >= 5 and msg[4] != "-" else None
@@ -765,12 +775,13 @@ def serve(label=None, color=None):
                 c.build_zz()
             c.view.setNeedsDisplay_(True)
         c.set_wait(False)                            # 动了 = 不在排队了
-        cs["frm"] = cs["cur"] or (x, y)
+        jump = cs.pop("jump", False)                 # 藏过之后再出现:直接到位,不从旧位置飞过来
+        cs["frm"] = (x, y) if jump else (cs["cur"] or (x, y))
         cs["to"], cs["t0"] = (x, y), now
         # 弧线:控制点在中点往一侧偏(距离 × ARC_K),时长按距离算
         fx_, fy_ = cs["frm"]
         d_ = math.hypot(x - fx_, y - fy_)
-        cs["dur"] = travel_s(fx_, fy_, x, y) if cs["cur"] else 0.0
+        cs["dur"] = travel_s(fx_, fy_, x, y) if cs["cur"] and not jump else 0.0
         side = 1 if (int(now * 1000) % 2) else -1
         off = min(ARC_MAX, d_ * ARC_K) * side
         nx_, ny_ = (-(y - fy_) / d_, (x - fx_) / d_) if d_ > 1 else (0.0, 0.0)
@@ -782,6 +793,7 @@ def serve(label=None, color=None):
 
     def hide(c, now):
         c.st["cur"], c.st["ring_t0"], c.st["last"] = None, None, now - FADE_AFTER_S - 2
+        c.st["jump"] = True     # 下一帧 step_cursor 会把 cur 补回旧终点,只清 cur 挡不住下次「飞过去」
         c.set_wait(False)
 
     def step_cursor(c, now):
@@ -862,47 +874,50 @@ def serve(label=None, color=None):
             now = time.time()
             for _ in range(50):              # 读完积压的消息(每帧最多 50 条,有上限)
                 try:
-                    msg = sock.recv(8192).decode().split()
+                    msg = sock.recv(8192).decode(errors="replace").split()
                 except BlockingIOError:
                     break
-                if len(msg) >= 3 and msg[0] in ("move", "click"):
-                    on_move(msg, now)
-                elif msg and msg[0] == "hide":    # SeeU:目标位置被挡/不在当前桌面 → 立刻藏;带光标名只藏那一个
-                    activity[0] = now
-                    if len(msg) >= 2:
+                try:            # 一条坏消息(段数对但数字转不了等)只丢这一条,别让整帧 tick 出错
+                    if len(msg) >= 3 and msg[0] in ("move", "click"):
+                        on_move(msg, now)
+                    elif msg and msg[0] == "hide":    # SeeU:目标位置被挡/不在当前桌面 → 立刻藏;带光标名只藏那一个
+                        activity[0] = now
+                        if len(msg) >= 2:
+                            c = curs.get(unquote(msg[1]))
+                            if c:
+                                hide(c, now)
+                        else:
+                            for c in curs.values():
+                                hide(c, now)
+                    elif len(msg) == 3 and msg[0] == "wait":     # wait 光标名 1|0 —— 排队中打瞌睡 + 变淡
+                        activity[0] = now
                         c = curs.get(unquote(msg[1]))
-                        if c:
-                            hide(c, now)
-                    else:
-                        for c in curs.values():
-                            hide(c, now)
-                elif len(msg) == 3 and msg[0] == "wait":     # wait 光标名 1|0 —— 排队中打瞌睡 + 变淡
-                    activity[0] = now
-                    c = curs.get(unquote(msg[1]))
-                    if c and c.st["to"] is not None and c.st["cur"] is not None:
-                        on = msg[2] == "1"
-                        if on:
-                            c.st["wait_t"], c.st["last"] = now, now
-                        c.set_wait(on)
-                elif len(msg) == 3 and msg[0] == "glow":   # 屏幕边缘光圈:glow r,g,b 秒数
-                    col = _parse_color(msg[1]) or st["glow_color"]
-                    if not glows or st.get("glow_screens") != len(NSScreen.screens()):
-                        build_glows()                       # 显示器插拔后重建
-                    if col != st["glow_color"]:
-                        st["glow_color"] = col
-                        for gw in glows:
-                            gw.contentView().setNeedsDisplay_(True)
-                    st["glow_until"] = now + max(0.2, min(float(msg[2]), 600))   # 单次最多 10 分钟,有上限
-                    st["glow_last"] = now
-                elif len(msg) == 6 and msg[0] == "toast":     # 提示条:toast 标题 内容 秒 链接 颜色
-                    dq = lambda v: "" if v == "-" else unquote(v)
-                    toast_new(dq(msg[1]), dq(msg[2]), float(msg[3]), dq(msg[4]) or None,
-                              _parse_color(msg[5]) or (0.498, 0.467, 0.867), now)
-                    st["glow_last"] = now
-                elif msg and msg[0] == "glow_off":
-                    st["glow_until"] = 0.0
-                elif msg and msg[0] == "quit":
-                    NSApplication.sharedApplication().terminate_(None)
+                        if c and c.st["to"] is not None and c.st["cur"] is not None:
+                            on = msg[2] == "1"
+                            if on:
+                                c.st["wait_t"], c.st["last"] = now, now
+                            c.set_wait(on)
+                    elif len(msg) == 3 and msg[0] == "glow":   # 屏幕边缘光圈:glow r,g,b 秒数
+                        col = _parse_color(msg[1]) or st["glow_color"]
+                        if not glows or st.get("glow_screens") != screens_sig():
+                            build_glows()                       # 显示器插拔后重建
+                        if col != st["glow_color"]:
+                            st["glow_color"] = col
+                            for gw in glows:
+                                gw.contentView().setNeedsDisplay_(True)
+                        st["glow_until"] = now + max(0.2, min(float(msg[2]), 600))   # 单次最多 10 分钟,有上限
+                        st["glow_last"] = now
+                    elif len(msg) == 6 and msg[0] == "toast":     # 提示条:toast 标题 内容 秒 链接 颜色
+                        dq = lambda v: "" if v == "-" else unquote(v)
+                        toast_new(dq(msg[1]), dq(msg[2]), float(msg[3]), dq(msg[4]) or None,
+                                  _parse_color(msg[5]) or (0.498, 0.467, 0.867), now)
+                        st["glow_last"] = now
+                    elif msg and msg[0] == "glow_off":
+                        st["glow_until"] = 0.0
+                    elif msg and msg[0] == "quit":
+                        NSApplication.sharedApplication().terminate_(None)
+                except (ValueError, TypeError, IndexError, OverflowError):
+                    pass
             if toasts and now - st.get("toast_chk", 0) > 1.0:   # 悬浮窗出现/收起/被拖动后,提示条跟着让位
                 st["toast_chk"] = now
                 toast_layout()

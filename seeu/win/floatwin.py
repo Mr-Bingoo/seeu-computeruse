@@ -68,6 +68,15 @@ LIGHT_H = 20                           # 灯光选项条高
 LIGHTS = ("off", "real", "bg")         # 灯光三档:关 / 抢占(借用鼠标时亮,橙)/ 被控(只要在操作就亮,紫)
 LIGHT_LABEL = {"off": "关", "real": "抢占", "bg": "被控"}
 GLOW_W, GLOW_FADE_S, GLOW_PERIOD_S, GLOW_BREATH = 26, 0.35, 1.8, 0.55   # 屏幕四周光圈:宽、淡入淡出、呼吸一轮、呼吸幅度(同 Mac)
+# 新版提醒(同 Mac seeu_lib/watch_window.py「新版提示」;小样):
+# 任务停下 NT_AFTER_S 秒(悬浮标停在桌面)且有新版 → 往外伸缩 2 下(隔 2 秒)后停在「SeeU 有新版 / SeeU NEW」;
+# 每天最多伸缩 1 次,点开过卡片的只安静展开;点它弹更新卡片;来新任务先收回;提醒期间点它 = 从那一刻起 NT_STAY_S 秒后消失。
+# 伸长方向跟卡片展开一样(贴左往右、贴右往左、其余从正中):外形变宽,place() 按展开方式摆。
+NT_AFTER_S = HIDE_AFTER_S - 60        # Windows 没有「先缩成悬浮标再留 1 分钟」:2 分钟没消息就消失 → 第 1 分钟开始提醒,还剩 1 分钟(同 Mac)
+NT_STAY_S = 60
+NT_BOUNCES, NT_HOLD_S, NT_GAP_S = 2, 0.9, 2.0
+NT_RESP, NT_DAMP = 0.45, 0.72
+NT_HL = {"dark": (179, 171, 255), "light": (106, 97, 214)}   # 「有新版」的字色(同 Mac / 小样)
 BORROW_TEXT = {"mouse": ("正在用你的鼠标", "别动鼠标,几秒后还你"), "keyboard": ("正在用你的键盘", "别碰键盘,几秒后还你")}
 
 # ───────── 英文:代码里流转的还是中文,画出来之前才翻;语言跟 Mac 一样看 设置.json「语言」/ 环境变量 SEEU_LANG ─────────
@@ -214,7 +223,8 @@ def ensure_serve():
     args = [pyw if os.path.exists(pyw) else py, "-m", "seeu.win.floatwin", "serve"]
     for flags in (0x00000008 | 0x01000000 | 0x00000200, 0x00000008 | 0x00000200):   # 先试脱离作业,被拒(Codex 里)就不带
         try:
-            subprocess.Popen(args, env=env, creationflags=flags, close_fds=True)
+            # 起始目录设成库目录 —— python -m 会把当前目录放在搜索路径最前,用户项目里放个 json.py 就会被当成标准库执行
+            subprocess.Popen(args, env=env, cwd=lib, creationflags=flags, close_fds=True)
             break
         except OSError:
             continue
@@ -589,6 +599,214 @@ def _draw_bar(prims, bx, y, W, x0, measure, theme, ink, inv, light, lk, isee_on,
     return hits
 
 
+def nt_spring(t, resp, damp):
+    """苹果那种弹簧(同 Mac / 小样):0 → 1,damp < 1 会过头一点再回来。"""
+    if t <= 0:
+        return 0.0
+    w0 = 2 * math.pi / resp
+    if damp >= 1:
+        return 1 - (1 + w0 * t) * math.exp(-w0 * t)
+    wd = w0 * math.sqrt(1 - damp * damp)
+    return 1 - math.exp(-damp * w0 * t) * (math.cos(wd * t) + damp * w0 / wd * math.sin(wd * t))
+
+
+def nt_steps(bounce):
+    """提醒的几步:伸缩 NT_BOUNCES 下(最后一下伸出去就停住),或安静伸一次。"""
+    if not bounce:
+        return [dict(to=1, quiet=True)]
+    out = []
+    for i in range(NT_BOUNCES):
+        out.append(dict(to=1))
+        if i < NT_BOUNCES - 1:
+            out += [dict(wait=NT_HOLD_S), dict(to=0), dict(wait=NT_GAP_S)]
+    return out
+
+
+def nt_pq(steps, t):
+    """开始后 t 秒:(p 伸出去多少 0~1(回弹时略超), q 后半截字显出多少 0~1, 走完了没)。"""
+    p = q = 0.0
+    for stp in steps:
+        if "wait" in stp:
+            if t < stp["wait"]:
+                return p, q, False
+            t -= stp["wait"]
+            continue
+        resp = NT_RESP * (1.3 if stp.get("quiet") else 1.0)
+        dur = resp * 1.6
+        if t < dur:
+            s_ = nt_spring(t, resp, 1.0 if stp.get("quiet") else NT_DAMP)
+            if stp["to"]:
+                return s_, max(0.0, min(1.0, (t / resp - 0.25) / 0.6)), False
+            return 1 - s_, 1 - max(0.0, min(1.0, t / resp / 0.45)), False
+        t -= dur
+        p = q = 1.0 if stp["to"] else 0.0
+    return p, q, True
+
+
+def nt_text(en):
+    """(后半截, 卡片第一行模板, 卡片第二行):中英(同 seeu/i18n.py 的 upd.*)。"""
+    if en:
+        return "NEW", "New version v{new} (current v{cur})", 'Tell the AI "update SeeU" and it does the rest!'
+    return "有新版", "发现新版 v{new} (当前为 v{cur})", "跟 AI 说 「更新 SeeU」即可自动完成！"
+
+
+def nt_full_w(measure, label, suffix):
+    """伸长后的悬浮标宽(同 Mac 算法:字起点 + 字宽 + 右边留白)。"""
+    return max(CAP_W, 32 + measure(label + " " + suffix, 15, True) + 14)
+
+
+class NtCtl:
+    """新版提醒的状态(Windows / Linux 显示进程共用,同 Mac seeu_lib/watch_window.py「新版提示」)。
+    st 是显示进程的状态表(用 shown / open / multi / solo / borrow / drag / rs / last_msg,写 nt / nt_card / nt_for / nt_cache);
+    k_now() = 卡片展开程度,toggle(开/关) = 展开 / 收起卡片。live_get / live_set / clock 可换成假的(离线测试)。"""
+
+    def __init__(self, st, tasks, k_now, toggle, live_get=None, live_set=None, clock=None):
+        self.st, self.tasks, self.k_now, self.toggle = st, tasks, k_now, toggle
+        self.live_get, self.live_set = live_get or live, live_set or set_live
+        self.clock = clock or time.time
+        st.setdefault("nt", None)
+        st.setdefault("nt_card", None)
+
+    def notice(self):
+        """有新版 → dict(latest, current);没有 → None。只读 upcheck 的记录(不联网),30 秒缓存。测试用 SEEU_FAKE_UPDATE=1.8.0。"""
+        st, now = self.st, self.clock()
+        c = st.get("nt_cache")
+        if c and now - c[0] < 30:
+            return c[1]
+        n = None
+        try:
+            from seeu import upcheck, version as _ver
+            fake = os.environ.get("SEEU_FAKE_UPDATE")
+            n = dict(latest=fake, current=_ver.current()) if fake else upcheck.notice()
+        except Exception:   # noqa: BLE001
+            n = None
+        st["nt_cache"] = (now, n)
+        return n
+
+    def cur(self, now):
+        """现在悬浮标伸出去多少 (p, q)。"""
+        nt = self.st.get("nt")
+        if not nt:
+            return 0.0, 0.0
+        if nt.get("fixed"):
+            return nt["fixed"]
+        p, q, done = nt_pq(nt["steps"], now - nt["t0"])
+        if done:
+            nt["fixed"] = (1.0, 1.0) if nt.get("end") == "open" else (0.0, 0.0)
+            return nt["fixed"]
+        return p, q
+
+    def ui(self, ui, now):
+        if self.st.get("nt"):
+            ui["nt"], ui["nt_suffix"] = self.cur(now), nt_text(is_en())[0]
+
+    def moving(self):
+        nt = self.st.get("nt")
+        return bool(nt) and not nt.get("fixed")
+
+    def keep(self, now):
+        """提醒期间点过悬浮标 / 卡片:到点消失往后推(从点那一刻起 NT_STAY_S 秒)。"""
+        nt = self.st.get("nt")
+        return bool(nt) and now < nt.get("until", 0.0)
+
+    def clear(self):
+        self.st["nt"], self.st["nt_card"] = None, None
+
+    def tick(self, now):
+        try:
+            self._tick(now)
+        except Exception:   # noqa: BLE001   提醒出错不能拖垮浮标
+            self.clear()
+
+    def _tick(self, now):
+        st = self.st
+        nt = st.get("nt")
+        if st.get("nt_card") and not st["open"] and self.k_now() <= 0.001:
+            st["nt_card"] = None                  # 卡片缩回悬浮标了:下回画悬浮标
+        if nt:
+            if not st["shown"]:                   # 到点消失了:收回,下次任务结束再说
+                self.clear()
+                return
+            if nt.get("closing"):
+                self.cur(now)
+                if nt.get("fixed"):
+                    st["nt"] = None
+                return
+            if st["last_msg"] > nt["msg_at"] + 0.01:      # 下一个任务开始:先收回成 SeeU,任务优先
+                if st.get("nt_card") and st["open"]:
+                    if st["borrow"] or stuck_waiting(self.tasks, now):
+                        st["borrow_auto"] = bool(st["borrow"])     # 卡住 / 借鼠标要展开说明:卡片换成它的,别收(借完自动收)
+                    else:
+                        self.toggle(False)
+                st["nt_card"] = None
+                if nt.get("fixed"):
+                    nt.update(closing=True, steps=[dict(to=0)], t0=now, end=None, fixed=None)
+                else:
+                    st["nt"] = None                       # 还在伸缩:直接复原(别先跳到最宽再缩)
+            return
+        if (not st["shown"] or st["multi"] or st["solo"] or st["borrow"] or st["drag"] or st["rs"]
+                or now - st["last_msg"] < NT_AFTER_S or st.get("nt_for") == st["last_msg"] or stuck_waiting(self.tasks, now)):
+            return
+        n = self.notice()
+        if not n:
+            st["nt_for"] = st["last_msg"]
+            return
+        if st["open"]:                            # 卡片开着:先收成悬浮标(同 Mac 到点缩回悬浮标),收好了再提醒
+            if st.get("hover") or st.get("drag") or st.get("rs"):
+                return                            # 鼠标正在卡片上 / 正在拖、拉大小:先不收,等手离开
+            self.toggle(False)
+            return
+        if self.k_now() > 0.001:
+            return
+        st["nt_for"] = st["last_msg"]             # 每次任务结束只播一回
+        lv = self.live_get()
+        today = time.strftime("%Y-%m-%d", time.localtime(now))
+        seen = lv.get("nt_seen") == n["latest"]
+        bounce = not seen and lv.get("nt_bounce_day") != today      # 每天最多伸缩 1 次;点开过卡片的只安静展开
+        if bounce:
+            self.live_set(nt_bounce_day=today)
+        st["nt"] = dict(msg_at=st["last_msg"], t0=now, steps=nt_steps(bounce), end="open", n=n, until=0.0)
+
+    def click(self):
+        """悬浮标被点:提醒着就弹更新卡片、返回 True;平时返回 False(照旧展开)。"""
+        st = self.st
+        nt = st.get("nt")
+        if not nt or nt.get("closing"):
+            return False
+        n = nt["n"]
+        _suf, t1, t2 = nt_text(is_en())
+        nt["fixed"] = (1.0, 1.0)                  # 还在伸缩:直接停在伸出去
+        nt["until"] = self.clock() + NT_STAY_S    # 点开那一刻起 1 分钟后消失
+        st["nt_card"] = dict(upd=(t1.format(new=n["latest"], cur=n["current"]), t2), app="SeeU")
+        self.live_set(nt_seen=n["latest"])        # 看过了:以后任务结束不再伸缩,只安静展开
+        self.toggle(True)
+        return True
+
+    def touch(self, now):
+        """提醒期间碰了浮标(拖、鼠标移到卡片上):从这一刻起 NT_STAY_S 秒后消失(同 Mac 的 touch)。"""
+        nt = self.st.get("nt")
+        if nt and not nt.get("closing"):
+            nt["until"] = max(nt.get("until", 0.0), now + NT_STAY_S)
+
+    def card_w(self, measure):
+        """更新卡片要多宽(画布提前按它放宽,免得刚展开那几帧左边被裁)。没开卡片 0。"""
+        c = self.st.get("nt_card")
+        if not c:
+            return 0
+        l1, l2 = c["upd"]
+        return int(math.ceil(max(CARD_W, measure(l1, 16, True) + 34, measure(l2, 11.5, False) + 34)))
+
+    def card_click(self):
+        """更新卡片开着时被点:收回悬浮标(还是「SeeU 有新版」),从这一刻起 1 分钟后消失。返回 True = 处理了。"""
+        st = self.st
+        if not st.get("nt_card"):
+            return False
+        if st.get("nt"):
+            st["nt"]["until"] = self.clock() + NT_STAY_S
+        self.toggle(False)
+        return True
+
+
 def scene(k, t, theme, measure, info, hover=False, ui=None):
     """k = 展开程度 0~1(回弹时略超 1);ui = dict(light 档位, light_k 选项条伸展 0~1, why 原因开没开)。
     返回 dict(shape, prims, hits, card):hits = 能点的地方 [(名字, x, y, w, h)](画布坐标)。"""
@@ -600,9 +818,13 @@ def scene(k, t, theme, measure, info, hover=False, ui=None):
     isee_on = bool(ui.get("isee"))
     shown = dict(shown, isee=isee_on)
     name, big, small, H, small2 = card_lines(shown)
+    if info.get("upd"):                           # 更新卡片:「SeeU」+ 两行(同 Mac 卡片)
+        name, big, small, H, small2 = "SeeU", info["upd"][0], info["upd"][1], CARD_H + 19, None
     can_view = bool(info.get("wid")) and not info.get("web")          # 知道是哪个窗口、而且不是看不见的那份浏览器,才看得了画面
     pic = ui.get("pic") if ui.get("view") == "screen" and can_view and not info.get("borrow") and not info.get("why") else None
     Wt = CARD_W                                   # 卡片该多宽:文字卡固定;看画面时跟着画面(能拉边缩放)
+    if info.get("upd"):                           # 更新卡片按字放宽(英文那行比 300 长)
+        Wt = max(CARD_W, int(math.ceil(max(measure(big, 16, True), measure(small, 11.5, False)) + 34)))
     if pic:                                       # 看画面:上面一条(名字 / 按钮栏)+ 画面,四周留边
         asp_ = max(0.1, min(4.0, pic.get("aspect") or 0.62))
         Wt = ui.get("vw") or view_default_w(asp_)
@@ -624,7 +846,13 @@ def scene(k, t, theme, measure, info, hover=False, ui=None):
         pw_ = Wc - 2 * BORDER
         ph_ = pw_ * asp_
     cw = ui.get("cw") or max(CW, Wc + 2 * M)       # 画布宽(显示进程按需要换大的;画布里外形一直靠右)
-    w = CAP_W + (Wc - CAP_W) * k
+    label = "I See" if isee_on else "SeeU"
+    np_, nq_ = ui.get("nt") or (0.0, 0.0)       # 新版提醒:悬浮标伸出去多少、后半截字显出多少
+    suffix = ui.get("nt_suffix") or ""
+    capw = CAP_W
+    if np_ or nq_:
+        capw = max(32.0, CAP_W + (nt_full_w(measure, label, suffix) - CAP_W) * np_)
+    w = capw + (Wc - capw) * k
     h = CAP_H + (H - CAP_H) * k
     x, y = cw - M - w, M
     r = min(16 + 2 * min(1.0, max(0.0, k)), h / 2)
@@ -641,13 +869,17 @@ def scene(k, t, theme, measure, info, hover=False, ui=None):
         else:
             prims.append(("dot", x + 16.75, y + 16, 6 * bs, _a(dotc, 255 * a0 * ba)))
         prims.append(("txt", x + 32, y + 16.25, "I See" if isee_on else "SeeU", 15, True, _a(ink, 255 * a0), "l"))
-        if a0 > 0.9:
+        if nq_ > 0 and suffix:                    # 「有新版 / NEW」+ 淡紫细边
+            prims.append(("txt", x + 32 + measure(label + " ", 15, True), y + 16.25, suffix, 15, True,
+                          _a(NT_HL.get(theme, NT_HL["dark"]), 255 * a0 * min(1.0, nq_)), "l"))
+            prims.append(("ring", x, y, w, h, r, _a(NT_HL.get(theme, NT_HL["dark"]), 255 * 0.55 * a0 * min(1.0, nq_)), 1.0))
+        if a0 > 0.9 and not nq_:
             _shim(prims, x + 32, y + 16.25, "I See" if isee_on else "SeeU", 15, True, ink, ui.get("shim"), measure)
     hits = []
     if a1 > 0:
         bx = cw - M - Wc
         A = 255 * a1
-        bar = hover and k > 0.9 and not info.get("borrow")
+        bar = hover and k > 0.9 and not info.get("borrow") and not info.get("upd")
         if not bar:                               # 平时第一行写「项目 · App」;鼠标移上来换成按钮栏(同 Mac)
             prims.append(("dot", bx + 14.75, y + 13.75, 5 * bs, _a(dotc, A * ba)))
             prims.append(("txt", bx + 27.5, y + 14, fit(name, 12.5, False, Wc - 27.5 - 14, measure), 12.5, False,
@@ -676,7 +908,7 @@ def scene(k, t, theme, measure, info, hover=False, ui=None):
                 prims.append(("txt", bx + 14.5, y + 64 + dy, note2, 11.5, False, _a(ink, A * SUB_A), "l"))
             if small2:
                 prims.append(("txt", bx + 14.5, y + 83 + dy, fit(small2, 11, False, Wc - 30, measure), 11, False, _a(ink, A * SUB_A), "l"))
-            if not info.get("why") and not info.get("borrow") and a1 >= 1:
+            if not info.get("why") and not info.get("borrow") and not info.get("upd") and a1 >= 1:
                 _shim(prims, bx + 15, y + 41.5, fit(big, bsz, True, Wc - 30, measure), bsz, True, ink, ui.get("shim"), measure)
         else:
             prims.append(("txt", bx + 15, y + 41.5, fit(big, 16, True, Wc - 30, measure), 16, True, _a(ink, A * 0.95), "l"))
@@ -1250,7 +1482,7 @@ def serve():
         gp.GdipCreateBitmapFromScan0(pw, ph, pw * 4, 0x000E200B, bits, ctypes.byref(bmp))   # 32 位预乘透明度,直接指向位图像素
         gp.GdipGetImageGraphicsContext(bmp, ctypes.byref(gr))
         gp.GdipSetSmoothingMode(gr, 4)
-        # 透明底上用普通抗锯齿,别用 ClearType。100% / 125% 缩放时字小,不对齐像素会发虚(用户报)→ 对齐像素;高分屏不用对齐
+        # 透明底上用普通抗锯齿,别用 ClearType。100% / 125% 缩放时字小,不对齐像素会发虚→ 对齐像素;高分屏不用对齐
         gp.GdipSetTextRenderingHint(gr, 3 if s < 1.5 else 4)
         gp.GdipSetPixelOffsetMode(gr, 4)
         pt.update(pw=pw, ph=ph, cw=w_logical, mem=mem, dib=dib, bmp=bmp, gr=gr)
@@ -1295,7 +1527,7 @@ def serve():
 
     def path(x, y, w, h, r):
         s = st["s"]
-        r = max(0.5, min(r, w / 2.0, h / 2.0))      # 圆角不能比半个边还大:大了四段弧会互相压住,两头变成直线带锯齿(用户报)
+        r = max(0.5, min(r, w / 2.0, h / 2.0))      # 圆角不能比半个边还大:大了四段弧会互相压住,两头变成直线带锯齿
         x, y, w, h, d = x * s, y * s, w * s, h * s, 2 * r * s
         p = P()
         gp.GdipCreatePath(0, ctypes.byref(p))
@@ -1379,7 +1611,7 @@ def serve():
                 gp.GdipFillPath(gr, b, p); gp.GdipDeleteBrush(b)          # 底:第一张图还没到时先是一块暗的
                 im = pt.get("img")
                 if im and im[2] == sc.get("wid"):
-                    # 把图当「颜料」填进圆角形状里:边缘是平滑的。(原来按圆角裁剪着贴图,裁剪边不带平滑,圆角有锯齿,用户报)
+                    # 把图当「颜料」填进圆角形状里:边缘是平滑的。(原来按圆角裁剪着贴图,裁剪边不带平滑,圆角有锯齿)
                     tb, iw_, ih_ = P(), ctypes.c_uint(), ctypes.c_uint()
                     gp.GdipGetImageWidth(im[0], ctypes.byref(iw_)); gp.GdipGetImageHeight(im[0], ctypes.byref(ih_))
                     gp.GdipSetInterpolationMode(gr, 7)
@@ -1423,6 +1655,8 @@ def serve():
         if to != st["open"]:
             st["a_from"], st["open"], st["a_t0"] = k_now(), to, time.time()
 
+    ntc = NtCtl(st, tasks, k_now, toggle)     # 新版提醒(状态逻辑跟 Linux 共用,见 NtCtl)
+
     def frame(hwnd):
         now = time.time()
         if now - st["theme_t"] > 2:               # 系统深浅色变了跟着变
@@ -1434,6 +1668,7 @@ def serve():
             info = dict(info, borrow=st["borrow"])
         lk = min(1.0, (now - st["light_t0"]) / 0.22) if st["light_open"] else 0.0
         ui = dict(light=st["light"], light_k=ease(lk) if lk < 1 else 1.0, why=st["why"], isee=st["isee"], more=st["more"], qmore=st.get("qmore"), mouse=st.get("mouse"))
+        ntc.ui(ui, now)
         al = alive_tasks(tasks, now)
         if st["solo"] and not any(t_["key"] == st["solo"] for t_ in al):
             st["solo"] = None                     # 单看的那个任务结束了:回到岛
@@ -1454,6 +1689,8 @@ def serve():
             st["pic_on"] = False
             canvas(sc["height"] + 2 * M)
         else:
+            if st.get("nt_card"):
+                info = st["nt_card"]              # 更新卡片(点提醒着的悬浮标弹出)
             wid = int(info.get("wid") or 0)
             if wid and not info.get("web"):
                 asp = win_aspect(wid)
@@ -1470,7 +1707,7 @@ def serve():
             hk = (now - st["h_t0"]) / H_ANIM_S
             if st["h_from"] is not None and hk < 1:
                 ui["h_from"], ui["h_k"], ui["w_from"] = st["h_from"], 1 - (1 - hk) ** 3, st["w_from"]
-            need = max(ui.get("vw") or 0, st["w_show"] or 0, st["w_from"] or 0, CARD_W) + 2 * M
+            need = max(ui.get("vw") or 0, st["w_show"] or 0, st["w_from"] or 0, CARD_W, ntc.card_w(measure)) + 2 * M
             canvas(0, max(CW, 4 * math.ceil(need / 4.0)))          # 拉宽了:画布跟着换宽的
             ui["cw"] = pt["cw"]
             sc = scene(k_now(), now - st["t0"], st["theme_now"], measure, info, st["hover"] and not st["borrow"], ui)
@@ -1719,7 +1956,7 @@ def serve():
             elif t_ is not None:
                 t_["queued"] = None
                 if not t_.get("step") and not t_.get("steps") and not t_.get("wid") and not t_.get("why"):
-                    tasks.pop(key, None)          # 只排过队、没动过手(排不上就走了)→ 直接从岛上撤,别挂着「等下一步」(同 Mac 复查)
+                    tasks.pop(key, None)          # 只排过队、没动过手(排不上就走了)→ 直接从岛上撤,别挂着「等下一步」(同 Mac)
             if t_ is not None and len(m) > 6 and hex_rgb(m[6]):
                 t_["color"] = hex_rgb(m[6])
         elif m[0] == "tint" and len(m) >= 3:      # 任务光标色(只记颜色,不算动作:不续命、不改步骤)
@@ -1775,12 +2012,15 @@ def serve():
         glow_tick(now)
         if not st["shown"]:
             return
-        if now - st["last_msg"] > hide_after(tasks, now, st["open"]) and not st["drag"] and not st["rs"]:
+        if (now - st["last_msg"] > hide_after(tasks, now, st["open"]) and not st["drag"] and not st["rs"]
+                and not ntc.keep(now)):            # 提醒期间点过:从点那一刻起 1 分钟
+            ntc.clear()
             tasks.clear()
             st["info"], st["more"], st["solo"] = None, False, None
             show(hwnd, False)
             return
         drop_old(tasks, now)
+        ntc.tick(now)
         hv = False
         if st["open"] and st["card"]:
             c = wt.POINT(); u.GetCursorPos(ctypes.byref(c))
@@ -1794,10 +2034,12 @@ def serve():
             st["mouse"] = None
         if changed or st["drag"] or st["rs"]:
             stuck_touch(st, tasks, now)
+            ntc.touch(now)
         if not hv and st["light_open"]:
             st["light_open"] = False               # 鼠标离开卡片:灯光选项条收回
         if (changed or now - st["a_t0"] < ANIM_S + 0.1 or now - st["light_t0"] < 0.3 or now - st["h_t0"] < H_ANIM_S + 0.1
-                or (st["shim"] and now - st["last_draw"] >= 0.03) or now - st["last_draw"] >= 0.066):   # 动画时每帧画,平时一秒 15 帧
+                or (st["shim"] and now - st["last_draw"] >= 0.03) or now - st["last_draw"] >= 0.066
+                or ntc.moving()):   # 动画时每帧画,平时一秒 15 帧
             frame(hwnd)
 
     u.SetCursor.argtypes = [P]
@@ -1805,7 +2047,7 @@ def serve():
 
     def msg_pt(lp):
         """鼠标消息里带的那一点(屏幕像素)。按下时用它、不用「光标现在在哪」:机器慢时消息处理得晚,
-        光标早挪走了,按在边上的会被当成没按在边上(Win10 旧电脑实测:从最宽往回拉,三次有两次没拉动)。"""
+        光标早挪走了,按在边上的会被当成没按在边上(Win10:从最宽往回拉,三次有两次没拉动)。"""
         return wt.POINT(pos.x + ctypes.c_short(lp & 0xFFFF).value, pos.y + ctypes.c_short((lp >> 16) & 0xFFFF).value)
 
     def edge_now(c=None):
@@ -1893,7 +2135,8 @@ def serve():
             if not moved:
                 lx, ly = (lp & 0xFFFF) / st["s"], ((lp >> 16) & 0xFFFF) / st["s"]
                 if not st["open"]:
-                    toggle(True)
+                    if not ntc.click():            # 提醒着「SeeU 有新版」时点 = 弹更新卡片
+                        toggle(True)
                 else:
                     nm = next((n_ for n_, hx, hy, hw_, hh_ in st["hits"] if hx <= lx <= hx + hw_ and hy <= ly <= hy + hh_), None)
                     if nm:
@@ -1904,6 +2147,8 @@ def serve():
                         on_hit(hwnd, nm, real=st["real_down"] and at_ == nm)
                     elif st["light_open"]:
                         st["light_open"] = False
+                    elif ntc.card_click():         # 点更新卡片 = 收回悬浮标(还是「SeeU 有新版」),从这一刻起 1 分钟后消失
+                        pass
             return 0
         if msg == 0x0002:                         # WM_DESTROY
             u.PostQuitMessage(0)

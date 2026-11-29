@@ -208,7 +208,7 @@ def call(app, cmd, timeout=30, **args):
     return rep.get("result")
 
 
-# ---------------------------------------------------------------- 建议装插件(一天一次;用户说不装就只在真做不了时提)
+# ---------------------------------------------------------------- 建议装插件(一天一次;选了不装就只在真做不了时提)
 
 def _sugg_state():
     try:
@@ -224,7 +224,7 @@ def _sugg_save(st):
 
 
 def decline_plugin(app, on=True):
-    """用户说「不装插件」:以后不再主动推荐,只在后台模式真做不了时提。on=False 撤销。"""
+    """以后不再主动推荐,只在后台模式真做不了时提。on=False 撤销。"""
     st = _sugg_state()
     st.setdefault(_name(app), {})["declined"] = bool(on)
     _sugg_save(st)
@@ -340,7 +340,7 @@ def see(app, tab=None, max_items=400):
             r = call(app, "snapshot", tab=tab, max=max_items)
             out = dict(route="插件", items=_items(r), text=r["text"], url=r["url"], title=r["title"], tab=r["tab"])
         except WebError as ex:
-            # Chrome 不许任何插件碰的页面(应用商店、chrome:// 设置页等,实测应用商店)→ 换下一条路
+            # Chrome 不许任何插件碰的页面(应用商店、chrome:// 设置页等,应用商店)→ 换下一条路
             blocked = "cannot be scripted" in str(ex) or "Cannot access" in str(ex)
             if not blocked and not (free and ex.code == "not_allowed"):
                 raise WebError(_explain(ex, "读网页", app), ex.code)
@@ -375,7 +375,7 @@ def see(app, tab=None, max_items=400):
         try:
             out = _ax_see(app)
         except WebError as ex:
-            # 前面几条路为什么没走通也带上(实测 open 开在后台标签、当前页是起始页 → 只报"读不到网页结构",看不出原因)
+            # 前面几条路为什么没走通也带上(open 开在后台标签、当前页是起始页 → 只报"读不到网页结构",看不出原因)
             msg = _explain(ex, "读网页", app) + (f"(前面:{note})" if note else "")
             raise WebError(msg + "。要读后台标签:see(App, tab=open() 返回的 id)", ex.code)
     if note:
@@ -414,7 +414,7 @@ def describe(items):
 
 
 def read(app, tab=None):
-    """整页文字(比价、看文案用)。tab 是开关那条路的编号("窗口:序号")就不走插件(实测修)。"""
+    """整页文字(比价、看文案用)。tab 是开关那条路的编号("窗口:序号")就不走插件。"""
     _gate(app)
     if _cdp(app):
         return {k: v for k, v in see(app, tab=tab).items() if k in ("text", "url", "title")}
@@ -505,7 +505,7 @@ def _guard(fn):
         _gate(app)                          # 不是浏览器 / 安全底线拦的,直接抛(不记成「卡住」)
         step = STEP.get(fn.__name__, fn.__name__)
         _watch(app, step)
-        _step[app] = step                   # 动作里顺带读页面时,悬浮标上别被「读网页」盖掉(用户实测看到)
+        _step[app] = step                   # 动作里顺带读页面时,悬浮标上别被「读网页」盖掉
         tries = isee.MAX_TRIES if isee.active() else 1      # I See:页面变了最多重看几次(定上限 3)
         for k in range(tries):
             try:
@@ -692,7 +692,7 @@ def can_scroll(app, tab=None):
 @_guard
 def scroll(app, dy=None, tab=None):
     cur = _last.get(app) or see(app, tab=tab)
-    if cur["route"] == "插件":           # 按这一页实际走的路,不按插件在不在(开关编号时 see 走的是开关,实测修)
+    if cur["route"] == "插件":           # 按这一页实际走的路,不按插件在不在
         st = call(app, "act", tab=(cur.get("tab") or {}).get("id"), i=-1, action="scroll", value=dy)
         _last.pop(app, None)
         return _result("插件", "delivered", state=st)
@@ -810,7 +810,7 @@ def _open(app, url, active=False, timeout=20):
         loaded = aejs.wait_loaded(n, tid, timeout)
         _last.pop(app, None)
         return dict(id=tid, allowed=isee.active() or aejs.is_allowed(url), loaded=loaded, route="开关")
-    aejs.open_bg(n, url)                # 浏览器没开着:冷启动会抢前台,抢了就切回去(用户实测)
+    aejs.open_bg(n, url)                # 浏览器没开着:冷启动会抢前台,抢了就切回去
     if n in aejs.SAFARI and _ae_on(app):   # 刚拉起来开关才查得到:接着按开关那条路给标签编号
         try:
             cur = aejs.current(n)
@@ -854,7 +854,7 @@ def _ax_app(app):
 
 
 def _ax_windows(ax, el):
-    """浏览器的窗口,当前窗口排最前。实测:AXWindows 只列当前桌面上的窗口,浏览器窗口在别的桌面时
+    """浏览器的窗口,当前窗口排最前。AXWindows 只列当前桌面上的窗口,浏览器窗口在别的桌面时
     一个都没有(当前桌面有这个浏览器的别的窗口时还会读成那个);AXFocusedWindow / AXMainWindow 跨桌面也拿得到
     (原生 App 的 ax.main_window 一直这么取)。"""
     out = []
@@ -944,7 +944,7 @@ def _ax_tap(app, it):
 
 
 def _ax_type(app, it, text, mode):
-    """先直接写值(读回核实),不行再聚焦 + 后台键盘(跟 seeu.type 同一条路)。实测两条都能进中文。"""
+    """先直接写值(读回核实),不行再聚焦 + 后台键盘(跟 seeu.type 同一条路)。两条都能进中文。"""
     from seeu import ax, bgkey as bk
     el = it["el"]
     old = str(ax.attr(el, "AXValue") or "")
@@ -961,7 +961,25 @@ def _ax_type(app, it, text, mode):
         ax.set_attr(el, "AXFocused", True)
     except Exception:
         pass
-    time.sleep(0.2)
+    # 原来不看焦点设没设上就往「当前焦点」里打,字可能进别的框(甚至密码框)→ 读回为真才打,打之前再查一遍密码框
+    focused = False
+    for _ in range(4):
+        time.sleep(0.2)
+        if ax.attr(el, "AXFocused") is True:
+            focused = True
+            break
+    if not focused:
+        _last.pop(app, None)
+        return _result("辅助功能", "failed", "写值没写进去,把光标放进这个输入框也没成功;SeeU 没打字,先 see 再点一下这个框重试")
+    if ax.attr(el, "AXRole") == "AXSecureTextField" or ax.attr(el, "AXSubrole") == "AXSecureTextField":
+        return _result("辅助功能", "refused", "这是密码框,SeeU 不往里打字(这一步请你自己来)")
+    try:
+        from seeu import act
+        blk = act._secret_block(_name(app), "打字")
+    except Exception:   # noqa: BLE001 —— 查不了照旧打(跟原生 App 打字一样,读不到控件时只靠系统密码输入状态)
+        blk = None
+    if blk:
+        return _result("辅助功能", "refused", blk["reason"])
     bk.type_to(_name(app), text, enter=False)
     time.sleep(0.5)
     got = str(ax.attr(el, "AXValue") or "")

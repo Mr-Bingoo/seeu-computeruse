@@ -21,7 +21,8 @@ from AppKit import (NSApp, NSApplication, NSAppearance, NSAppearanceNameAqua, NS
                     NSBackingStoreBuffered, NSColor, NSEvent, NSFont, NSFontAttributeName,
                     NSPanel, NSScreen, NSStatusWindowLevel, NSTrackingActiveAlways, NSTrackingArea,
                     NSTrackingInVisibleRect, NSTrackingMouseEnteredAndExited, NSTrackingMouseMoved, NSView,
-                    NSWindowCollectionBehaviorCanJoinAllSpaces, NSWindowStyleMaskBorderless,
+                    NSWindowCollectionBehaviorCanJoinAllSpaces, NSWindowCollectionBehaviorFullScreenAuxiliary,
+                    NSWindowStyleMaskBorderless,
                     NSWindowStyleMaskNonactivatingPanel)
 from Foundation import NSMakeRect, NSObject, NSRunLoop, NSRunLoopCommonModes, NSTimer
 try:      # 液态玻璃是 macOS 26 才有的类,老系统上直接 import 会让整个悬浮窗进程起不来 → 没有就用深色底(见 _PlainGlass)
@@ -389,7 +390,13 @@ def _clamp(right, top, w, h):
 
 
 def _anchor():
-    scr = NSScreen.mainScreen().visibleFrame()
+    # 默认位置按悬浮标所在的那块屏(悬浮窗给的 screen),没有再用键盘焦点所在屏
+    sc = None
+    try:
+        sc = H["screen"]() if H.get("screen") else None
+    except Exception:
+        sc = None
+    scr = (sc or NSScreen.mainScreen()).visibleFrame()
     a = st.get("anchor")
     if a:
         # 记住的位置不在任何屏幕里了(换了显示器)就回默认
@@ -646,24 +653,41 @@ def apply_frame(w, h, p_a, o_a):
     Quartz.CATransaction.commit()
 
 
+def _morph_step(m):
+    t = time.time() - m["t0"]
+    a, b = m["from"], (st["osize"] if m["opening"] else st["psize"])
+    done = t >= MORPH_T * (2.2 if m["opening"] else 1.6)
+    k = 1.0 if done else _spring(t)
+    w, h = a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k
+    if m["opening"]:      # 胶囊字先淡出,窗口内容在后半段淡入
+        p_a = max(0.0, 1 - t / 0.15); o_a = min(1.0, max(0.0, (k - 0.35) / 0.45))
+    else:                 # 窗口内容先淡出,快缩到胶囊大小时胶囊字淡入
+        o_a = max(0.0, 1 - t / 0.25); p_a = min(1.0, max(0.0, (t - 0.12) / 0.15))
+    apply_frame(w, h, p_a, o_a)
+    if done:
+        m["timer"].invalidate(); st["morph"] = None
+        render(time.time(), force=True); place()
+
+
 class IslandMorpher(NSObject):
     def step_(self, _t):
         m = st.get("morph")
         if not m:
             return
-        t = time.time() - m["t0"]
-        a, b = m["from"], (st["osize"] if m["opening"] else st["psize"])
-        done = t >= MORPH_T * (2.2 if m["opening"] else 1.6)
-        k = 1.0 if done else _spring(t)
-        w, h = a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k
-        if m["opening"]:      # 胶囊字先淡出,窗口内容在后半段淡入
-            p_a = max(0.0, 1 - t / 0.15); o_a = min(1.0, max(0.0, (k - 0.35) / 0.45))
-        else:                 # 窗口内容先淡出,快缩到胶囊大小时胶囊字淡入
-            o_a = max(0.0, 1 - t / 0.25); p_a = min(1.0, max(0.0, (t - 0.12) / 0.15))
-        apply_frame(w, h, p_a, o_a)
-        if done:
-            m["timer"].invalidate(); st["morph"] = None
-            render(time.time(), force=True); place()
+        try:
+            _morph_step(m)
+        except Exception as e:
+            # 中途出错别永远卡在形变里:停计时器、清掉形变,按当前开 / 收状态直接摆好
+            try:
+                m["timer"].invalidate()
+            except Exception:
+                pass
+            st["morph"] = None
+            _log(f"形变出错,直接摆到位:{type(e).__name__}: {e}")
+            try:
+                place()
+            except Exception:
+                pass
 
 
 def morph(opening):
@@ -734,7 +758,7 @@ class _PlainGlass(NSView):
 
 def hand_event(ev):
     """这次鼠标事件是不是硬件来的(= 用户亲手点)。I See 只能用户亲手开,
-    程序发的点击(CGEventPost、别家的电脑操作工具)会带着发送方的进程号,硬件来的是 0(本机实测程序发的 = 发送方进程号)。
+    程序发的点击(CGEventPost、别家的电脑操作工具)会带着发送方的进程号,硬件来的是 0。
     读不到一律当「不是」。"""
     try:
         cg = ev.CGEvent()
@@ -759,7 +783,8 @@ def init(hooks):
         NSMakeRect(0, 0, 100, 32), NSWindowStyleMaskBorderless | NSWindowStyleMaskNonactivatingPanel, NSBackingStoreBuffered, False)
     iwin.setLevel_(NSStatusWindowLevel); iwin.setOpaque_(False); iwin.setBackgroundColor_(NSColor.clearColor())
     iwin.setHasShadow_(False)      # 窗口阴影会在玻璃外多一圈深色细边(深色模式下像锯齿)
-    iwin.setCollectionBehavior_(NSWindowCollectionBehaviorCanJoinAllSpaces)
+    iwin.setCollectionBehavior_(NSWindowCollectionBehaviorCanJoinAllSpaces
+                                | NSWindowCollectionBehaviorFullScreenAuxiliary)   # 不带这个,全屏 App 上不显示(悬浮标同款)
     holder = WatchIslandView.alloc().initWithFrame_(NSMakeRect(0, 0, 100, 32)); holder.setWantsLayer_(True)
     if NSGlassEffectView is not None:
         glass = NSGlassEffectView.alloc().initWithFrame_(NSMakeRect(0, 0, 100, 32))

@@ -10,13 +10,13 @@
     with stealth.pause(h): web.open(h.app, url2)                 # SeeU 自己开标签等会让窗口露一下的动作,包起来(看门狗暂停,做完藏好)
 
 被叫出来就停手:launch / adopt 会开一个看门狗,浏览器一露面(用户点程序坞图标、看画面)就:
-记下 pid → 之后 bgclick / bgkey 往它点击、按键一律抛 bgclick.CalledOut(藏回去也不放行,实测藏回去还会抢键盘,只能重开)
+记下 pid → 之后 bgclick / bgkey 往它点击、按键一律抛 bgclick.CalledOut
 → 悬浮标卡片写卡住 + 提示条 → 后台跑一次取证(seeu/参考/取证/)。不自动重开(你可能正在看它),
 看完运行 `python3 -m seeu.stealth restart Safari`(或程序里 stealth.restart(h))。
 
-约定与实测:
+约定和已知行为:
 - **Safari**:AppleScript `count windows` 拉起 = 不开窗口;再隐藏 App、`web.open` 开页面。只给 SeeU 用:拉起时 Safari 已经开着 → 抛 StealthBusy,不碰(你的窗口)。
-- **Chrome**:没有"不开窗口"的拉起法(实测);`open -n -j -g` 拉起 + 马上 System Events 藏,窗口露约 0.2~0.4 秒,不抢前台。
+- **Chrome**:没有"不开窗口"的拉起法;`open -n -j -g` 拉起 + 马上 System Events 藏,窗口露约 0.2~0.4 秒,不抢前台。
   用 SeeU 专用配置 `~/.seeu/seeu_chrome_profile`(不碰你自己的 Chrome)。拉起时带调试端口(随机、只绑 127.0.0.1,见 seeu/cdp.py),
   web.see/tap/type 先走它读写页面,不用再手动开「允许 Apple 事件中的 JavaScript」(开着也照样当后备)。
 - 藏用 System Events `set visible false`;`NSRunningApplication.hide()` 对 Chrome 没用。
@@ -153,7 +153,7 @@ def _user_clicked_within(secs):
 
 def _give_front_back(before, t_start, own_pid=None, watch_s=1.6):
     """拉起隐身浏览器之后:前台被换了就还给原来的程序。
-    实测(用户全程没碰电脑):隐身 Chrome 一拉起,前台从 Claude 变成访达 / BlueStacks,而且不还回来 ——
+    用户全程没碰电脑:隐身 Chrome 一拉起,前台从 Claude 变成访达 / BlueStacks,而且不还回来 ——
     Chrome 启动时自己抢了前台,被我们藏掉后系统把前台交给了「下一个」,不一定是原来那个。
     盯 watch_s 秒(变化是藏完之后才发生的);这段时间里用户亲手点过 / 按过键,就当是用户自己切的,不动。"""
     if not before:
@@ -228,7 +228,7 @@ def _launch0(browser, url, wait_s, restore=False):
                 f"--remote-debugging-port={port}", "--remote-debugging-address=127.0.0.1"] + ([url] if url else [])
         subprocess.Popen(args)
         t0 = time.time(); pid = None
-        while time.time() - t0 < wait_s:                  # 窗口一出现就藏(实测露约 0.2~0.4 秒)
+        while time.time() - t0 < wait_s:                  # 窗口一出现就藏
             pid = pid or _chrome_pid()
             if pid and _has_window(pid):
                 hide("Google Chrome", tries=1, pid=pid)
@@ -313,7 +313,7 @@ GUARD_EVERY_S = 0.3          # 查窗口露没露面(Quartz,本进程内,很便�
 GUARD_ASK_EVERY = 5          # 每几次再用 System Events 问一次 visible(窗口在别的桌面时 Quartz 看不到)
 _guards = {}                 # pid -> 线程
 _paused = set()              # pid:SeeU 自己在动它(开标签等会让窗口露一下),看门狗这段时间不算
-_evidence = {}               # App 名 -> 取证进程。🔴 重开前要等它跑完:它在读标签,浏览器一退它又把浏览器叫起来(实测卡 15 秒)
+_evidence = {}               # App 名 -> 取证进程。🔴 重开前要等它跑完:它在读标签,浏览器一退它又把浏览器叫起来
 EVIDENCE_WAIT_S = 30
 
 
@@ -355,7 +355,7 @@ class pause:
     """SeeU 自己要动隐身浏览器、可能让窗口露一下时(Chrome 开新标签会露),包起来:看门狗暂停,做完先藏好再接着看。
         with stealth.pause(h):
             web.open(h.app, url)
-    实测:AppleScript 给隐身 Chrome 开标签,窗口露出来,看门狗当成被叫出来了。"""
+    AppleScript 给隐身 Chrome 开标签,窗口露出来,看门狗当成被叫出来了。"""
 
     def __init__(self, h):
         self.h = h
@@ -375,13 +375,14 @@ class pause:
 CALLED_FILE = home("seeu_called_out.json")    # 被叫出来记一笔;AI 代重开只认这里记过的(防关掉用户自己开的浏览器)
 
 
-def mark_called(app, on=True):
+def mark_called(app, on=True, pid=None):
+    """pid:被叫出来的那份的进程号(记下来,重开前核对现在开着的还是不是那一份)。"""
     try:
         d = json.load(open(CALLED_FILE, encoding="utf-8")) if os.path.exists(CALLED_FILE) else {}
     except Exception:
         d = {}
     if on:
-        d[app] = time.time()
+        d[app] = {"t": time.time(), "pid": int(pid)} if pid else time.time()
     else:
         d.pop(app, None)
     try:
@@ -393,18 +394,40 @@ def mark_called(app, on=True):
 
 
 def was_called_out(app, hours=24):
+    """24 小时内记过「被叫出来」,而且记下的那份现在还开着(隐身那份自己退出后用户又开了自己的,
+    原来照样认 → AI 代重开会关掉用户的浏览器)。旧记录没存进程号的照旧只看时间。"""
     try:
-        t = json.load(open(CALLED_FILE, encoding="utf-8")).get(app)
+        v = json.load(open(CALLED_FILE, encoding="utf-8")).get(app)
     except Exception:
         return False
-    return bool(t) and time.time() - t < hours * 3600
+    t, pid = (v.get("t"), v.get("pid")) if isinstance(v, dict) else (v, None)
+    try:
+        t = float(t or 0)
+    except (TypeError, ValueError):
+        return False
+    if not t or time.time() - t >= hours * 3600:
+        return False
+    return not pid or _same_proc(pid, app)
+
+
+def _same_proc(pid, app):
+    """进程 pid 还活着、而且还是这个 App(进程号可能被别的程序用上)。读不出程序路径的当不是(往不重开的方向错)。"""
+    try:
+        os.kill(int(pid), 0)
+    except (OSError, ValueError, TypeError):
+        return False
+    try:
+        comm = subprocess.run(["ps", "-o", "comm=", "-p", str(int(pid))], capture_output=True, text=True, timeout=3).stdout
+    except Exception:
+        return False
+    return str(app).lower() in comm.lower()
 
 
 def _called_out(h):
     """记下被叫出来 → bgclick/bgkey 停手;卡片 + 提示条;后台取证。"""
     from seeu import bgclick as bg
     bg.CALLED_OUT[h.pid] = (h.app, time.time())
-    mark_called(h.app)
+    mark_called(h.app, pid=h.pid)
     cmd = getattr(h, "restart_cmd", "") or f"python3 -m seeu.stealth restart {_short(h.app)}"   # 调试端口那份(VS Code 等)有自己的重开命令
     todo = f"SeeU 已停手。你看完后跟 AI 说一声就能重开" + ("(标签照原样开回来)" if "stealth" in cmd else "") + f";也可以终端 {cmd}"
     try:

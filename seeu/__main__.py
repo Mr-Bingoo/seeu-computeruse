@@ -4,17 +4,17 @@
 python3 -m seeu 取证 [--shot]   出事时(被抢键盘、打字跑错地方)一键记下现场
 python3 -m seeu 检查 [--open]   看本机缺哪些授权/开关,缺的逐项写怎么开
 python3 -m seeu mcp             以 MCP 服务方式运行(给 Codex 等 AI 客户端接,见 mcp_server.py)
-python3 -m seeu 接入 [claude|codex|cursor|trae|vscode|自动] [--本项目]   一键接入 MCP + Skill;python3 -m seeu 移除 <同上>
+python3 -m seeu 接入 [claude|codex|cursor|trae|vscode|kilo|自动] [--本项目]   一键接入 MCP + Skill;python3 -m seeu 移除 <同上>
 python3 -m seeu 更新 [--check]  更新到 GitHub 上的新版(git clone 装的才行)
 python3 -m seeu 探一下 <App>     看这个 App 能不能用 SeeU 自动化、会走哪条路(只读)
-python3 -m seeu 设置 [借用鼠标 开|问我|关]   看 / 改设置
+python3 -m seeu 设置 [借用鼠标 开|问我|关 | 自动检查更新 开|关]   看 / 改设置
 python3 -m seeu 版本            看装的是哪一版(英文 --version)"""
 import sys
 
 
 def _ai_gate(args, what):
     """加名单、改借用鼠标这两条命令,AI 客户端自己就能跑(只有 isee on 拦了),等于绕开 MCP 那边的「先问用户」。
-    现在跟 MCP 一样:AI 在跑就要带 --user-said "用户原话",并弹提示条留痕。人自己在终端敲的不受影响。
+    现在跟 MCP 一样:AI 在跑就要带 --user-said "本人原话",并弹提示条留痕。人自己在终端敲的不受影响。
     what:拿去掉 --user-said 之后的参数拼出「要做的事」的函数。返回 (去掉 --user-said 的参数, 能不能继续)。"""
     args = list(args)
     said = ""
@@ -66,7 +66,7 @@ def _win_by_person():
     import os
     if os.environ.get("CLAUDECODE") or os.environ.get("CODEX_SANDBOX") or os.environ.get("CURSOR_TRACE_ID"):
         return False
-    # 🔴 不能用 sys.stdin.isatty():输入接到空设备(< NUL)时它也说是终端(实测,不带原话就改了设置)。
+    # 🔴 不能用 sys.stdin.isatty():输入接到空设备(< NUL)时它也说是终端。
     #    问系统「这是不是真的控制台」,而且输入、输出都得是(输出被接走的多半是程序在跑)。
     try:
         import ctypes
@@ -232,7 +232,7 @@ if __name__ == "__main__":
                 i = rest.index("--user-said")
                 said = (rest[i + 1] if i + 1 < len(rest) else "").strip()
                 del rest[i:i + 2]
-            # 人在终端里敲的(有终端)直接做;程序 / AI 调的(没有终端)要带用户原话(跟 Mac 版 _ai_gate 一个意思)
+            # 人在终端里敲的(有终端)直接做;程序 / AI 调的(没有终端)要带本人原话(跟 Mac 版 _ai_gate 一个意思)
             # 编辑器 / AI 客户端的内置终端是伪控制台,_win_by_person 会当成人 → 跟 isee on 一样再查父进程链
             if cmd == "allow" and not said and (not _win_by_person() or _win_isee_ai()):
                 print(_lg.L("没做:这条命令不是人在终端里敲的。要先问用户,答应了带上 --user-said \"用户的原话\" 重跑"
@@ -325,7 +325,7 @@ if __name__ == "__main__":
                 i = rest.index("--user-said")
                 said = (rest[i + 1] if i + 1 < len(rest) else "").strip()
                 del rest[i:i + 2]
-            # 改设置跟加名单一个规矩:人在终端里敲的直接做;程序 / AI 调的要带用户原话。只看不改不用
+            # 改设置跟加名单一个规矩:人在终端里敲的直接做;程序 / AI 调的要带本人原话。只看不改不用
             if rest and not said and (not _win_by_person() or _win_isee_ai()):     # 同 allow
                 from seeu.win import lang as _lg
                 print(_lg.L("没做:这条命令不是人在终端里敲的。改设置要先问用户,答应了带上 --user-said \"用户的原话\" 重跑。"

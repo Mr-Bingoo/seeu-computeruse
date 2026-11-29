@@ -135,19 +135,38 @@ def _newline_mods(top):
         return ("shift",)
 
 
+class PartlyTyped(RuntimeError):
+    """打到一半停了(换行要按修饰键时用户在目标程序里打字):前 n 个字已经打进去,后面的没打。"""
+    def __init__(self, n, total, why):
+        super().__init__(why)
+        self.n, self.total, self.why = n, total, why
+
+
 def type_text(top, text, target=None, gap=0.01):
-    """WM_CHAR 逐字发。emoji 这类要两个 UTF-16 单元的,两半各发一次。换行按 Shift+回车发(见 key)。返回目标子窗口。"""
+    """WM_CHAR 逐字发。emoji 这类要两个 UTF-16 单元的,两半各发一次。换行按 Shift+回车发(见 key)。返回目标子窗口。
+    带修饰键的换行跟用户正在用的窗口同线程时要等用户停手(见 _mods_wait):开打前先等一次,忙就一个字都不打、抛 UserBusy;
+    打到一半才忙,抛 PartlyTyped(带已经打了几个字),免得调用方当成没打、重打一遍叠出重复的前几行。"""
     t = target or type_target(top)
     text = str(text).replace("\r\n", "\n").replace("\r", "\n")
     nl = _newline_mods(top)
+    if "\n" in text and nl:
+        _mods_wait(t, MODS_BUSY_TYPE)      # 第一行打进去之后才在换行处发现用户忙,就只剩半截了 → 开打前先判
+    done = 0
     with fake_active(top):
         for ch in text:
             if ch == "\n":
-                _key(top, "return", nl, t)     # VS Code / Jupyter / 表格按单独回车(seeu/newline.py)      #换行按 Shift+回车,不按单独的回车 —— 微信 / Slack / Teams 这类「回车就发送」的框里,多行字原来第一行打完就发出去了;编辑器里 Shift+回车同样换行。\r\n、单独的 \r 先并成一个换行(原来 \r\n 按两下、空一行)
+                try:
+                    _key(top, "return", nl, t)     # VS Code / Jupyter / 表格按单独回车(seeu/newline.py)      #换行按 Shift+回车,不按单独的回车 —— 微信 / Slack / Teams 这类「回车就发送」的框里,多行字原来第一行打完就发出去了;编辑器里 Shift+回车同样换行。\r\n、单独的 \r 先并成一个换行(原来 \r\n 按两下、空一行)
+                except Exception as ex:     # noqa: BLE001 换行没按成:前面的字已经进去了
+                    if done:
+                        raise PartlyTyped(done, len(text), str(ex)) from ex
+                    raise
+                done += 1
                 continue
             b = ch.encode("utf-16-le")
             for i in range(0, len(b), 2):
                 u.PostMessageW(t, api.WM_CHAR, int.from_bytes(b[i:i + 2], "little"), 1)
+            done += 1
             time.sleep(gap)
     return t
 
@@ -210,6 +229,19 @@ def _key(top, name, mods=(), target=None):
 
 
 _WARMED = set()
+MODS_BUSY = "用户正在用电脑(就在目标程序里),SeeU 先不按带 Ctrl / Shift / Alt 的组合键(等用户停手再试)"
+MODS_BUSY_TYPE = ("用户正在用电脑(就在目标程序里):多行字的换行要按 Shift+回车这类组合键,SeeU 先一个字都没打"
+                  "(等用户停手再试)")
+
+
+def _mods_wait(t, why=MODS_BUSY):
+    """目标就在用户正在用的前台窗口的线程上 → 键盘状态是共用的,挂上去那 0.5 秒里用户敲的字会变成 Ctrl+字母。
+    用户还在打字就等(最多 3 秒,同借前台的让路),一直在打抛 UserBusy(why 以「用户正在用电脑」开头,act._is_busy 认)。不同线程直接过。"""
+    _, tt = W.pid_tid(W.top_of(t))
+    fg = W.foreground()
+    if fg and W.pid_tid(fg)[1] == tt:
+        from seeu.win import real
+        real.wait_idle(real.FRONT_IDLE_NEED, real.FRONT_WAIT_MAX, why)
 
 
 class wt_MSG(ctypes.Structure):
@@ -223,6 +255,7 @@ def _with_mods(t, mvk, fn, hold=0.15):
     挂到目标线程上(共用键盘状态),临时把修饰键设成「按着」,发完等它处理掉再改回去、解挂。不碰用户正在用的前台线程。"""
     import ctypes
     _, tt = W.pid_tid(W.top_of(t))
+    _mods_wait(t)       # 跟用户正在用的前台窗口同线程、用户还在打字就不按,报 user_busy
     me = api.kernel32.GetCurrentThreadId()
     # 🔴 线程要先有自己的消息队列才挂得上别的线程(真机:每个进程第一次 Ctrl+A 都失败,后面的都成 —— 第一次挂失败了没查)。
     # PeekMessage 一下就会建队列。
@@ -243,20 +276,25 @@ def _with_mods(t, mvk, fn, hold=0.15):
     u.GetKeyboardState(old)
     st = (ctypes.c_ubyte * 256)()
     ctypes.memmove(st, old, 256)
+    mine = []                     # 这次自己设成「按着」的那几个键(原来没按着的)
     for m in mvk:
-        st[m] |= 0x80
-        if m == 0x11:
-            st[0xA2] |= 0x80      # 左 Ctrl
-        elif m == 0x10:
-            st[0xA0] |= 0x80      # 左 Shift
-        elif m == 0x12:
-            st[0xA4] |= 0x80      # 左 Alt
+        for v in (m, {0x11: 0xA2, 0x10: 0xA0, 0x12: 0xA4}[m]):     # 再加左 Ctrl / 左 Shift / 左 Alt
+            if not st[v] & 0x80:
+                mine.append(v)
+            st[v] |= 0x80
     try:
         u.SetKeyboardState(st)
         fn()
         time.sleep(hold)          # 等对方把消息处理掉(处理时读的是这时的状态)
     finally:
-        u.SetKeyboardState(old)
+        # 原来整表还原,会盖掉这期间用户按下的 Shift / CapsLock 等;改成读现在的状态、只清自己设上的那几位
+        cur = (ctypes.c_ubyte * 256)()
+        if u.GetKeyboardState(cur):
+            for v in mine:
+                cur[v] &= 0x7F
+            u.SetKeyboardState(cur)
+        else:
+            u.SetKeyboardState(old)
         u.AttachThreadInput(me, tt, False)
 
 
@@ -290,7 +328,7 @@ def borrow_front(target_top, act, timeout=5.0):
     返回 dict(stolen=被拉上去没有, back=还回去没有, held_ms=占了多久, how=用的办法)。等待有硬上限。"""
     if W.other_desktop(target_top):     # 按下会把窗口拉到前台 = 把用户切到那个虚拟桌面
         raise RuntimeError(W.OTHER_DESKTOP)
-    fg0 = W.foreground()
+    fg0 = W.foreground() or _front_before(target_top)
     result = dict(stolen=False, back=True, held_ms=0, how="")
     import threading
     err = []
@@ -327,6 +365,25 @@ def borrow_front(target_top, act, timeout=5.0):
     if err:
         raise err[0]
     return result
+
+
+def _front_before(target_top):
+    """前台一时读成 0(正在切换、桌面刚被点过):等一小会儿再读;还是 0 就取叠放次序最上面、不是目标程序的那个窗口
+    (原来 0 就不还前台,目标窗口被拉上去就留在最前面)。拿不到返回 0,出错不管。"""
+    try:
+        t0 = time.time()
+        while time.time() - t0 < 0.3:
+            fg = W.foreground()
+            if fg:
+                return fg
+            time.sleep(0.02)
+        tp = W.pid_tid(target_top)[0]
+        for w in W.list_windows():
+            if w["pid"] != tp and not w.get("minimized") and not str(w.get("class", "")).startswith("SeeU"):
+                return int(w["hwnd"])
+    except Exception:   # noqa: BLE001
+        pass
+    return 0
 
 
 def give_back(fg0):

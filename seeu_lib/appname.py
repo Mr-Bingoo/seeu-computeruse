@@ -2,7 +2,7 @@
 
 中文 macOS 上,正在运行的 App 和窗口进程名(NSRunningApplication.localizedName / kCGWindowOwnerName)会变成中文:
 TextEdit → 文本编辑、Safari → Safari浏览器、iPhone Mirroring → iPhone镜像(繁体 iPhone鏡像輸出)、Dock → 程序坞。
-seeu_lib 各处调用方传的都是英文名,直接 == 比对在中文系统上会对不上(SeeU 在朋友的中文 Intel Mac 上实测)。
+seeu_lib 各处调用方传的都是英文名,直接 == 比对在中文系统上会对不上(SeeU 在朋友的中文 Intel Mac)。
 做法照 SeeU 的 seeu/ax.py(local_name / same_app):按 App 包文件名、Info.plist 的 CFBundleName / CFBundleExecutable
 这些不随语言变的名字,对回当前显示名;另外读包里各语言的显示名(InfoPlist.loctable / *.lproj/InfoPlist.strings)。
 
@@ -45,7 +45,7 @@ def _is_english_ui():
 
 def _running_apps():
     """正在运行的、有界面的 App(activationPolicy == 0,跟 seeu/ax.py 一样)。
-    不过滤的话会认到后台进程上(Shortcuts → ShortcutsViewService、Electron 的 Helper 进程,实测)。
+    不过滤的话会认到后台进程上(Shortcuts → ShortcutsViewService、Electron 的 Helper 进程)。
     没有事件循环的进程里名单会停在第一次,先转 20ms。"""
     from AppKit import NSWorkspace
     from Foundation import NSRunLoop, NSDate

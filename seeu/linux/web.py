@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """SeeU Linux 版 · 网页(第 2 段):SeeU 专用的那份 Chrome / Chromium,无界面运行(--headless=new),走调试端口。
 
-为什么要它:Linux 上 Chrome / Electron 的输入框不给 AT-SPI「改文字」接口(第 1 段实测),用户自己的 Chrome 里写不进字;
+为什么要它:Linux 上 Chrome / Electron 的输入框不给 AT-SPI「改文字」接口,用户自己的 Chrome 里写不进字;
 专用那份走调试端口,直接读网页结构、按编号点和填、读回核对,完全不碰桌面、不抢前台,也不需要借键盘。
 整份照抄 Windows 版 seeu/win/web.py(同一套调试端口 + 网页脚本 + 允许名单),只换了 Linux 的部分:
 找浏览器(google-chrome / chromium,snap 版也认)、配置放哪(snap 版只能写 ~/snap/chromium/common)、
@@ -167,7 +167,7 @@ def stop(browser="chrome"):
 
 
 def show(browser="chrome"):
-    """用户要登录时:把专用那份开成普通窗口(会出现在桌面上,只在用户要求时调)。"""
+    """要登录网站时:把专用那份开成普通窗口(会出现在桌面上,只在要登录时调)。"""
     return start(browser, visible=True)
 
 
@@ -250,7 +250,7 @@ def open(url, browser="chrome"):
     if not _allowed(u):
         raise _not_allowed(u)
     # 原来固定 start(无界面)→ 用户正在叫出来的窗口里登录时,AI 一调 open 就把那个窗口关掉重启成无界面
-    # (登录到一半没了)。现在:专用那份正以「看得见」的样子开着就直接用它,等用户说登完(hide)再回无界面
+    # (登录到一半没了)。现在:专用那份正以「看得见」的样子开着就直接用它,等登完(hide)再回无界面
     d = _load(browser)
     if not (d and d.get("visible")):
         d = start(browser)

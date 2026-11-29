@@ -102,7 +102,7 @@ def probe(app):
     r["block"] = safety.why_not(win)
     r["admin"] = bool(win.get("elevated")) and not W.self_elevated()
     e = win["exe"].lower()
-    if e in act.BROWSER_EXES:
+    if act._is_browser(win):            # 浏览器名单跟 act 共用(含 Firefox、360、夸克…)
         r["kind"] = "browser"
     elif e in act.CANVAS_EXES:
         r["kind"] = "canvas"

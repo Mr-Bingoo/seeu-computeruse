@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """SeeU Linux 版 · AT-SPI(Linux 的辅助功能接口):读控件、按控件、往输入框里写字。全部不动鼠标键盘、不抢前台。
 
-坐标:GNOME + Wayland 下控件报的「屏幕坐标」全是 0(拿不到),要用「窗口内坐标」+ 小插件报的窗口外框位置(GTK4 实测)。
+坐标:GNOME + Wayland 下控件报的「屏幕坐标」全是 0(拿不到),要用「窗口内坐标」+ 小插件报的窗口外框位置。
 """
 import time
 
@@ -53,7 +53,7 @@ def apps():
 
 
 def apps_of(pid):
-    """同一个进程可能登记好几条(Qt 程序实测:一条空的 featherpad + 一条带窗口的 FeatherPad)。"""
+    """同一个进程可能登记好几条(Qt 程序:一条空的 featherpad + 一条带窗口的 FeatherPad)。"""
     return [a for a, name, p in apps() if p == pid]
 
 
@@ -94,7 +94,7 @@ def _fits(t, win):
 
 def pick_same_title(cands, win):
     """几个同名顶层里挑出小插件说的那个:先比大小,再看是不是当前窗口。挑不出唯一一个 → Ambiguous。
-    (x86 实测:两个都叫「新建文档 (草稿)」的文本编辑器窗口,原来按标题对上第一个 → 看的是新窗口、字写进了旧窗口)"""
+    (两个都叫「新建文档 (草稿)」的文本编辑器窗口,原来按标题对上第一个 → 看的是新窗口、字写进了旧窗口)"""
     if len(cands) == 1:
         return cands[0]
     sized = [t for t in cands if _fits(t, win)]
@@ -199,6 +199,21 @@ def is_password(acc, role=None):
     return False
 
 
+def _xterm_like(acc, name):
+    """可写的框是不是内嵌的 xterm.js 终端:读控件属性里的 class、名字、描述交给 safety.looks_terminal。读不到的项当空。"""
+    from seeu.linux import safety
+    try:
+        attrs = acc.get_attributes() or {}
+    except Exception:   # noqa: BLE001
+        attrs = {}
+    try:
+        desc = acc.get_description() or ""
+    except Exception:   # noqa: BLE001
+        desc = ""
+    cls = " ".join(str(attrs.get(k) or "") for k in ("class", "xml-class", "html-class"))
+    return safety.looks_terminal(cls, name, desc)
+
+
 def elements(frame, origin, budget=WALK_BUDGET):
     """顶层窗口下所有值得列出的控件。每项:role、name、value、actions、editable、password、focused、rect、acc、path。"""
     out = []
@@ -223,6 +238,8 @@ def elements(frame, origin, budget=WALK_BUDGET):
             name = (acc.get_name() or "").strip()
             acts = actions(acc)
             editable = _has(st, Atspi.StateType.EDITABLE) or role in ("password text", "terminal")
+            if editable and role != "terminal" and _xterm_like(acc, name):
+                role = "terminal"              # VS Code 这类内置终端(xterm.js)报成普通输入框:按终端处理,后面一律拦(见 safety.looks_terminal)
             pressable = any(a.lower() in PRESS_ACTIONS for a in acts)
             val = None
             if editable or role in ("text", "entry", "spin button", "slider", "combo box", "document text"):

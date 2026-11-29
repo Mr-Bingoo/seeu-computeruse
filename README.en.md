@@ -140,7 +140,7 @@ On Windows, install [Git for Windows](https://git-scm.com) first (`git clone` be
 ```bash
 git clone https://github.com/Mr-Bingoo/seeu-computeruse.git
 cd seeu-computeruse
-python3 -m seeu install auto      # or name one: claude | codex | cursor | vscode (plus trae on Mac / Windows)
+python3 -m seeu install auto      # or name one: claude | codex | cursor | vscode | kilo (plus trae on Mac / Windows)
 ```
 
 **3. Check and grant permissions**
@@ -151,11 +151,13 @@ python3 -m seeu check             # shows what this computer is still missing an
 
 The Mac needs some permissions turned on (nothing to set up on Windows): on the Mac, ask the AI to "check what permissions SeeU is missing" (or run `python3 -m seeu check` yourself). It tells you which app to grant (your AI client, or the SeeU helper app); turn on **Accessibility** (called **Device Control and Data Access** in newer macOS) and **Screen & System Audio Recording** for it in System Settings → Privacy & Security. Once connected, when the AI runs the check, SeeU opens the settings page for whatever is missing (when you check in a terminal yourself, add `--open`); you flip the switch yourself. Quit the AI client completely and reopen it afterwards, or the new permissions won't take effect.
 
+SeeU's messages (check results, floating badge, prompts) are in Chinese by default. To switch to English, set the environment variable `SEEU_LANG=en`, or change `"语言"` (language) in SeeU's settings file `设置.json` to `"English"` (plugin install: `~/.seeu/设置.json`; git install: `seeu/设置.json` in the SeeU folder) (or `"自动"` to follow your system language).
+
 Linux needs you to run `python3 -m seeu check --fix`. It installs SeeU's GNOME extension (it draws the floating badge and proxy cursor) and turns on the system's accessibility switch; while it runs, the system pops up two dialogs right away: click "Allow" for the screenshot one; for the remote desktop one, first turn on "Allow Remote Interaction", then click "Share" (SeeU only borrows the mouse and keyboard when the background can't do it). Afterwards, **log out and back in once**, then run `python3 -m seeu check` again; when everything is ✅ you're done. `--fix` doesn't install missing system packages — run the sudo command it shows you.
 
 ## Connect your AI client
 
-Tested so far: Claude (Code and the desktop chat page), Codex, Cursor, Trae (China edition), VS Code + Copilot, WorkBuddy, Doubao, Qwen, DeepSeek, Kimi Code, Zhipu ZCode.
+Tested so far: Claude (Code and the desktop chat page), Codex, Cursor, Trae (China edition), VS Code + Copilot, Kilo Code, WorkBuddy, Doubao, Qwen, DeepSeek, Kimi Code, Zhipu ZCode.
 
 Different editions from the same maker (such as Kimi Code and Kimi Work, Doubao and Doubao's work edition, WorkBuddy and CodeBuddy) are mostly the same core in a different wrapper: if one works, the other usually does too, though it may install differently, and on the Mac it needs its own permissions.
 
@@ -163,12 +165,13 @@ Different editions from the same maker (such as Kimi Code and Kimi Work, Doubao 
 |---|---|---|
 | Claude (Code, desktop app), Codex, Cursor, VS Code + Copilot | One command: `install` above | Mac / Windows / Linux (on Linux, Claude means Claude Code only) |
 | Trae (China edition) | Same as above | Mac / Windows |
+| Kilo Code (VS Code extension) | One command: `install kilo`; then in VS Code press ⌘⇧P (Ctrl+Shift+P on Windows / Linux) and run "Kilo Code: Reload Config and Skills" | Mac / Windows / Linux |
 | WorkBuddy, Doubao | Create a custom connector (local / STDIO) in its own settings and enter `python3 -m seeu mcp` | Mac / Windows |
 | Qwen | A few more steps, see "Qwen" below | Mac / Windows |
 | DeepSeek, Kimi Code, Zhipu ZCode, and other MCP clients | Send it the line from "Easiest"; it adds SeeU to its own MCP settings. Or add a local (STDIO) server in its MCP settings yourself and enter `python3 -m seeu mcp` | Mac / Windows (Kimi Code tested on Mac only); the same works on Linux (not tested yet) |
 
 - **Windows only**: the Claude desktop app can be connected with one command, but this hasn't been tested yet; for Doubao, install the x64 build for now (as of November 2026), the ARM build can't connect yet.
-- **Linux only**: Claude Code needs the `claude` command installed in a terminal first (the Claude desktop app has no Linux version); for Codex, use the one inside the ChatGPT desktop app or the `codex` command in a terminal; Trae, WorkBuddy, Doubao and Qwen have no Linux version. Tested so far is Codex inside the ChatGPT desktop app. The first time Codex uses SeeU to look at a window, it may say "SeeU blocked it"; that's usually Codex's own "Approve for me" auto-review, so just reply "I approve" in the chat.
+- **Linux only**: Claude Code needs the `claude` command installed in a terminal first (the Claude desktop app has no Linux version); for Codex, use the one inside the ChatGPT desktop app or the `codex` command in a terminal; Trae, WorkBuddy, Doubao and Qwen have no Linux version. Tested so far: Codex inside the ChatGPT desktop app, and Kilo Code. The first time Codex uses SeeU to look at a window, it may say "SeeU blocked it"; that's usually Codex's own "Approve for me" auto-review, so just reply "I approve" in the chat.
 - **Mac only**: if you prefer skill marketplaces, `npx skills add Mr-Bingoo/seeu-computeruse` also works. It only installs the instructions for the AI; the first time you use it, the AI follows them to install and connect SeeU.
 - **The clients where the AI adds SeeU itself**: they often download SeeU into the current project / workspace folder, so deleting that folder disconnects SeeU; they may install dependencies without asking you first. On the Mac, grant it permissions as in "3. Check and grant permissions"; if it isn't in the list, click "+" to add it by hand.
 - **Opening apps in the background**: Qwen, DeepSeek, Kimi, Zhipu ZCode, Doubao and WorkBuddy / CodeBuddy can't easily open apps themselves, so in them SeeU adds one more tool that opens apps in the background: the app opens behind your current window and the app you are using stays in front. Terminals, script apps, password apps, System Settings, browsers (use SeeU's web tools for pages), other AI clients and remote-access apps are not opened for you. It goes by brand, so other editions from the same maker (Work / Code and the like) count too.
@@ -198,6 +201,7 @@ Different editions from the same maker (such as Kimi Code and Kimi Work, Doubao 
 ## Update and remove
 
 - **Update**: just tell the AI to "update SeeU". To do it yourself, run `python3 -m seeu update` (on Windows, install [Git for Windows](https://git-scm.com) first); if you installed with `npx skills`, run `npx skills update seeu`. If you installed the plugin: in Claude Code run `claude plugin update seeu`, in Codex run `codex plugin marketplace upgrade seeu-computeruse`, then start a new session; your settings are kept. On Linux, if a new version changes the GNOME extension, it is installed for you and you're reminded to log out and back in once. See the [changelog](CHANGELOG.en.md) for what changed in each release.
+- **New-version notice**: now and then (about once a day) SeeU checks GitHub for a new version. It only asks for the latest version number and sends nothing about you. When there's a new one, the AI tells you and the badge shows you the update info. You can turn this off (not recommended: you might miss versions that fix bugs): tell the AI to "turn update check off", or run `python3 -m seeu set update-check off`.
 - **Version**: ask the AI, or run `python3 -m seeu version`.
 - **Remove**: `python3 -m seeu uninstall <client>`; if you installed the plugin, run `claude plugin uninstall seeu` (Claude Code) or `codex plugin remove seeu@seeu-computeruse` (Codex). On Linux, once no client is connected to SeeU any more, the GNOME extension is removed at the same time.
 

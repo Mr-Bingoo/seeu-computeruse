@@ -76,8 +76,8 @@ OTHER_DESKTOP = ("窗口在另一个虚拟桌面上:后台点不动时不借鼠�
 
 
 def other_desktop(h):
-    """这个窗口在不在「别的虚拟桌面」上(虚拟机实测):系统把别的桌面的窗口藏起来(DWM 隐身标记 = 2,shell 藏的)。
-    这种窗口:后台截图、打字照常;控件清单从顶层读只剩边框 / 菜单那几项(uia._child_items 从子窗口补得回来,Win10 / Win11 记事本实测);一拉前台(借鼠标 / 借前台按下)系统就把用户切到那个桌面。
+    """这个窗口在不在「别的虚拟桌面」上:系统把别的桌面的窗口藏起来(DWM 隐身标记 = 2,shell 藏的)。
+    这种窗口:后台截图、打字照常;控件清单从顶层读只剩边框 / 菜单那几项(uia._child_items 从子窗口补得回来,Win10 / Win11 记事本);一拉前台(借鼠标 / 借前台按下)系统就把用户切到那个桌面。
     最小化的不算(那是另一回事)。查不到当「不是」。"""
     try:
         if u.IsIconic(h):
@@ -168,7 +168,7 @@ STALE_CLASSES = ("Chrome_WidgetWin_",)      # Chrome、Edge、Electron 程序(VS
 
 
 def stale_shot(h):
-    """后台截到的会不会是旧画面(Win10 实测):Chrome / Electron 窗口整个被盖住(或全在屏幕外)时不重画,
+    """后台截到的会不会是旧画面:Chrome / Electron 窗口整个被盖住(或全在屏幕外)时不重画,
     PrintWindow 拿到的是最后一次画的那一帧 —— 照它按位置点会点错(Win10 上照旧图点 WorkBuddy,点中了别的卡片)。"""
     try:
         return cls(h).startswith(STALE_CLASSES) and visible_part(h) == 0.0

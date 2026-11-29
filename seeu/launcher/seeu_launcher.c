@@ -1,4 +1,4 @@
-// SeeU 小程序(10-31):让 AI 客户端通过它拉起 SeeU 的 MCP 服务,辅助功能 / 屏幕录制授权记在「SeeU」上。
+// SeeU 小程序:让 AI 客户端通过它拉起 SeeU 的 MCP 服务,辅助功能 / 屏幕录制授权记在「SeeU」上。
 // 起因:Claude 聊天页等客户端用 disclaimer 直接拉起 Python,授权就要给 Python 本身(谁拉起 Python 都白拿)。
 // 本程序当"负责进程",普通方式 spawn 子进程 → 子进程的授权算在 SeeU 头上。
 // 🔴 不收任何参数,只跑同目录上一层的 mcp_server.py,防别人借它跑别的程序蹭权限。

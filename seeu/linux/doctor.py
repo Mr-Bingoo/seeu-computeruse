@@ -32,10 +32,18 @@ def env_warnings():
     if not shell.is_gnome():
         out.append(f"现在的桌面是 {desk},不是 GNOME;SeeU Linux 预览版只支持 GNOME(Ubuntu 默认桌面),"
                    "在这个桌面上接好了也看不了窗口、点不了按钮")
+    elif shell.gnome_too_old():                         # 读 gnome-shell --version(读不到就跳过)
+        out.append(shell.gnome_too_old())
+    elif os.environ.get("XDG_SESSION_TYPE", "?") == "x11":
+        out.append(X11_WHY)
     elif os.environ.get("XDG_SESSION_TYPE", "?") != "wayland":
         out.append(f"现在的显示方式是 {os.environ.get('XDG_SESSION_TYPE', '?')},SeeU Linux 预览版只在 GNOME + Wayland 上测过,"
                    "可能有用不了的地方(Ubuntu 登录界面右下角的齿轮里能选 Wayland)")
     return out
+
+
+# X11 会话:小插件画的光圈 / 代理光标在 X11 下可能不穿透、挡住点击;小插件这次不改,先直说不支持
+X11_WHY = "SeeU Linux 版只支持 Wayland 会话,X11 下光圈和代理光标可能挡住点击,请在登录界面选 Wayland 会话"
 
 
 def _a11y_on():
@@ -58,12 +66,28 @@ def main(argv=()):
     fix = "--fix" in argv
     from seeu.linux import shell, ocr
     print("SeeU 检查(Linux 版预览)")
+    try:                                                         # 自动检查更新查到新版就说一句(只读记录,不联网;同 Mac)
+        import builtins
+        from seeu import upcheck
+        from seeu.linux.lang import L
+        n = upcheck.notice()
+        if n:
+            builtins.print("  " + L(f"🆕 有新版 v{n['latest']}(可能修了 bug):{n['how']}",
+                                    f"🆕 New version v{n['latest']} is out (may fix bugs): {upcheck.how_en(n)}"),
+                           flush=True)
+    except Exception:   # noqa: BLE001
+        pass
     good = True
     good &= _line(sys.version_info >= (3, 10), "Python", sys.version.split()[0]
                   + ("" if sys.version_info >= (3, 10) else ";要 3.10 以上,先升级 Python"))
     st = os.environ.get("XDG_SESSION_TYPE", "?")
-    good &= _line(True if st == "wayland" else None, "会话", f"{st}({os.environ.get('XDG_CURRENT_DESKTOP', '?')})"
-                  + ("" if st == "wayland" else ";第一版只在 GNOME + Wayland 上测过"))
+    good &= _line(True if st == "wayland" else False if st == "x11" else None, "会话",
+                  f"{st}({os.environ.get('XDG_CURRENT_DESKTOP', '?')})"
+                  + ("" if st == "wayland" else ";" + X11_WHY if st == "x11" else ";第一版只在 GNOME + Wayland 上测过"))
+    gnome = shell.is_gnome()
+    too_old = shell.gnome_too_old()
+    if too_old:
+        good &= _line(False, "GNOME 版本", too_old)
     try:
         import gi
         gi.require_version("Atspi", "2.0")
@@ -73,7 +97,7 @@ def main(argv=()):
     except Exception as ex:   # noqa: BLE001
         good &= _line(False, "辅助功能接口", f"用不了({ex});装:{distro.install_cmd('atspi')}")
     # Qt(KDE 一系)、Electron(VS Code 这类)、Chrome 只在系统「辅助功能总开关」开着时才把控件交出来(GTK 一直交);
-    # 开屏幕阅读器时系统打开的也是它(实测:没开时 FeatherPad、VS Code 一个控件都读不到)。改完那些程序要重开才生效
+    # 开屏幕阅读器时系统打开的也是它(没开时 FeatherPad、VS Code 一个控件都读不到)。改完那些程序要重开才生效
     on = _a11y_on()
     if fix and on is False:
         _a11y_set(True)
@@ -83,8 +107,10 @@ def main(argv=()):
     good &= _line(on if on is not None else None, "辅助功能总开关",
                   "开着(Qt、Electron、Chrome 的控件也读得到)" if on else
                   ("关着:Qt、Electron(VS Code 这类)、Chrome 的控件读不到;运行 python3 -m seeu 检查 --fix 打开" if on is False else "读不到"))
-    if not shell.is_gnome():
+    if not gnome:
         good &= _line(False, "GNOME 小插件", "现在不是 GNOME 桌面,第一版只支持 GNOME")
+    elif too_old:
+        pass                                     # 版本太低装了也加载不了,上面那行已经说了
     else:
         if fix and (not shell.installed() or not shell.enabled()):
             r = shell.install(touch_master=True)      # 用户主动 --fix:总开关关着也打开(会提示别的扩展跟着启用)
@@ -104,18 +130,23 @@ def main(argv=()):
         good &= _line(True, "图片处理库", "Pillow 在")
     except Exception:   # noqa: BLE001
         good &= _line(False, "图片处理库", "没装 Pillow,看画面拿不到截图、按位置点不了;装:" + distro.install_cmd("pil"))
-    try:
-        from seeu.linux import shot
-        # Fedora 43 实测:原来一律只等 6 秒,用户第一次看到「允许应用截图吗?」来不及点,程序已经退了,
-        # 点了「允许」系统也不记,下次又弹 → --fix 且还没允许过时,先说一声、最多等 2 分钟(跟远程操作那步一样等用户点完)
-        wait = shot_wait(fix, shot._granted())
-        if wait > 6:
-            print("     如果弹出系统的「允许应用截图吗?」框,请点「允许」(只要点一次,最多等 2 分钟)")
-        p = shot.full(timeout=wait)
-        os.remove(p)
-        good &= _line(True, "截图授权", "允许了")
-    except Exception as ex:   # noqa: BLE001
-        good &= _line(False, "截图授权", str(ex))
+    usable = gnome and not too_old
+    if fix and not usable:
+        # 不是 GNOME 桌面(或 GNOME 太老)时 --fix 不去弹系统的截图授权框:SeeU 在这里用不了,弹了只是打扰
+        _line(None, "截图授权", "现在不是能用的 GNOME 桌面,没去弹授权框")
+    else:
+        try:
+            from seeu.linux import shot
+            # 原来一律只等 6 秒,用户第一次看到「允许应用截图吗?」来不及点,程序已经退了,
+            # 点了「允许」系统也不记,下次又弹 → --fix 且还没允许过时,先说一声、最多等 2 分钟(跟远程操作那步一样等用户点完)
+            wait = shot_wait(fix, shot._granted())
+            if wait > 6:
+                print("     如果弹出系统的「允许应用截图吗?」框,请点「允许」(只要点一次,最多等 2 分钟)")
+            p = shot.full(timeout=wait)
+            os.remove(p)
+            good &= _line(True, "截图授权", "允许了")
+        except Exception as ex:   # noqa: BLE001
+            good &= _line(False, "截图授权", str(ex))
     _line(True if ocr.available() else None, "认字(可选)",
           ("Tesseract,语言:" + ",".join(ocr.langs())) if ocr.available() else "没装(读不到控件的窗口才用;" + distro.install_cmd("ocr") + ")")
     from seeu.linux import real
@@ -123,7 +154,9 @@ def main(argv=()):
     if m == "off":
         _line(None, "借真鼠标键盘", "设置是「关」:后台做不到时不借(python3 -m seeu 设置 借用鼠标 开)")
     else:
-        if fix and not real.has_grant():
+        if fix and not real.has_grant() and not usable:            # 跟上面截图授权一样:用不了的桌面上不弹框
+            print("     现在不是能用的 GNOME 桌面,先不弹系统的「远程桌面」授权框")
+        elif fix and not real.has_grant():
             print("     现在会弹出系统的「远程桌面」框:请打开「允许远程操作」,再点「共享」(SeeU 只在后台做不到时借一下,借的时候右上角会亮提示)")
             try:
                 real.grant()

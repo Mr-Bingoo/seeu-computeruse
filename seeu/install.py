@@ -5,12 +5,13 @@
     python3 -m seeu 接入 自动            # 认出是哪家 AI 在运行这条命令就接哪家(给 AI 自己装用)
     python3 -m seeu 接入 codex
     python3 -m seeu 接入 claude [--本项目]   # 默认所有项目;--本项目 只给当前文件夹
-    python3 -m seeu 接入 cursor|trae|vscode
-    python3 -m seeu 移除 codex|claude|cursor|trae|vscode
+    python3 -m seeu 接入 cursor|trae|vscode|kilo
+    python3 -m seeu 移除 codex|claude|cursor|trae|vscode|kilo
+加 Kilo Code:VS Code 插件 / 命令行都读 ~/.config/kilo/kilo.jsonc 的「mcp」(格式跟别家不同,见 _entry)。
 
 做的事:找到那家的命令 → 备份设置 → 用那家自带的命令接 MCP → 装 Skill(没装过才装)→ 试连 → 查授权、说清授给谁。
 记录放 ~/.seeu/seeu_接入.json,备份放 ~/.seeu/seeu_接入备份/。
-🔴 `codex mcp add/remove` 会重写整份 config.toml(打乱顺序、丢空的 args = [],实测),所以移除时设置没被别人改过就整份拿备份恢复。
+🔴 `codex mcp add/remove` 会重写整份 config.toml(打乱顺序、丢空的 args = []),所以移除时设置没被别人改过就整份拿备份恢复。
 """
 import hashlib
 import re
@@ -35,7 +36,7 @@ CLIENTS = {
     "claude": dict(label="Claude", cmd="claude", app="Claude", config="~/.claude.json", skills="~/.claude/skills",
                    get="https://claude.com/claude-code(装好后终端里能运行 claude)"),
 }
-# 实测的三家:没有命令行,接入 = 往 mcp.json 里加一条。root = 放服务的键(VS Code 叫 servers,别家 mcpServers)。
+# 改 mcp.json 接入的三家(Cursor / Trae / VS Code,逐个接通过):没有命令行,接入 = 往 mcp.json 里加一条。root = 放服务的键(VS Code 叫 servers,别家 mcpServers)。
 # apps = 认 App 用的 .app 名(按顺序找第一个装了的);config 跟着 App 走。授权对象 = 系统设置里显示的名字。
 JSON_CLIENTS = {
     "cursor": dict(label="Cursor", apps={"Cursor": "~/.cursor/mcp.json"}, root="mcpServers",
@@ -44,16 +45,22 @@ JSON_CLIENTS = {
     "trae": dict(label="Trae", apps={"Trae CN": "~/Library/Application Support/Trae CN/User/mcp.json",
                                      "Trae": "~/Library/Application Support/Trae/User/mcp.json"}, root="mcpServers",
                  get="https://www.trae.cn(国内版)或 https://www.trae.ai(国际版)",
-                 hint="Trae 开着也会自己读到,几秒内连上。(国际版 Trae 没实测过)"),
+                 hint="Trae 开着也会自己读到,几秒内连上。(国际版 Trae 还没测过)"),
     "vscode": dict(label="VS Code", apps={"Visual Studio Code": "~/Library/Application Support/Code/User/mcp.json"},
                    root="servers", get="https://code.visualstudio.com(Copilot 已内置,登录 GitHub 就能用)",
                    hint="VS Code 里 ⌃⌘I 打开 Copilot 对话(Agent 模式)。第一次用会问「信任工作区」,"
                         "每个 SeeU 工具第一次用会问「Allow tool from seeu?」,都点允许。"),
+    # Kilo 是 VS Code 插件(也有命令行),不是 App → 认法见 _json_app;设置是用户级 ~/.config/kilo/kilo.jsonc
+    "kilo": dict(label="Kilo Code", apps={}, root="mcp", get="VS Code 插件市场搜 Kilo Code(或 https://kilo.ai)",
+                 hint="Kilo 不会自己重读设置(新开对话也读不到):VS Code 里 ⌘⇧P →"
+                      "「Kilo Code: Reload Config and Skills」,再新开一个 Kilo 对话。"),
 }
 ALL = list(CLIENTS) + list(JSON_CLIENTS)
 # 父进程里出现这些 App 名 = 正在这家里跑
 HOST_APPS = {"Claude": "claude", "ChatGPT": "codex", "Codex": "codex", "Cursor": "cursor", "Trae CN": "trae",
-             "Trae": "trae", "Visual Studio Code": "vscode"}
+             "Trae": "trae", "Visual Studio Code": "vscode", "kilo": "kilo"}
+# Kilo 插件在 VS Code 里跑,父进程链 = 它自带的 kilo 程序 → VS Code;不认 kilo 会被当成 VS Code(Copilot)接错地方
+HOST_BINS = ("kilo",)
 
 
 SYS_PY_DIRS = ("/Applications/Xcode", "/Library/Developer/CommandLineTools", "/usr/bin/", "/System/Library/Frameworks/Python")
@@ -85,7 +92,7 @@ def _p(s):
 
 
 def other_client_hint():
-    """install auto 认不出客户端时补的那段。ZCode Windows 实测:原来只列一键接入的几家,模型照字面
+    """install auto 认不出客户端时补的那段。ZCode:原来只列一键接入的几家,模型照字面
     把这几家列成选项去问用户;Mac 那次是模型自己想到改配置。→ 直接告诉 AI 把 SeeU 加进它自己这家的 MCP 设置。"""
     import json as _json
     snip = _json.dumps({"mcpServers": {"seeu": {"command": _python(), "args": [SERVER]}}}, ensure_ascii=False)
@@ -99,7 +106,7 @@ def other_client_hint():
 
 def _toml_norm(path, drop=None):
     """粗略把 toml 拆成 {(节, 键): 值},不管顺序;空 args、120 / 120.0 这类写法差别抹平。drop = 不比较的节(如 SeeU 自己那节)。
-    Codex App 实测:接入后 App 会把整份设置重排一遍,按逐字比就误判成「用户改过」,不敢整份还原。"""
+    Codex:接入后 App 会把整份设置重排一遍,按逐字比就误判成「用户改过」,不敢整份还原。"""
     out, sec = {}, ""
     try:
         lines = open(path, encoding="utf-8").read().splitlines()
@@ -164,10 +171,9 @@ def host_chain():
         if not out:
             break
         ppid, comm = out.split(None, 1)
-        if ".app/" in comm:
-            n = os.path.basename(comm.split(".app/")[0])
-            if n not in names:
-                names.append(n)
+        n = os.path.basename(comm.split(".app/")[0]) if ".app/" in comm else os.path.basename(comm)
+        if (".app/" in comm or n in HOST_BINS) and n not in names:
+            names.append(n)
         if ppid in ("0", "1"):
             break
         pid = int(ppid)
@@ -259,7 +265,7 @@ def _auth_hint(key):
         _p(f"   ❌ {who} 缺:{'、'.join(miss)}(运行 python3 -m seeu 检查 看怎么开)")
     else:
         _p(f"   ✅ {who} 的辅助功能、屏幕录制都开了")
-    # 实测:授权跟着系统认的「负责进程」走,每种用法各不相同
+    # 授权跟着系统认的「负责进程」走,每种用法各不相同
     if key == "claude":
         _p("   ⚠️ 在别处用时授权给的不是同一个:Claude 客户端 Code 页 →「claude」(客户端自带的那个,小写);"
            "聊天页 →「SeeU」(SeeU 小程序,首次会自己出现在列表里);终端里用 claude 命令 → 那个终端")
@@ -348,8 +354,34 @@ def _label(key):
     return (CLIENTS.get(key) or JSON_CLIENTS[key])["label"]
 
 
+def _kilo_cfg():
+    """Kilo 的用户级设置:已有 kilo.jsonc / kilo.json 用哪个,都没有就新建 kilo.jsonc(Kilo 自己默认写这个)。"""
+    d = os.path.expanduser("~/.config/kilo")
+    for n in ("kilo.jsonc", "kilo.json"):
+        if os.path.exists(os.path.join(d, n)):
+            return os.path.join(d, n)
+    return os.path.join(d, "kilo.jsonc")
+
+
+def _kilo_app():
+    """Kilo 装了没 + 授权算在谁头上:正在哪个 App 里跑就是它;不在跑时装了 VS Code 插件 = VS Code;只有命令行 = 终端。"""
+    import glob
+    ext = glob.glob(os.path.expanduser("~/.vscode/extensions/kilocode.kilo-code-*"))
+    if not (ext or shutil.which("kilo") or os.path.isdir(os.path.expanduser("~/.config/kilo"))):
+        return None
+    chain = host_chain()
+    if "kilo" in chain:
+        apps = [n for n in chain[chain.index("kilo") + 1:] if n in HOST_APPS or n == "Terminal"]
+        if apps:
+            return apps[0]
+    return "Visual Studio Code" if ext else "终端"
+
+
 def _json_app(key):
     """(装了的 .app 名, 设置文件路径);没装 (None, None)。"""
+    if key == "kilo":
+        app = _kilo_app()
+        return (app, _kilo_cfg()) if app else (None, None)
     for name, cfg in JSON_CLIENTS[key]["apps"].items():
         for d in ("/Applications", os.path.expanduser("~/Applications")):
             if os.path.isdir(os.path.join(d, name + ".app")):
@@ -377,12 +409,32 @@ def _json_write(path, d):
 
 
 def _entry(key):
+    if key == "kilo":   # Kilo 的写法:command 是一整个数组,没有 args;type 叫 local
+        return {"type": "local", "command": [_python(), SERVER], "enabled": True}
     e = {"command": _python(), "args": [SERVER]}
     return {"type": "stdio", **e} if key == "vscode" else e
 
 
-def _stop_running(app):
-    """停掉这家 App 拉起的 SeeU。实测:三家都察觉不到设置被删,拉起的 SeeU 一直挂着,要停掉才算移除干净。
+def _has_ancestor(pid, name, depth=30):
+    """进程链往上(最多 depth 层)有没有叫 name 的程序(只比程序名)。"""
+    try:
+        for _ in range(depth):
+            out = subprocess.run(["ps", "-o", "ppid=,comm=", "-p", str(pid)], capture_output=True, text=True, timeout=3).stdout.strip()
+            if not out:
+                return False
+            ppid, _, comm = out.partition(" ")
+            if os.path.basename(comm.strip()) == name:
+                return True
+            pid = int(ppid)
+            if pid <= 1:
+                return False
+    except Exception:   # noqa: BLE001
+        return False
+    return False
+
+
+def _stop_running(app, only_under=None, skip_under=None):
+    """停掉这家 App 拉起的 SeeU。三家都察觉不到设置被删,拉起的 SeeU 一直挂着,要停掉才算移除干净。
     认法:命令行里有 mcp_server.py 的进程,系统记的「负责进程」在这个 .app 里(跟授权同一套)。"""
     try:
         import ctypes
@@ -398,6 +450,11 @@ def _stop_running(app):
             continue
         r = f(int(pid))
         path = subprocess.run(["ps", "-o", "comm=", "-p", str(r)], capture_output=True, text=True, timeout=3).stdout
+        # Kilo 和 Copilot 都在 VS Code 里跑 —— 移除 Kilo 只停 kilo 底下的,移除 VS Code 跳过 kilo 底下的
+        if only_under and not _has_ancestor(int(pid), only_under):
+            continue
+        if skip_under and _has_ancestor(int(pid), skip_under):
+            continue
         if f"/{app}.app/" in path:
             try:
                 os.kill(int(pid), 15)
@@ -417,7 +474,8 @@ def install_json(key):
     _p(f"① 找到 {app} ✅")
     d = _json_read(cfg)
     if d is None:
-        _p(f"② 设置文件读不懂(可能带注释):{cfg}\n   请手动在「{c['root']}」里加一条 seeu,写法 : 把 python3 -m seeu mcp 当成本机 MCP 服务")
+        snip = json.dumps({c["root"]: {NAME: _entry(key)}}, ensure_ascii=False)
+        _p(f"② 设置文件读不懂(可能带注释):{cfg}\n   请手动在「{c['root']}」里加一条 seeu,写法 :\n   {snip}")
         return 1
     st = _load()
     if NAME in d.get(c["root"], {}):
@@ -438,8 +496,8 @@ def install_json(key):
     _save(st)
     n = probe()
     _p(f"④ 试连一次 {'✅ 能连上,' + str(n) + ' 个工具' if n else '❌ 连不上(运行 python3 -m seeu mcp 看报错)'}")
-    _p(f"⑤ 授权:在 {c['label']} 里用时,系统把授权算在「{app}」头上(实测)。"
-       f"\n   系统设置 → 隐私与安全性 → 辅助功能、屏幕与系统录音 → 都打开「{app}」,开完 ⌘Q 重开 {c['label']}。"
+    _p(f"⑤ 授权:在 {c['label']} 里用时,系统把授权算在「{app}」头上。"
+       f"\n   系统设置 → 隐私与安全性 → 辅助功能、屏幕与系统录音 → 都打开「{app}」,开完 ⌘Q 重开 {app}。"
        f"\n   (新版 macOS 英文界面里「辅助功能」叫 Device Control and Data Access)"
        f"\n   也可以先不开:在 {c['label']} 里让它调一次 seeu_check,缺什么它会照原话告诉你。")
     _p(f"\n好了。{c['hint']}\n然后说一句「用 SeeU 看一下访达」试试。")
@@ -498,7 +556,8 @@ def uninstall_json(key):
         else:
             _json_write(cfg, d)
             _p("· MCP 已拿掉(接入后设置里还加了别的,只删了 seeu 这一条)")
-    k = _stop_running(app or c["label"])
+    k = _stop_running(app or c["label"], only_under="kilo" if key == "kilo" else None,
+                      skip_under="kilo" if key == "vscode" else None)
     _p(f"· 停掉了 {c['label']} 拉起的 SeeU({k} 个)。{c['label']} 察觉不到设置被删,不停它会一直挂着" if k else
        f"· {c['label']} 没在跑 SeeU")
     st.pop(key, None)
@@ -556,7 +615,7 @@ def uninstall(key):
         # 没有接入记录时原来把 user、local 两个范围各删一遍 —— 查到并核对过的只有 get 显示的那一条,
         # 另一个范围里同名的可能是用户手配的。现在:有记录按记录的范围;没记录按 get 显示的范围;
         # 范围认不出就不带范围删(只有一处时照删;两处同名时 claude 自己会停下来让选,不会多删)。
-        # 独立复查后补:①记录里没写范围(老记录)也先问一次 get;②删完再问一次,别的范围里还有一条也指着这份 SeeU 就接着删
+        # 补充:①记录里没写范围(老记录)也先问一次 get;②删完再问一次,别的范围里还有一条也指着这份 SeeU 就接着删
         #   (最多三个范围),不是这份的不碰;③删失败而且不是「本来就没有」→ 明说没拿掉、返回 1、接入记录留着。
         cwd = rec.get("cwd") or None
 

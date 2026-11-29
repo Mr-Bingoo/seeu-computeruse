@@ -76,11 +76,23 @@ def moves_focus(key, mods=()):
     return False
 
 
-def check_keys(key, mods=(), exe=""):
+# 「打开 / 另存为 / 选文件夹」这类文件对话框(系统通用对话框,窗口类 #32770):里面就是一个资源管理器,Shift+Delete 同样不进回收站
+FILE_DIALOG_TITLE = re.compile(r"^\s*(打开|打開|开启|開啟|另存|保存|儲存|选择|選擇|浏览|瀏覽|上传|上傳|"
+                               r"Open|Save|Select|Browse|Upload|Choose)", re.I)
+
+
+def is_file_dialog(win):
+    """win = window.info()。是不是「打开文件 / 另存为」这类文件对话框。"""
+    win = win or {}
+    return win.get("class") == "#32770" and bool(FILE_DIALOG_TITLE.search(win.get("title") or ""))
+
+
+def check_keys(key, mods=(), exe="", win=None):
+    """win = 目标窗口(window.info),给了就顺带认「打开文件」对话框。"""
     k, m = norm_key(key), set(norm_mods(mods))
     if "win" in m:
         raise Refused("带 Windows 键的组合 SeeU 不按(这一步请你自己来)")
-    if k == "forwarddelete" and m == {"shift"} and exe.lower() == "explorer.exe":
+    if k == "forwarddelete" and m == {"shift"} and (exe.lower() == "explorer.exe" or is_file_dialog(win)):
         raise Refused("「不进回收站直接删除」SeeU 不按(这一步请你自己来)")
 
 
@@ -132,9 +144,35 @@ SYSTEM_APPS = {"consent.exe": "管理员授权框(UAC)", "credentialuibroker.exe
 PASSWORD_APPS = {"1password.exe": "1Password", "bitwarden.exe": "Bitwarden", "keepass.exe": "KeePass", "keepassxc.exe": "KeePassXC",
                  "dashlane.exe": "Dashlane", "lastpass.exe": "LastPass", "enpass.exe": "Enpass", "keeperpasswordmanager.exe": "Keeper",
                  "roboform.exe": "RoboForm", "nordpass.exe": "NordPass", "protonpass.exe": "Proton Pass"}
-SETTINGS_EXES = {"systemsettings.exe", "applicationframehost.exe"}
-SETTINGS_PRIVATE = re.compile(r"隐私|安全|账户|帐户|登录选项|密码|家庭|开发者选项|恢复|激活|"
-                              r"Privacy|Security|Accounts?|Sign-in|Password|Family|For developers|Recovery|Activation", re.I)
+# Win10 / 11 的「设置」窗口标题只有「设置 / Settings」,页名不在标题里,按页名认根本拦不住 → 整个不碰(同 openapp 整个不开)。
+# 设置是商店 App:窗口挂在 ApplicationFrameHost.exe 外壳里,真正的程序 SystemSettings.exe 是它的子窗口;外壳也装着计算器这类别的商店 App,
+# 所以外壳只在「标题是设置」或「子窗口属于 SystemSettings.exe」时才算(照 openapp 认设置的名字)
+SETTINGS_EXE = "systemsettings.exe"
+FRAME_EXE = "applicationframehost.exe"
+SETTINGS_TITLE = re.compile(r"^\s*(设置|設定|Settings|Einstellungen|Paramètres|Configuración|Impostazioni|Configurações|Настройки|설정)\s*$", re.I)
+
+
+def _hosts_settings(hwnd):
+    """ApplicationFrameHost 外壳窗口里装的是不是 SystemSettings.exe(看子窗口属于哪个程序)。读不出 False。"""
+    if not hwnd:
+        return False
+    try:
+        from seeu.win import window as W
+        for c in W.children(hwnd):
+            pid, _ = W.pid_tid(c["hwnd"])
+            if W.exe(pid).lower() == SETTINGS_EXE:
+                return True
+    except Exception:   # noqa: BLE001
+        pass
+    return False
+
+
+def is_settings(win):
+    """win = window.info()。是不是 Windows 的「设置」。"""
+    e = (win.get("exe") or "").lower()
+    if e == SETTINGS_EXE:
+        return True
+    return e == FRAME_EXE and (bool(SETTINGS_TITLE.search(win.get("title") or "")) or _hosts_settings(win.get("hwnd")))
 EXPLORER_PRIVATE = re.compile(r"凭据管理器|Credential Manager|用户帐户|用户账户|User Accounts|Windows Defender|防火墙|Firewall|"
                               r"^运行$|^Run$", re.I)
 
@@ -198,6 +236,9 @@ def why_not(win):
     """win = window.info() 的结果。不能碰返回原因,能碰返回 None。"""
     e = (win.get("exe") or "").lower()
     title = win.get("title") or ""
+    if e in ("", "?"):
+        # 原来读不到程序名就按能碰放行;读不到多半是系统 / 管理员程序(打不开它的进程),认不出是什么就不碰
+        return "读不出这个窗口属于哪个程序(多半是系统或管理员程序),认不出是什么"
     if win.get("class") in ("SeeUFloat", "SeeUGlow"):   # SeeU 自己的浮标、光圈不碰(浮标上有只能用户亲手点的 I See 按钮)
         return "这是 SeeU 自己的浮标,上面的按钮只能用户亲手点"
     if e in TERMINALS:
@@ -210,8 +251,8 @@ def why_not(win):
         return f"「{SEARCH_APPS[e]}」里打程序名回车就能直接启动程序"
     if e in PASSWORD_APPS:
         return f"「{PASSWORD_APPS[e]}」是存密码的程序"
-    if e in SETTINGS_EXES and SETTINGS_PRIVATE.search(title):
-        return f"「设置」里的这一页({title})管隐私 / 安全 / 账户"
+    if is_settings(win):
+        return "「设置」里有隐私 / 安全 / 账户这些页,窗口标题看不出开在哪一页"
     if e == "explorer.exe" and EXPLORER_PRIVATE.search(title.strip()):
         return f"「{title}」管密码 / 账户 / 安全,或能直接运行命令"
     if win.get("pid") in host_pids():
@@ -299,7 +340,7 @@ def check_unlocked():
 
 
 # ---------------------------------------------------------------- 资源管理器地址栏
-# 虚拟机实测:资源管理器地址栏跟「运行」框一样,打程序名 / 命令回车会直接运行。
+# 资源管理器地址栏跟「运行」框一样,打程序名 / 命令回车会直接运行。
 # 先借鼠标点进地址栏、再借真键盘打字回车,SeeU 打得进去。规则:地址栏里只打「已经存在的文件夹路径」(%变量% 先展开),
 # 回车前也看地址栏里现在是不是已有的文件夹;别的(程序名、命令、带参数的、网址)一律不打不按。认不出焦点在哪 = 按地址栏算。
 # 原来只要名字里带「地址」就算(文件「地址簿.txt」被误当地址栏);英文 Win10 面包屑叫「Address: C:\Users」没认出来

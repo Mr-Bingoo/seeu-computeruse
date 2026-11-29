@@ -20,8 +20,8 @@ if sys.platform != "darwin" and not WINDOWS and not LINUX:
         sys.exit(1)
     raise ImportError(_msg)
 
-# 用户反馈"每次点击小火箭都跳一次":bgclick.focus_without_raise(SLPSPostEventRecordTo)会把调用它的
-# Python 登记成前台应用,Dock 冒图标。凡是 import seeu 的进程先标成后台程序(lsappinfo listen 实测出生即 BackgroundOnly,
+# "每次点击小火箭都跳一次":bgclick.focus_without_raise(SLPSPostEventRecordTo)会把调用它的
+# Python 登记成前台应用,Dock 冒图标。凡是 import seeu 的进程先标成后台程序(lsappinfo 出生即 BackgroundOnly,
 # 聚焦照常成功)。要在任何 AppKit/SkyLight 调用之前设,所以放包入口。
 try:
     from Foundation import NSBundle

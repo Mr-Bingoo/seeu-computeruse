@@ -35,13 +35,16 @@ def _shell_env(uid):
 
 
 def fix_session_env(environ=None, uid=None, shell_env=None):
-    """补上缺的桌面会话变量(Codex 实测:它拉起 MCP 服务时只给 HOME、PATH、LANG 等 8 个变量,
+    """补上缺的桌面会话变量(它拉起 MCP 服务时只给 HOME、PATH、LANG 等 8 个变量,
     缺了会话总线,AT-SPI 一连就整个进程退出)。只补缺的、不改已有的;先照搬本用户 gnome-shell 的,
     再退回 /run/user/<uid> 下的默认位置。返回补了哪些。"""
     env = os.environ if environ is None else environ
     if environ is None and not sys.platform.startswith("linux"):
         return []
-    if env.get("DBUS_SESSION_BUS_ADDRESS") and env.get("XDG_RUNTIME_DIR") and (env.get("WAYLAND_DISPLAY") or env.get("DISPLAY")):
+    # 总线三样齐了还要看桌面名:有的客户端给了总线却没给 XDG_CURRENT_DESKTOP,is_gnome() 认不出 GNOME、整个当成别的桌面;
+    # 缺它时照样往下走,从 gnome-shell 进程环境里补(下面只补缺的)
+    if env.get("DBUS_SESSION_BUS_ADDRESS") and env.get("XDG_RUNTIME_DIR") and (env.get("WAYLAND_DISPLAY") or env.get("DISPLAY")) \
+            and env.get("XDG_CURRENT_DESKTOP"):
         return []
     uid = os.getuid() if uid is None else uid
     src = _shell_env(uid) if shell_env is None else shell_env

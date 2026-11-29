@@ -78,8 +78,7 @@ except ImportError:      # Windows
 
 
 class _Locked:
-    """改设置里 I See 那几项(开 / 关 / 到期关)时拿的锁:几个进程同时改不会互相冲掉(到期自动关跟用户刚点开撞上,
-    复查提的)。最多等 LOCK_WAIT_S 秒,拿不到抛 RuntimeError(不无限等)。有 fcntl 用 flock(Mac),没有用 msvcrt.locking(Windows)。"""
+    """改设置里 I See 那几项(开 / 关 / 到期关)时拿的锁:几个进程同时改不会互相冲掉(到期自动关跟用户刚点开撞上)。最多等 LOCK_WAIT_S 秒,拿不到抛 RuntimeError(不无限等)。有 fcntl 用 flock(Mac),没有用 msvcrt.locking(Windows)。"""
     def __enter__(self):
         os.makedirs(os.path.dirname(LOCK), exist_ok=True)
         self.f = open(LOCK, "a+b")
@@ -562,7 +561,10 @@ def _expired_notice():
         pass
 
 
-AI_PROCS = ("claude", "codex", "cursor", "trae", "windsurf", "gemini", "workbuddy", "doubao", "copilot", "aider", "opencode")
+AI_PROCS = ("claude", "codex", "cursor", "trae", "windsurf", "gemini", "workbuddy", "doubao", "copilot", "aider", "opencode",
+            # 跟 openapp.AI_OR_REMOTE 里的 AI 客户端对齐(那张表还含远程协助,这里只认 AI,不直接共用)
+            "chatgpt", "qianwen", "qwen", "tongyi", "lingma", "qoder", "deepseek", "kimi", "moonshot", "yuanbao", "zcode",
+            "chatbox", "codebuddy", "kiro", "antigravity", "zhipu", "chatglm")
 
 
 def from_ai():

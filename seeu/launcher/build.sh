@@ -5,7 +5,7 @@ set -e
 cd "$(dirname "$0")"
 A=SeeU.app/Contents
 rm -rf SeeU.app && mkdir -p $A/MacOS $A/Resources
-# 图标:AppIcon.svg 是原图(11-01 用户在 seeu/参考/小程序图标/预览3.html 定),AppIcon.icns 由它生成
+# 图标:AppIcon.svg 是原图,AppIcon.icns 由它生成
 cp AppIcon.icns $A/Resources/
 clang -O2 -arch arm64 -arch x86_64 -o $A/MacOS/SeeU seeu_launcher.c
 cat > $A/Info.plist <<P

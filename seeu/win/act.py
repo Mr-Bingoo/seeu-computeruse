@@ -39,7 +39,7 @@ LAG_WHY = "上一步之后它的控件已经变了、画面还没跟上(程序�
 COVER_WHY = "它整个被别的窗口盖住了,Chrome / Electron 这类程序被盖住时不重画"
 DESK_WHY = "它在另一个虚拟桌面上,Chrome / Electron 这类程序在别的桌面上可能不重画"
 STALE_PIXEL = ("这个窗口的截图现在不可信:{why}。按截图位置操作会照着旧画面点到别的东西"
-               "(Win10 实测:照旧图点,点中了另一张卡片的「连接」),SeeU 没做。{tip}")
+               "(Win10 上照旧图点,点中了另一张卡片的「连接」),SeeU 没做。{tip}")
 LAG_TIP = "改用 see 列表里控件的编号操作(截图认字得来的编号同样不行);列表里没有的,等几秒再 see 一次,画面跟上了再按位置点"
 COVER_TIP = "改用 see 列表里控件的编号操作(截图认字得来的编号同样不行);列表里没有的,请用户把这个窗口露出来一点,再 see"
 DESK_TIP = "改用 see 列表里控件的编号操作(截图认字得来的编号同样不行);列表里没有的,请用户切到那个桌面或把窗口挪过来,再 see"
@@ -156,10 +156,23 @@ def settings_cmd(args):
         if os.environ.get("SEEU_REAL_MOUSE") is not None:
             print("(SEEU_REAL_MOUSE is set and wins: now " + real_mode() + ")" if en else
                   "(设了环境变量 SEEU_REAL_MOUSE,以它为准:现在是 " + real_mode() + ")")
+        try:                                             # 自动检查更新(同 Mac)
+            from seeu import upcheck
+            print(upcheck.settings_line(en))
+        except Exception:   # noqa: BLE001
+            pass
         return 0
+    try:                                                 # 设置 自动检查更新 开|关(三个系统共用 upcheck.settings_set)
+        from seeu import upcheck
+        rc = upcheck.settings_set(list(args), _SETTINGS, en)
+        if rc is not None:
+            return rc
+    except ImportError:
+        pass
     args = [SET_ALIAS.get(args[0].lower(), args[0])] + list(args[1:])
     if len(args) != 2 or args[0] not in SETTABLE or args[1].lower() not in SETTABLE[args[0]]:
-        print("Usage: python -m seeu set borrow-mouse on|ask|off" if en else "用法:python -m seeu 设置 借用鼠标 开|问我|关")
+        print("Usage: python -m seeu set borrow-mouse on|ask|off | update-check on|off" if en
+              else "用法:python -m seeu 设置 借用鼠标 开|问我|关 | 自动检查更新 开|关")
         return 2
     try:
         with open(_SETTINGS, encoding="utf-8-sig") as f:
@@ -218,6 +231,9 @@ def _win(app):
     if win.get("elevated") and not W.self_elevated():
         # 系统规定:普通程序发不进管理员窗口(UIPI),后台消息、真输入都会被吞掉,干脆先说清楚
         raise safety.Refused(f"「{win['title'][:30]}」是以管理员身份运行的窗口,SeeU 没有管理员权限、碰不了(这一步请你自己来)")
+    if win.get("elevated") is None and not W.self_elevated():
+        # 原来读不出是不是管理员就当不是;读不出多半是系统 / 管理员程序 → 不碰
+        raise safety.Refused(f"读不出「{win['title'][:30]}」是不是以管理员身份运行,SeeU 不碰(这一步请你自己来)")
     return win
 
 
@@ -654,7 +670,7 @@ def _rel(win, x, y):
 
 # ─────────────────────────────── 动作 ───────────────────────────────
 
-ASK_REASON = ("后台没效果,要借用户的{what}(设置「借用鼠标」= 问我)。请问用户三选一:仅此一次 / 自动使用(这一轮不再问)/ 拒绝;"
+ASK_REASON = ("后台没效果,要借用户的{what}(设置「借用鼠标」= 问我)。请问用户三选一:仅此一次 / 自动使用(这一轮都不再问)/ 拒绝;"
               "选前两个就带上 allow_real=once 或 auto 再做一次这一步,拒绝就停手告诉用户卡在哪")
 OFF_REASON = "后台做了但没效果;按设置(借用鼠标 = 关)没借用户的鼠标键盘。先 see 看是不是其实生效了,真没生效就停手告诉用户卡在哪"
 
@@ -712,7 +728,7 @@ def _check_name(e, win):
         safety.check_menu([e["name"]], win.get("exe") or "")
 
 
-# (DeepSeek Win11 实测、照 Mac):以按钮自己的回执为准 —— 按钮按下去(UIA 按成功)但画面没变,
+# 以按钮自己的回执为准 —— 按钮按下去(UIA 按成功)但画面没变,
 # 不再借真鼠标把同一个键再按一次(计算器显示 0 时按 CE 本来就不变),报 unverified 让 AI 先看;
 # 同一个按钮 PRESS_RETRY_S 秒内 AI 再点 = 它看过了、确实没生效 → 这次跳过「借前台按下」,照老路借真鼠标。
 PRESS_RETRY_S = 20
@@ -957,20 +973,39 @@ def drag(app, pts, hold_ms=0, allow=None):
 
 
 BROWSER_EXES = {"chrome.exe", "msedge.exe", "brave.exe", "vivaldi.exe", "opera.exe", "chromium.exe"}
+# 原来只认上面几家,Firefox、360、QQ 浏览器、夸克、Arc、Yandex 漏了 → 补在下面这份(按程序名整串比)。
+# 程序名跟显示名对不上的也在这里:Yandex 叫 browser.exe,夸克叫 quark.exe
+BROWSER_EXE_EXTRA = {"browser.exe", "quark.exe", "firefox.exe", "arc.exe",
+                     # 下面这些原来靠 openapp 那份显示名的规则按「含有某个词」认,子串太宽(yandex 把 YandexDisk、Yandex Music 也算进来了),
+                     # 改成按程序名整串比,常见的列全
+                     "360se.exe", "360chrome.exe", "360chromex.exe", "qqbrowser.exe", "sogouexplorer.exe", "iexplore.exe",
+                     "liebao.exe", "2345explorer.exe", "maxthon.exe", "ucbrowser.exe", "avastbrowser.exe", "avgbrowser.exe",
+                     "centbrowser.exe", "floorp.exe", "waterfox.exe", "librewolf.exe", "zen.exe", "comet.exe", "dia.exe",
+                     "yandex.exe", "115chrome.exe", "thorium.exe", "supermium.exe", "slimjet.exe", "seamonkey.exe", "palemoon.exe",
+                     "qutebrowser.exe", "otter-browser.exe"}
+BROWSER_WIN_CLASSES = {"Chrome_WidgetWin_1", "MozillaWindowClass", "IEFrame"}
 _FIELD = {}         # 窗口号 → SeeU 最近一次按 at 点进去的那个输入框(UIA 信息)
 NEED_FIELD = ("这是用户自己的浏览器:后台时 SeeU 读不出光标在哪个框里(可能是密码框),所以网页里打字 / 按会改内容的键,"
               "要先用 at / target 指定输入框(SeeU 会先查它是不是密码框)。网页优先用 SeeU 专用浏览器(seeu_web_open)")
-WEB_HINT = ("这是用户自己的浏览器:它没开网页内容的辅助功能时,后台打字 / 滚动它常常不认(真机实测,Chrome 157)。"
+WEB_HINT = ("这是用户自己的浏览器:它没开网页内容的辅助功能时,后台打字 / 滚动它常常不认(Chrome 157 上如此)。"
             "网页请改用 SeeU 专用浏览器(seeu_web_open),那条路稳")
 
 
 def _is_browser(win):
-    return win["exe"].lower() in BROWSER_EXES
+    """按程序名整串认浏览器(不分大小写,带不带 .exe 都行)。名单外的只认名字以 browser / 浏览器 结尾的(UC、Avast 这类叫 xxxbrowser.exe)。"""
+    e = (win.get("exe") or "").strip().lower()
+    stem = e[:-4] if e.endswith(".exe") else e
+    exe = stem + ".exe"
+    if exe in BROWSER_EXES or exe in BROWSER_EXE_EXTRA:
+        return True
+    # 名单外的:名字以 browser / 浏览器 / chrome 结尾(如 115chrome.exe)、而且窗口是浏览器内核画的(Chromium / Firefox / IE 的顶层窗口类)
+    # 才算;FileBrowser.exe、ObjectBrowser.exe 这类普通工具的窗口类不是这几个,不误认
+    return stem.endswith(("browser", "浏览器", "瀏覽器", "chrome")) and win.get("class") in BROWSER_WIN_CLASSES
 
 
 def _address_el(win):
     """资源管理器窗口里正拿着键盘焦点的地址栏(UIA 元素);不是 / 找不到 None。
-    虚拟机实测:Win11 资源管理器的地址栏在新式界面框架里,点进去后 focused_in 只读到一个没名字的容器,
+    Win11 资源管理器的地址栏在新式界面框架里,点进去后 focused_in 只读到一个没名字的容器,
     但「地址栏」这个输入框自己标着有键盘焦点(30008)、值就是里面的路径 → 直接找它。"""
     try:
         for it in uia.elements(win["hwnd"]):
@@ -1026,7 +1061,7 @@ P_IS_SELECTED, P_TOGGLE_STATE, P_HAS_SEL, P_HAS_TOG = 30079, 30086, 30036, 30041
 
 
 def _state_reader(h, e, x, y):
-    """虚拟机实测:单选按钮、勾选框点中了,画面只变一小点(老程序在 200% 缩放下更明显),
+    """单选按钮、勾选框点中了,画面只变一小点(老程序在 200% 缩放下更明显),
     截图比对判「没变」→ 换真鼠标再点一次 = 按了两下(勾选框就是勾上又取消)。
     点的是这两种控件时,改成读它「选没选中」:点前点后不一样就算点成了(照 Mac 勾选框自我核实)。
     按编号点的直接用那个控件;按位置点的问一下那一点上是什么控件(只认这个窗口里的)。不是这两种 → None(照旧比截图)。"""
@@ -1135,10 +1170,37 @@ def type(app, text, enter=False, at=None, allow=None):
             except Exception:
                 return None
     before_val = read()
-    r = _ladder(h, [("后台打字", lambda: inputs.type_text(h, text, target=target))], read=read)
+    part = {}
+
+    def bg():
+        try:
+            inputs.type_text(h, text, target=target)
+        except inputs.PartlyTyped as ex:
+            part["ex"] = ex
+            raise
+    r = _ladder(h, [("后台打字", bg)], read=read)
+    if _is_browser(win) and ("\n" in str(text) or "\r" in str(text)):
+        # 正文里的换行在浏览器里按 Shift+回车,单行框里同样会提交表单、跳页(比如账号页跳到密码页)→ 记住的输入框作废(同下面的回车)
+        _FIELD.pop(h, None)
     r["target"] = W.cls(target)
     if r0:
         r["at"] = {k: r0.get(k) for k in ("outcome", "route", "tried", "borrow", "note") if r0.get(k)}
+    if part:
+        # 打到一半,换行那一下没按成(多半是用户在目标程序里打字):前面的字已经进去了,报 partial,别让 AI 当成没打、整段重打
+        ex = part["ex"]
+        r.update(outcome="partial", reason=f"打到第 {ex.n} 个字(共 {ex.total} 个)停了:{ex.why}。前面的可能已经打进去,后面的没打、"
+                                            "没按回车。先 see 看看打到了哪,只补没打的那部分")
+        if _is_busy(ex.why):
+            r["code"] = "user_busy"
+        if enter:
+            r["enter"] = "skipped"
+        return r
+    busy = [t for t in r["tried"] if _is_busy(t[1])]
+    if busy:        # 多行字的换行要带修饰键、目标就是用户正在用的程序时,用户还在打字就一个字都不打(inputs.type_text)
+        r = _busy(r, busy[0][1][len("error:"):])
+        if enter:
+            r["enter"] = "skipped"
+        return r
     SAME = ("目标窗口自己跑到了前台" in str(r.get("note")) or "目标窗口自己跑到了前台" in str((r0 or {}).get("note")))
     if r["outcome"] == "ineffective" and SAME:
         r["reason"] = ("用户正在用同一个程序的另一个窗口(比如另一个 Chrome 窗口):后台一点,它自己把目标窗口换到前台,"
@@ -1186,10 +1248,16 @@ def type(app, text, enter=False, at=None, allow=None):
             except real.UserBusy as ex:
                 return _busy(r, ex)
             r2["tried"] = r["tried"] + r2["tried"]
+            stopped = info.pop("stopped", None)
             r2["borrow"] = info
             busy = [t for t in r2["tried"] if _is_busy(t[1])]
             if busy:
                 return _busy(r2, busy[0][1][len("error:"):])
+            if stopped:             # 打到一半前台换了(用户切走了),后面的没打
+                r2.update(outcome="partial", reason=real.STOPPED.format(n=stopped[0], total=stopped[1]))
+                if enter:
+                    r2["enter"] = "skipped"
+                return r2
             r = r2
     if enter:
         if r["outcome"] == "delivered" and _in_address(win, field) and not _address_now_folder(win, field):
@@ -1198,6 +1266,8 @@ def type(app, text, enter=False, at=None, allow=None):
         elif r["outcome"] == "delivered":
             inputs.key(h, "return", target=target)
             r["enter"] = "sent"
+            if _is_browser(win):
+                _FIELD.pop(h, None)     # 回车可能跳了页,记住的输入框作废(同 press 里的回车)
         else:
             r["enter"] = "skipped"
     return r
@@ -1240,7 +1310,7 @@ def press(app, key, *mods, at=None):
     """后台按键。at = 先后台点一下的位置(Chrome / Electron 换了进程或被切过前台后,不先点收不到键,真机)。"""
     try:
         win = _win(app)
-        safety.check_keys(key, mods, win["exe"])
+        safety.check_keys(key, mods, win["exe"], win)
     except (safety.Refused, ValueError) as ex:
         return _refused(ex)
     h = win["hwnd"]
@@ -1266,7 +1336,8 @@ def press(app, key, *mods, at=None):
                 return _refused(NEED_FIELD)
             if f.get("password"):
                 return _refused("光标在密码框里,这个键会改里面的内容,SeeU 不按(这一步请你自己来)")
-    if (len(str(key)) == 1 or safety.norm_key(key) == "space") and not set(m.lower() for m in mods) - {"shift"} \
+    # 修饰键先归一再判「只带 Shift」(原来写「⇧」这类别名能绕过)
+    if (len(str(key)) == 1 or safety.norm_key(key) == "space") and not set(safety.norm_mods(mods)) - {"shift"} \
             and _in_address(win, field):
         return _refused(safety.NOT_ADDRESS_KEY)      # 一个个按字符拼出命令,再打文件夹路径带回车就绕过去了
     if safety.norm_key(key) in ("return", "enter") and _in_address(win, field):
@@ -1284,16 +1355,22 @@ def press(app, key, *mods, at=None):
     target = inputs.type_target(h)
     if safety.key_enters(key, mods) and _secret_focus(h, target):
         return _refused("光标在密码框里,这个键会改里面的内容,SeeU 不按(这一步请你自己来)")
+    # 「打开文件」对话框里的 Shift+Delete 只在开头 check_keys 拦一次就够:type_target 只会挑这个窗口自己或它的子窗口,
+    # 键不会发进它弹出的对话框(对话框是另一个顶层窗口);要往对话框里按,目标就得是对话框本身,开头那次已经认出来了
     mods = [safety.MOD_ALIAS.get(m.lower(), m.lower()) for m in mods]
     # 只给不带修饰键的挪光标键读(省时间;Shift+End 这种改的是选区)
     car0 = _caret(h, target) if safety.norm_key(key) in CARET_KEYS and not mods else None
     r = _ladder(h, [("后台按键", lambda: inputs.key(h, safety.norm_key(key), mods, target=target))], read=_reader(h))
-    if safety.moves_focus(key, mods):
+    busy = [t for t in r["tried"] if _is_busy(t[1])]
+    if busy:        # 带修饰键、目标就是用户正在用的程序时,用户还在打字就不按(inputs._with_mods)
+        return _busy(r, busy[0][1][len("error:"):])
+    if safety.moves_focus(key, mods) or (_is_browser(win) and safety.norm_key(key) in ("return", "enter")):
         # Tab 这类键按完,光标可能已经到了别的框(比如密码框)—— 记住的那个输入框不能再当「光标所在的框」;
         # 之后在用户自己的浏览器里不带 target 打字会被要求重新指定输入框(那时会查它是不是密码框)
+        # 浏览器里回车也清 —— 回车常常提交表单、跳到下一页(比如登录页跳到密码页),记住的框已经不在了
         _FIELD.pop(h, None)
     if r["outcome"] == "ineffective" and car0 is not None:
-        # End / Home / 方向键只挪光标,画面几乎不变 → 读光标位置核实(Win10 验收时各家按 End 全是「核实不了」)
+        # End / Home / 方向键只挪光标,画面几乎不变 → 读光标位置核实(Win10 测时各家按 End 全是「核实不了」)
         car1 = _caret(h, target)
         if car1 is not None and car1 != car0:
             r.update(outcome="delivered", note=f"光标从第 {car0[0]} 个字挪到了第 {car1[0]} 个字",
@@ -1331,7 +1408,7 @@ def scroll(app, dy=0, dx=0, at=None):
         r["how"] = how[-1]
     if r["outcome"] == "ineffective" and win["class"] == "Chrome_WidgetWin_1" and not any(
             c["class"] == "Chrome_RenderWidgetHostHWND" for c in W.children(h)):
-        r["reason"] = ("这个 Chrome / Edge 窗口现在没开网页内容的辅助功能(没有网页内容子窗口),后台滚动它不认(真机实测:Chrome 157 "
+        r["reason"] = ("这个 Chrome / Edge 窗口现在没开网页内容的辅助功能(没有网页内容子窗口),后台滚动它不认(Chrome 157 "
                        "平时不建这个子窗口)。网页请改用 SeeU 专用浏览器(seeu_web_open),那条路能滚;或者借用户的鼠标滚")
     return r
 

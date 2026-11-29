@@ -76,7 +76,7 @@ SeeU 的名字来自发音相同的 CU(Computer Use,让 AI 操作电脑),意思�
 
 **系统要求** :
 
-- Mac : 最低 macOS 12.3(SeeU 用到的部分苹果官方接口从这一版起才有，多数 AI 客户端最低也在 12 左右)；**建议 macOS 14 以上**(ChatGPT / Codex 桌面版要 14，我们在 14 和 27 上实测过，12.3~13 没实测)。Apple 芯片和 Intel 芯片都能用 : macOS 27 是在 Apple 芯片的 Mac 上测的，macOS 14 是在 Intel 芯片的虚拟机里测的，Intel 真机测过安装、看画面和点击，打字还没测。
+- Mac : 最低 macOS 12.3(SeeU 用到的部分苹果官方接口从这一版起才有，多数 AI 客户端最低也在 12 左右)；**建议 macOS 14 以上**(ChatGPT / Codex 桌面版要 14，我们在 14 和 27 上测过，12.3~13 还没测过)。Apple 芯片和 Intel 芯片都能用 : macOS 27 是在 Apple 芯片的 Mac 上测的，macOS 14 是在 Intel 芯片的虚拟机里测的，Intel 真机测过安装、看画面和点击，打字还没测。
 - Windows 预览版要 Windows 10 或 11 以及 Python 3.10 以上(目前测试过 Windows 10 x64「虚拟机」、Windows 11 ARM「虚拟机」和 Windows 11 x64「真机，只测过安装、看画面、打字」)。
 - Linux 预览版要 GNOME 45 以上的桌面(约 Ubuntu 24.04+、Fedora 39+、Debian 13+，推荐 Wayland)以及 Python 3.10 以上(目前测试过 Ubuntu 26.04 x64 和 ARM、Fedora 40、43、45 ARM、Debian 13 ARM「虚拟机」)，KDE 等别的桌面用不了。
 
@@ -110,7 +110,7 @@ codex plugin marketplace add Mr-Bingoo/seeu-computeruse
 codex plugin add seeu@seeu-computeruse
 ```
 
-装好后新开一个会话就能用，不用再下载、接入。第一次用时 SeeU 会自己在后台装好它要的 Python 库(Mac / Windows，一般一两分钟)，Mac 还要照下面「3. 检查和授权」打开授权；Linux 上缺的系统软件和 GNOME 小插件，AI 会照「自己动手」里的办法带你装好。目前实测过 : Mac 上的 Claude Code 和 Codex，Windows 上的 Claude Code 和 Codex，Linux 上的 Codex；Linux 上的 Claude Code 还没测过。
+装好后新开一个会话就能用，不用再下载、接入。第一次用时 SeeU 会自己在后台装好它要的 Python 库(Mac / Windows，一般一两分钟)，Mac 还要照下面「3. 检查和授权」打开授权；Linux 上缺的系统软件和 GNOME 小插件，AI 会照「自己动手」里的办法带你装好。目前测过 : Mac 上的 Claude Code 和 Codex，Windows 上的 Claude Code 和 Codex，Linux 上的 Codex；Linux 上的 Claude Code 还没测过。
 
 ### 自己动手
 
@@ -154,7 +154,7 @@ Windows 上要先装 [Git for Windows](https://git-scm.com)(下面的 `git clone
 ```bash
 git clone https://github.com/Mr-Bingoo/seeu-computeruse.git
 cd seeu-computeruse
-python3 -m seeu install auto      # 或指定:claude | codex | cursor | vscode(Mac / Windows 还有 trae)
+python3 -m seeu install auto      # 或指定:claude | codex | cursor | vscode | kilo(Mac / Windows 还有 trae)
 ```
 
 **3. 检查和授权**
@@ -169,7 +169,7 @@ Linux 需要运行 `python3 -m seeu check --fix`，它会装上 SeeU 的 GNOME �
 
 ## 接入 AI 客户端
 
-已测试过的 : Claude(Code 以及桌面版聊天页)、Codex、Cursor、Trae 国内版、VS Code + Copilot、WorkBuddy、豆包、千问、DeepSeek、Kimi Code、智谱 ZCode。
+已测试过的 : Claude(Code 以及桌面版聊天页)、Codex、Cursor、Trae 国内版、VS Code + Copilot、Kilo Code、WorkBuddy、豆包、千问、DeepSeek、Kimi Code、智谱 ZCode。
 
 同一家的不同版本(比如 Kimi Code 和 Kimi Work、豆包和豆包的工作版、WorkBuddy 和 CodeBuddy)大多是同一个内核换了个包装 : 测通一个，另一个一般也能用，只是装法可能不同，Mac 上权限也要给它另开一次。
 
@@ -177,12 +177,13 @@ Linux 需要运行 `python3 -m seeu check --fix`，它会装上 SeeU 的 GNOME �
 |---|---|---|
 | Claude(Code、桌面版)、Codex、Cursor、VS Code + Copilot | 一条命令 : 上面的 `install` | Mac / Windows / Linux(Linux 上 Claude 只有 Code) |
 | Trae 国内版 | 同上 | Mac / Windows |
+| Kilo Code(VS Code 插件) | 一条命令 : `install kilo`；接完在 VS Code 里按 ⌘⇧P(Windows / Linux 是 Ctrl+Shift+P)，运行「Kilo Code: Reload Config and Skills」 | Mac / Windows / Linux |
 | WorkBuddy、豆包 | 在它的界面里新建自定义连接器(本机 / STDIO)，填 `python3 -m seeu mcp` | Mac / Windows |
 | 千问 | 步骤多一些，见下面「千问」一段 | Mac / Windows |
-| DeepSeek、Kimi Code、智谱 ZCode，以及其他支持 MCP 的 | 把「最省事」那句发给它，它会把 SeeU 加进自己的 MCP 设置；也可以自己在它的 MCP 设置里加一个本机(STDIO)服务，填 `python3 -m seeu mcp` | Mac / Windows(Kimi Code 只测了 Mac)；Linux 上也能这样加(还没实测) |
+| DeepSeek、Kimi Code、智谱 ZCode，以及其他支持 MCP 的 | 把「最省事」那句发给它，它会把 SeeU 加进自己的 MCP 设置；也可以自己在它的 MCP 设置里加一个本机(STDIO)服务，填 `python3 -m seeu mcp` | Mac / Windows(Kimi Code 只测了 Mac)；Linux 上也能这样加(还没测过) |
 
-- **仅 Windows** : Claude 桌面版能一键接入，还没实测；豆包现阶段(2026 年 11 月)请装 x64 版，ARM 版暂时接不了。
-- **仅 Linux** : Claude Code 要先装好终端里的 `claude` 命令(Claude 桌面版没有 Linux 版)，Codex 用 ChatGPT 桌面版里的或终端的 `codex` 命令；Trae、WorkBuddy、豆包、千问没有 Linux 版。目前实测过的是 ChatGPT 桌面版里的 Codex。Codex 第一次用 SeeU 看窗口时，可能会说「被 SeeU 拦了」，其实多半是 Codex 自己的「Approve for me」自动审核拦的，在对话里回一句「同意」就行。
+- **仅 Windows** : Claude 桌面版能一键接入，还没测过；豆包现阶段(2026 年 11 月)请装 x64 版，ARM 版暂时接不了。
+- **仅 Linux** : Claude Code 要先装好终端里的 `claude` 命令(Claude 桌面版没有 Linux 版)，Codex 用 ChatGPT 桌面版里的或终端的 `codex` 命令；Trae、WorkBuddy、豆包、千问没有 Linux 版。目前测过的是 ChatGPT 桌面版里的 Codex 和 Kilo Code。Codex 第一次用 SeeU 看窗口时，可能会说「被 SeeU 拦了」，其实多半是 Codex 自己的「Approve for me」自动审核拦的，在对话里回一句「同意」就行。
 - **仅 Mac** : 习惯用技能市场的，也可以 `npx skills add Mr-Bingoo/seeu-computeruse`。它装的只是给 AI 看的使用说明，第一次用时 AI 会照着说明把 SeeU 装好、接上。
 - **让 AI 自己加的那几家** : 常把 SeeU 下载到当前的项目 / 工作区文件夹里，删了这个文件夹 SeeU 就断了；装依赖时可能不先问你就装。Mac 上照「3. 检查和授权」给它开权限，列表里没有它时点「+」手动加上。
 - **后台打开 App** : 千问、DeepSeek、Kimi、智谱 ZCode、豆包、WorkBuddy / CodeBuddy 自己打开 App 不方便，在它们里面 SeeU 会多一个「后台打开 App」的工具 : App 开在你当前窗口后面，不切走你正在用的程序；终端、能跑脚本的 App、密码类 App、系统设置、浏览器(开网页请用 SeeU 的网页工具)、别的 AI 客户端和远程协助程序不替你打开。按品牌认，同一家的其他版本(Work / Code 之类)也算。
@@ -212,6 +213,7 @@ Linux 需要运行 `python3 -m seeu check --fix`，它会装上 SeeU 的 GNOME �
 ## 更新和移除
 
 - **更新** : 跟 AI 说「更新 SeeU」就行；自己动手就运行 `python3 -m seeu update`(Windows 上要先装 [Git for Windows](https://git-scm.com))，用 `npx skills` 装的运行 `npx skills update seeu`。用插件装的 : Claude Code 运行 `claude plugin update seeu`，Codex 运行 `codex plugin marketplace upgrade seeu-computeruse`，再新开一个会话；你改过的设置会保留。Linux 上新版要是改了 GNOME 小插件，会自动装上并提醒你注销重新登录一次。每版改了什么见[更新说明](CHANGELOG.md)。
+- **新版提醒** : SeeU 会低频率(约每天一次)去 GitHub 查看是否有新版，只问最新的版本号，不带你的任何信息。有新版时 AI 会转告你；悬浮标会向你显示版本更新信息。该设置可以关闭(不建议关闭，可能会错过修复 Bug 的版本) : 跟 AI 说「自动检查更新改成关」，或自己运行 `python3 -m seeu 设置 自动检查更新 关`。
 - **看版本** : 问 AI，或运行 `python3 -m seeu version`。
 - **移除** : `python3 -m seeu uninstall <客户端>`；用插件装的，在 Claude Code 里运行 `claude plugin uninstall seeu`，Codex 运行 `codex plugin remove seeu@seeu-computeruse`。Linux 上已经没有客户端接入 SeeU 时，会同时删掉 GNOME 小插件。
 

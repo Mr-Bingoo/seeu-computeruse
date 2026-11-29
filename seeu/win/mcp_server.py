@@ -23,7 +23,7 @@ def _under(path, base):
 
 
 def _fix_env():
-    """千问(Windows 5.2)实测:它拉起工具时①把 USERPROFILE 换成自己的文件夹
+    """千问(Windows 5.2)它拉起工具时①把 USERPROFILE 换成自己的文件夹
     (…\\qwen-agent\\<号>\\custom-mcp\\runtime\\custom_<id>),SeeU 的设置、日志、名单都跑进去;
     ②PATH 里没有 System32,按名字调 powershell / taskkill 全报「系统找不到指定的文件」(找 App、认字、专用浏览器都坏)。
     启动时修回来:用户目录用 npm 启动包传来的 HOME(它按系统账户记录取的真家目录);跟着旧用户目录的
@@ -67,7 +67,7 @@ def _fix_env():
 
 _env_fixed = os.name == "nt" and _fix_env()
 
-# 照 Mac 版豆包实测那处:有的客户端拉起 MCP 服务时设 PYTHONNOUSERSITE=1,装在用户目录里的 comtypes 就加载不到。
+# 照 Mac 版豆包那处:有的客户端拉起 MCP 服务时设 PYTHONNOUSERSITE=1,装在用户目录里的 comtypes 就加载不到。
 # 去掉这个变量(SeeU 再拉起的浮标等子程序也不继承),把用户库路径加回来。
 # 千问换了用户目录时,Python 启动时算的用户库路径也是错的 → 环境修好后重算一次再加。
 if os.environ.pop("PYTHONNOUSERSITE", None) is not None or _env_fixed:
@@ -185,8 +185,10 @@ TOOLS = [
           ("url", "user_said")),
     _tool("seeu_manage", "Only after asking the user in this chat (user_said = their reply): action=show_browser opens SeeU's "
           "Chrome as a normal window so the user can sign in to a site themselves; action=hide_browser closes it and goes back "
-          "to invisible (the login is kept).", {"action": {"type": "string", "enum": ["show_browser", "hide_browser"]},
-                                                "user_said": {"type": "string"}}, ("action", "user_said")),
+          "to invisible (the login is kept); action=update_check with value=on / off turns SeeU's automatic update check on or off.",
+          {"action": {"type": "string", "enum": ["show_browser", "hide_browser", "update_check"]},
+           "value": {"type": "string", "description": "update_check: on / off"},
+           "user_said": {"type": "string"}}, ("action", "user_said")),
     _tool("seeu_long_press", "Long-press (press and hold). Target by number, or px, py on the screenshot. Background first; if that "
           "has no effect, borrows the real mouse (per the borrow-mouse setting). Not available in browsers.",
           {"app": APP, "target": TARGET, "px": PX, "py": PY,
@@ -277,7 +279,7 @@ WIN_PHRASES = [
     ("等几秒再 see", "wait a few seconds and see again"),
     ("它整个被别的窗口盖住了,Chrome / Electron 这类程序被盖住时不重画",
      "it is completely covered by other windows, and Chrome / Electron apps don't repaint while covered"),
-    ("。按截图位置操作会照着旧画面点到别的东西(Win10 实测:照旧图点,点中了另一张卡片的「连接」),SeeU 没做。",
+    ("。按截图位置操作会照着旧画面点到别的东西(Win10 上照旧图点,点中了另一张卡片的「连接」),SeeU 没做。",
      ". Acting on a screenshot position would hit whatever is really there now, not what the old picture shows, so SeeU didn't do it. "),
     ("改用 see 列表里控件的编号操作(截图认字得来的编号同样不行);列表里没有的,等几秒再 see 一次,画面跟上了再按位置点",
      "Use the number of a control from the seeu_see list instead (numbers of text recognized from the screenshot are blocked too); "
@@ -330,11 +332,34 @@ WIN_PHRASES = [
 ]
 
 
+_EN_ORDER = []
+
+
 def en(s):
+    """原来先按 Windows 这张表换完再交给 Mac 的 to_en,Windows 表里短的路线名(「借前台按下」)先被换掉,
+    Mac 表里含它的整句(act.PRESS_NO_CHANGE)就对不上了 → 两张表合在一起、按中文长度从长到短统一换;
+    屏幕原文(⁨…⁩ 包着的)先挪开不换,最后原样放回;剩下的标点、没收录的交给 to_en。"""
+    import re
+    from seeu import reason_en
+    if not _EN_ORDER:
+        _EN_ORDER.extend(sorted(WIN_PHRASES + list(reason_en.PHRASES), key=lambda p: -len(p[0])))
     s = str(s)
-    for zh, e in sorted(WIN_PHRASES, key=lambda p: -len(p[0])):
-        s = s.replace(zh, e)
-    return to_en(s)
+    kept = []
+
+    def _keep(m):
+        kept.append(m.group(1))
+        return f"\x01{len(kept) - 1}\x01"
+    s = re.sub("\u2068(.*?)\u2069", _keep, s, flags=re.S)
+    for pat, rep in reason_en.PATTERNS:
+        s = re.sub(pat, rep, s)
+    for zh, e in _EN_ORDER:
+        if zh in s:
+            s = s.replace(zh, e)
+    s = to_en(s)
+    s = s.replace("「", "\"").replace("」", "\"")      # 中文全换完时 to_en 不再换标点,书名号留下了
+    if kept:
+        s = re.sub("\x01(\\d+)\x01", lambda m: kept[int(m.group(1))] if int(m.group(1)) < len(kept) else "", s)
+    return s
 
 
 # ---------------------------------------------------------------- 工具实现
@@ -366,7 +391,7 @@ def _target(a, need=True):
         if app not in _shots:
             raise ValueError(f"no screenshot of {app} yet: call seeu_see first, then tap by pixel")
         from seeu.win import window as W
-        w, h, _, seen = (tuple(_shots[app]) + (None,))[:4]
+        w, h, rect0, seen = (tuple(_shots[app]) + (None,))[:4]
         px, py = float(a["px"]), float(a["py"])
         if not (0 <= px <= w and 0 <= py <= h):
             raise ValueError(f"px/py is outside the screenshot ({w}×{h})")
@@ -376,6 +401,11 @@ def _target(a, need=True):
             from seeu.win import act
             raise act.Stale(act.WRONG_WINDOW.format(a=int(seen), b=int(now["hwnd"])))
         x, y, ww, wh = now["rect"]                  # 按这一刻窗口的位置换算(see 之后窗口被挪了也准)
+        if rect0 and (abs(ww - rect0[2]) > 2 or abs(wh - rect0[3]) > 2):
+            # see 之后窗口大小变了,里面的东西会重新排,按比例换算会点偏 → 不点,先重新 see
+            from seeu.win import act
+            raise act.Stale(f"the window was resized since seeu_see ({rect0[2]}×{rect0[3]} → {ww}×{wh}), so the pixel "
+                            "position no longer matches the screenshot; call seeu_see again before tapping by pixel")
         return (x + px * ww / w, y + py * wh / h)
     t = a.get("target")
     if t in (None, ""):
@@ -406,7 +436,7 @@ def _result(r):
             lines.append(f"{label}: {en(r[k])}")
     if r.get("hit"):                 # 按到的是哪个控件(种类翻成英文,名字照原样)
         role, _, rest = str(r["hit"]).partition(" ")
-        lines.append(f"hit: {en(role)} {rest}".rstrip())
+        lines.append(f"hit: {role_en(role)} {rest}".rstrip())
     if r.get("borrow"):
         b = r["borrow"]
         lines.append(f"borrowed: held ~{b.get('held_ms', '?')} ms, given back: {b.get('back', True)}")
@@ -435,6 +465,15 @@ def do_check(a):
     lines.append("Borrow mouse/keyboard when the background has no effect: " +
                  {"on": "on", "off": "off (SeeU stops instead)", "ask": "ask (you'll get ask_user first)"}[m])
     lines.append("No extra Windows permissions are needed. Screenshots from seeu_see are sent to the AI service you are using.")
+    try:                                    # 有新版就交代 AI 转告用户(只读记录,不联网;同 Mac)
+        from seeu import upcheck
+        line = upcheck.notice_line()
+        if line:
+            lines.append("")
+            lines.append(line)
+            _NEWS["told"] = True
+    except Exception:   # noqa: BLE001
+        pass
     return ["\n".join(lines)], False
 
 
@@ -464,10 +503,10 @@ WEB_PHRASES = [
      "this is the user's own browser: in the background SeeU can't tell which field has the cursor (it could be a password field), "
      "so typing or editing keys on a web page need target = the field's number (SeeU checks it isn't a password field first). "
      "Prefer SeeU's own browser (seeu_web_open) for web pages"),
-    ("这是用户自己的浏览器:它没开网页内容的辅助功能时,后台打字 / 滚动它常常不认(真机实测,Chrome 157)。网页请改用 SeeU 专用浏览器(seeu_web_open),那条路稳",
+    ("这是用户自己的浏览器:它没开网页内容的辅助功能时,后台打字 / 滚动它常常不认(Chrome 157 上如此)。网页请改用 SeeU 专用浏览器(seeu_web_open),那条路稳",
      "this is the user's own browser: when its page accessibility is off it often ignores background typing / scrolling. "
      "Use SeeU's own browser (seeu_web_open) for web pages; that route is reliable"),
-    ("这个 Chrome / Edge 窗口现在没开网页内容的辅助功能(没有网页内容子窗口),后台滚动它不认(真机实测:Chrome 157 平时不建这个子窗口)。网页请改用 SeeU 专用浏览器(seeu_web_open),那条路能滚;或者借用户的鼠标滚",
+    ("这个 Chrome / Edge 窗口现在没开网页内容的辅助功能(没有网页内容子窗口),后台滚动它不认(Chrome 157 平时不建这个子窗口)。网页请改用 SeeU 专用浏览器(seeu_web_open),那条路能滚;或者借用户的鼠标滚",
      "this Chrome / Edge window doesn't accept background scrolling right now (its page accessibility is off). For web pages use "
      "SeeU's own browser (seeu_web_open), which can scroll"),
     ("Windows 没装文字识别语言包,认不了字。", "Windows has no text-recognition (OCR) language installed. "),
@@ -479,6 +518,73 @@ WEB_PHRASES = [
 WIN_PHRASES += WEB_PHRASES
 WIN_PHRASES += [("管理员窗口,SeeU 碰不了", "runs as administrator, SeeU can't touch it"),       # 命令行出口也用这张表
                 ("拖动要给屏幕点 x y,至少两个点:", "drag needs screen points x y, at least two: ")]
+# 原来漏翻的(借鼠标要借什么、真鼠标 / 真键盘、找窗口、截图、安全底线的原因),和这次新加的
+WIN_PHRASES += [
+    ("前台约 0.2 秒按下这个控件,或借鼠标点一下", "foreground for about 0.2 s to press this control, or the mouse to click it"),
+    ("鼠标长按一下", "mouse to long-press once"), ("鼠标拖一下", "mouse to drag once"),
+    ("键盘打这几个字(会把窗口拉到前台约 0.2 秒,打完还原)",
+     "keyboard to type this text (brings the window to the front for about 0.2 s, then restores it)"),
+    ("(设置「借用鼠标」= 问我)。", " (the borrow-mouse setting is ask). "),
+    ("窗口截不到(最小化了?)", "can't capture the window (minimized?)"),
+    ("浏览器里不长按 / 不拖动(这两样按屏幕位置操作,会绕开网页的允许名单);网页请用 SeeU 专用浏览器(seeu_web_open)按编号点",
+     "no long-press or drag in a browser (both act on screen positions and would get around the web allow list); "
+     "for web pages use SeeU's own browser (seeu_web_open) and tap by number"),
+    ("用户正在用同一个程序的另一个窗口(比如另一个 Chrome 窗口):后台一点,它自己把目标窗口换到前台,SeeU 把前台还给了用户,"
+     "输入焦点也跟着丢了,所以打不进。先告诉用户这一步后台做不了;网页请用浏览器专用的路子(调试端口 / 插件),或等用户切到别的程序再试",
+     "the user is using another window of the same program (another Chrome window, say): a background click made it bring the "
+     "target window to the front, SeeU gave the foreground back to the user and the input focus went with it, so the text "
+     "didn't go in. Tell the user this step can't be done in the background; for web pages use SeeU's own browser, or wait "
+     "until the user switches to another program and try again"),
+    ("系统没收下这次输入(可能被别的程序拦了,或目标是管理员窗口)",
+     "Windows didn't accept this input (another program may have blocked it, or the target is an administrator window)"),
+    ("窗口最小化了,SeeU 不把它拉出来(请先把窗口打开)", "the window is minimized; SeeU won't restore it (ask the user to open the window first)"),
+    ("没能把目标窗口拉到前台", "couldn't bring the target window to the front"),
+    ("那个位置最上面不是目标窗口", "the topmost window at that spot isn't the target window"), ("(是「", " (it is \""),
+    (";而且", "; also "), (",SeeU 不点", ", so SeeU didn't click"),
+    ("挂不上目标程序的线程,带 Ctrl / Shift / Alt 的组合键发不了(目标可能是管理员窗口)",
+     "couldn't attach to the target program's thread, so Ctrl / Shift / Alt shortcuts can't be sent (it may be an administrator window)"),
+    ("这是 SeeU 自己的浮标,上面的按钮只能用户亲手点", "this is SeeU's own floating badge; its buttons are for the user's own clicks only"),
+    ("这是命令行窗口,能直接运行任何命令", "this is a command-line window that can run any command"),
+    ("没有窗口号 ", "there is no window number "), (" 这个窗口了", " any more"),
+    ("窗口最小化了,截不到画面", "the window is minimized, so it can't be captured"),
+    ("窗口没有大小,截不到画面", "the window has no size, so it can't be captured"),
+    ("」不能按", "\" can't be pressed"),
+    ("「设置」里有隐私 / 安全 / 账户这些页,窗口标题看不出开在哪一页",
+     "Windows Settings has privacy / security / account pages and its window title doesn't show which page is open"),
+    ("读不出这个窗口属于哪个程序(多半是系统或管理员程序),认不出是什么",
+     "can't tell which program this window belongs to (usually a system or administrator program)"),
+    ("读不出「", "can't tell whether \""), ("」是不是以管理员身份运行", "\" runs as administrator"),
+    ("用户正在用电脑(就在目标程序里),SeeU 先不按带 Ctrl / Shift / Alt 的组合键(等用户停手再试)",
+     "the user is typing in that very program right now; SeeU won't press a Ctrl / Shift / Alt shortcut (try again when they pause)"),
+    ("借真键盘打到第 ", "while typing with the real keyboard, after character "), (" 个字(共 ", " (of "),
+    ("用户正在用电脑(就在目标程序里):多行字的换行要按 Shift+回车这类组合键,SeeU 先一个字都没打(等用户停手再试)",
+     "the user is typing in that very program right now: the line breaks need Shift+Return-style shortcuts, so SeeU typed "
+     "nothing yet (try again when they pause)"),
+    ("打到第 ", "typing stopped at character "), (" 个)停了:", "): "),
+    ("。前面的可能已经打进去,后面的没打、没按回车。先 see 看看打到了哪,只补没打的那部分",
+     ". What came before may already be in; the rest wasn't typed and Return wasn't pressed. Check with seeu_see how far it "
+     "got and type only the missing part"),
+    (" 个)时目标窗口不在最前面了(多半是你切走了),后面的没打、没按回车。先 see 看看打到了哪",
+     ") the target window was no longer in front (the user probably switched away); the rest wasn't typed and Return wasn't "
+     "pressed. Check with seeu_see how far it got"),
+]
+# 清单 / hit 里的控件种类(uia.TYPES、认字),整个对上才换(单字「组」「树」混进句子表会把别的句子换坏)
+ROLE_EN = {"按钮": "button", "勾选框": "checkbox", "下拉框": "combo box", "输入框": "text field", "链接": "link", "图片": "image",
+           "列表项": "list item", "列表": "list", "菜单": "menu", "菜单栏": "menu bar", "菜单项": "menu item", "单选": "radio button",
+           "滑块": "slider", "标签栏": "tab bar", "标签页": "tab", "文字": "text", "工具栏": "toolbar", "树": "tree",
+           "树节点": "tree item", "自定义": "custom", "组": "group", "数据项": "data item", "文档": "document",
+           "拆分按钮": "split button", "窗口": "window", "面板": "pane", "表头": "header", "表头项": "header item",
+           "标题栏": "title bar", "分隔线": "separator", "认字": "recognized text"}
+
+
+def role_en(role):
+    return ROLE_EN.get(str(role or ""), str(role or ""))
+
+
+def describe_en(items):
+    """act.describe 的英文版(给 AI):种类和「[密码框]」转英文,控件名(屏幕上的字)照原样。"""
+    return "\n".join(f"{it['id']:>3}. {role_en(it.get('role', ''))}  {it['text']}  ({it['x']:.0f},{it['y']:.0f})"
+                     + ("  [password field]" if it.get("password") else "") for it in items)
 
 
 def _w():
@@ -496,7 +602,7 @@ def do_see(a):
     v = act.see(app)
     win = v["window"]
     head = f"window: {win['title']}  ({win['exe']}, #{win['hwnd']})"
-    out = [head + "\n" + (act.describe(v["items"]) or "(no controls found — look at the screenshot)")]
+    out = [head + "\n" + (describe_en(v["items"]) or "(no controls found — look at the screenshot)")]
     if len(v.get("windows") or []) > 1:
         out[0] += ("\n\nThis program has several windows: " + " | ".join(v["windows"]) +
                    f"\nTo use another one, write app as \"{win['exe'][:-4] if win['exe'].lower().endswith('.exe') else win['exe']}"
@@ -649,6 +755,24 @@ def do_manage(a):
     if act_ == "hide_browser":
         _w().hide()
         return ["SeeU's Chrome is invisible again; the login is kept. Open pages with seeu_web_open."], False
+    if act_ == "update_check":
+        # 照 Mac seeu_manage:AI 替用户开 / 关「自动检查更新」,改的是设置文件里那一项(同命令行「设置 自动检查更新 开|关」)
+        val = str(a.get("value") or "").strip().lower()
+        if val not in ("on", "off"):
+            return ["failed: value must be on / off"], True
+        import contextlib
+        import io
+        from seeu import upcheck
+        from seeu.where import settings_file
+        zh = "开" if val == "on" else "关"
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            rc = upcheck.settings_set(["自动检查更新", zh], settings_file())
+        if rc:
+            return [f"failed: exit code {rc} {to_en(buf.getvalue().strip())}".rstrip()], True
+        _notice(("SeeU · 设置已改", f"AI 把「自动检查更新」改成了「{zh}」(你说的:{said[:40]})"),
+                ("SeeU · Setting changed", f"The AI turned the automatic update check {val} (you said: {said[:40]})"))
+        return [f"automatic update check is now {val} (user agreed: {said!r})."], False
     return [f"unknown action: {act_}"], True
 
 
@@ -705,7 +829,7 @@ HANDLERS = {"seeu_open_app": do_open_app, "seeu_check": do_check, "seeu_windows"
 
 
 def _route_note(parts):
-    """记录里写上这一步走的哪条路(outcome | code | route | tried)。ZCode Windows 实测两次 2 秒的假「送达」,
+    """记录里写上这一步走的哪条路(outcome | code | route | tried)。ZCode 两次 2 秒的假「送达」,
     记录里只有 delivered,查不出是哪条路判错。按到的控件名(hit)不记:可能是屏幕上的字,记录只放路线。"""
     first = next((p for p in parts if isinstance(p, str) and p.startswith("outcome:")), "")
     keep = []
@@ -833,7 +957,27 @@ def call_tool(name, a):
         # 结果(delivered / ineffective / …)也记下来;以前只记 ok,Codex 点错标签页那次事后分不清是谁错
         note = _route_note(parts)          # 连同走的哪条路一起记
     _log(name, a, not err, time.time() - t0, note.replace("\n", " "))
-    return {"content": [p if isinstance(p, dict) else {"type": "text", "text": str(p)} for p in parts], "isError": bool(err)}
+    content = [p if isinstance(p, dict) else {"type": "text", "text": str(p)} for p in parts]
+    _news(content)
+    return {"content": content, "isError": bool(err)}
+
+
+_NEWS = {"told": False}
+
+
+def _news(content):
+    """自动检查更新(同 Mac):每次调工具顺手看「到点该查了没」(到点才在后台线程查,不等网络);
+    查到新版 → 这个服务进程里头一次的工具结果末尾交代 AI 转告用户(只说一次,seeu_check 里另外每次都说)。"""
+    try:
+        from seeu import upcheck
+        upcheck.maybe_check()
+        if not _NEWS["told"]:
+            line = upcheck.notice_line()
+            if line:
+                content.append({"type": "text", "text": line})
+                _NEWS["told"] = True
+    except Exception:   # noqa: BLE001
+        pass
 
 
 # ---------------------------------------------------------------- 协议(跟 Mac 版一样)
@@ -883,6 +1027,11 @@ def main():
     except Exception:   # noqa: BLE001
         pass
     os.environ.setdefault("SEEU_TASK_ID", f"mcp:{os.getpid()}")     # 同一个 AI 会话的几步算同一个任务
+    try:                                # 自动检查更新(到点才查,后台线程,不等网络)
+        from seeu import upcheck
+        upcheck.maybe_check()
+    except Exception:   # noqa: BLE001
+        pass
     # Windows 的标准输入输出默认不是 UTF-8:协议一律按 UTF-8 收发
     proto = os.fdopen(os.dup(1), "w", encoding="utf-8", buffering=1, newline="\n")
     os.dup2(2, 1)

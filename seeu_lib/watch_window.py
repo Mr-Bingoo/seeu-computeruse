@@ -18,7 +18,7 @@ watch_window.py —— SeeU 监看「悬浮窗」+ 收起后的「悬浮标」�
 浏览器操作:SeeU 操作浏览器时也弹悬浮标(后台标签页没画面可播);点开是一张小卡片写正在做哪一步。
   这时按钮栏 = 「I See」开关 + 抢占提示 + 被控提示 + 收起(卡片 300 宽写得下全称;镜像那边按钮栏不变)。
   I See 开着时悬浮标上:字换成「I See」、呼吸圆点换成眼睛;颜色不变(紫 = 后台 / 橙 = 借用系统鼠标,不另加颜色)。
-🔴 两个窗口都**永远不能成为键盘窗口**(用户报"控制不了输入框/无限回车":可缩放窗口点一下会抢键盘)。
+🔴 两个窗口都**永远不能成为键盘窗口**("控制不了输入框/无限回车":可缩放窗口点一下会抢键盘)。
 
 开关的共享状态 LIVE_FILE(项目读它决定亮不亮光圈;问卷开跑时写初始值,悬浮窗上随时改):
   from seeu_lib import watch_window as ww
@@ -54,11 +54,12 @@ DEFAULT_W = 220          # 默认宽(点);高按目标窗口比例(用户要按�
 MIN_W, MAX_W = 150, 700   # 缩太小按钮会叠,最小宽提到 150(高度按比例一起限,见 place)
 MARGIN = 16              # 默认位置离屏幕右边/上边
 FPS = 10
-STREAM_MAX_W = 1600      # 画面流最宽像素(用户报横屏糊:原来固定 600,2 倍屏横屏窗要 1370 → 改按窗口实际像素取,这里只是上限)
+STREAM_MAX_W = 1600      # 画面流最宽像素(横屏糊:原来固定 600,2 倍屏横屏窗要 1370 → 改按窗口实际像素取,这里只是上限)
 STREAM_MIN_W = 300       # 下限
+NO_PIC_W, NO_PIC_H = 100, 60   # 窗口比这小(点)= 接不出画面,不开流(见 no_picture)
 STREAM_REOPEN = 1.2      # 窗口变大超过两成(或缩到 1/1.6 以下)才重开流,拖一点不重开
 HIDE_AFTER_S = 60        # 多久没收到 show 就收起(定 10 秒;两次操作间常隔十几秒,关了又开体验差,改 60)
-LINGER_S = 60            # 1 分钟画面 + 1 分钟悬浮标;原定 300 用户嫌久:到点先缩成悬浮标(不直接消失),再留这么多秒才淡出;点开看的是实时画面
+LINGER_S = 60            # 1 分钟画面 + 1 分钟悬浮标;原定 300 嫌久:到点先缩成悬浮标(不直接消失),再留这么多秒才淡出;点开看的是实时画面
 IDLE_EXIT_S = 600        # 硬上限:空闲 10 分钟退出
 STUCK_KEEP_S = 3600      # 卡住时展开的悬浮窗最多留 1 小时(原来 60 秒就缩回悬浮标,人不在电脑前会错过);你点收起 / AI 接着干活照旧
 RING_S = 0.6             # 点击波纹时长
@@ -73,13 +74,13 @@ EDGE = 6                 # 离边缘多少点以内显示"调整大小"箭头
 CAP_W, CAP_H = 92, 32    # 悬浮标尺寸(原来 72×26 小了);浏览器带进度时往左加宽
 CAP_STEP_MAX = 10        # 悬浮标上进度最多几个字,多了截成「…」
 GLASS_TINT_A = 0.08      # 液态玻璃染色浓度(模式色)。调得很淡:原来 0.32 + 白字在浅色背景上看不清
-DARK = (26 / 255.0, 28 / 255.0, 31 / 255.0)   # 浅色玻璃上的字/图标颜色(Codex 实测)
+DARK = (26 / 255.0, 28 / 255.0, 31 / 255.0)   # 浅色玻璃上的字/图标颜色
 LIGHT_TXT = (0.96, 0.96, 0.97)   # 暗黑模式深色玻璃上的字/图标(Codex 跟系统外观,白天黑字、暗黑白字)
 BORROW_HOLD_S = 2.5      # 借鼠标弹开的卡片:最后一次借鼠标消息后这么多秒没再借就收回
-PASS_S = 8.0            # 收到 show(…,"real")(借用系统鼠标)后这么多秒内悬浮窗/悬浮标不接鼠标,点击穿过去(实测:手势解锁拖着悬浮窗走了)
-FIT_SCREEN = 0.9         # 悬浮窗宽、高都不超过屏幕可用区的这么多(用户报:记住的大宽度 + 竖屏比例 → 比屏幕还高)
+PASS_S = 8.0            # 收到 show(…,"real")(借用系统鼠标)后这么多秒内悬浮窗/悬浮标不接鼠标,点击穿过去(手势解锁拖着悬浮窗走了)
+FIT_SCREEN = 0.9         # 悬浮窗宽、高都不超过屏幕可用区的这么多(记住的大宽度 + 竖屏比例 → 比屏幕还高)
 SUB_A = 0.62             # 小字(第二行、浏览器名)透明度
-SHIMMER_W, SHIMMER_SPEED, SHIMMER_PERIOD = 48.0, 150.0, 5.0   # 运行中文字微光:亮带宽(点)、扫过速度(点/秒)、一轮秒数(Codex 实测)
+SHIMMER_W, SHIMMER_SPEED, SHIMMER_PERIOD = 48.0, 150.0, 5.0   # 运行中文字微光:亮带宽(点)、扫过速度(点/秒)、一轮秒数
 BREATH_S = 0.9           # 圆点呼吸:由亮到暗的秒数(来回 1.8 秒,同原来)
 PANEL_R = 16             # 悬浮窗/卡片玻璃圆角
 BORDER = 6               # 悬浮窗画面四周的玻璃边宽(上边是按钮栏 TB_H)
@@ -110,6 +111,13 @@ MORPH_T, MORPH_BOUNCE = 0.5, 0.2   # 展开/收起学 iPhone 灵动岛:弹簧变
 MORPH_FPS = 60
 XFADE_S = 0.15           # 悬浮标 ↔ 深色窗口交叉淡化时长
 PULSE_S = 8.0            # 卡住且 I See 能解决时,按钮栏的 I See 闪多久
+# 用户在小样里定:有新版时,任务结束、悬浮标停在桌面那会儿往左伸缩 2 下,
+# 最后一下展开后停住,显示「SeeU 有新版 / SeeU NEW」;点它弹更新卡片;看过卡片以后只安静展开;下一个任务开始先收回。
+NT_BOUNCES = 2           # 伸缩几下(最后一下展开后不再收)
+NT_HOLD_S = 0.9          # 每下展开停多久
+NT_GAP_S = 2.0           # 两下之间收着等多久(原来 0.35 秒「间隔太短了」)
+NT_RESP, NT_DAMP = 0.45, 0.72   # 伸缩弹簧:快慢(秒)、阻尼(<1 会伸过头一点再回来)
+# 用户又定:伸缩每天最多 1 次(当天其余任务结束只安静展开);卡片跟着悬浮标一起淡出
 
 
 # ---------------------------------------------------------------- 调用方
@@ -238,8 +246,16 @@ def stuck(app, step, why, todo, isee_helps=False, who=None):
     s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     try:
         w = who_name(who)
-        s.sendto(("stuck " + json.dumps([str(app), str(step), str(why), str(todo), bool(isee_helps)] + ([w] if w else []),
-                                        ensure_ascii=False)).encode()[:4000], ("127.0.0.1", PORT))
+        # 整条要在 4000 字节内(收的那边一次读 4096):按字符截各段再编码,不截字节(截在半个字上整条解不开、JSON 也断了)
+        lim = 600
+        while True:
+            arr = [str(app)[:200], str(step)[:200], str(why)[:lim], str(todo)[:lim], bool(isee_helps)] + \
+                ([str(w)[:100]] if w else [])
+            data = ("stuck " + json.dumps(arr, ensure_ascii=False)).encode()
+            if len(data) <= 4000 or lim <= 50:
+                break
+            lim //= 2
+        s.sendto(data, ("127.0.0.1", PORT))
     finally:
         s.close()
 
@@ -302,6 +318,22 @@ def _read_state():
 
 def _write_state(**kw):
     _write_json(STATE_FILE, **kw)
+    if "cap" in kw:
+        _CAP_CACHE["t"] = 0.0                       # 悬浮标位置改了:下次 _read_cap 重读
+
+
+_CAP_CACHE = {"t": 0.0, "v": None}
+CAP_CACHE_S = 0.6
+
+
+def _read_cap():
+    """状态文件里记的悬浮标位置,缓存 CAP_CACHE_S 秒。
+    _scr / _vf 摆位、动画每帧都要用,每次都读文件一秒要读几十次;本进程写 cap 时会让缓存失效。"""
+    now = time.time()
+    if now - _CAP_CACHE["t"] > CAP_CACHE_S:
+        _CAP_CACHE["v"] = _read_state().get("cap")
+        _CAP_CACHE["t"] = now
+    return _CAP_CACHE["v"]
 
 
 def live():
@@ -342,7 +374,7 @@ def visible_frame():
 
 # ---------------------------------------------------------------- 显示进程
 NEAR_PT = (80, 35)      # 点击处四周各取多少点认字(左右 / 上下)
-NEAR_MAX_PT = 10        # 认到的字(字框边)离点击处超过这么多点就不算(截图实测:关闭 X 离旁边一行字约 12 点,20 点会误认)
+NEAR_MAX_PT = 10        # 认到的字(字框边)离点击处超过这么多点就不算(截图:关闭 X 离旁边一行字约 12 点,20 点会误认)
 NEAR_CONF = 0.3
 NEAR_ON_PT = 5          # 点击处离字框不超过这么多点就算「点在字上」,卡片不写「附近」(点准了别让人误会)
 
@@ -352,10 +384,29 @@ def near_text(wid, fx, fy):
     截窗口走 sck_capture(ScreenCaptureKit,不会被 App 当成截屏)→ 只认点四周一小块(准档 30~90 毫秒)→ 取离点最近、够近的一条。
     返回 (字, 点在字上没有);认不到 / 太远返回 ("", False)。fx, fy = 点在窗口里的比例(mark 消息同款)。"""
     import tempfile
+    png = os.path.join(tempfile.gettempdir(), f"seeu_near_{os.getpid()}.png")
+    try:
+        return _near_text_in(wid, fx, fy, png)
+    finally:
+        try:                                         # 整窗截图只给这一次认字用,用完就删
+            os.remove(png)
+        except OSError:
+            pass
+
+
+def _near_text_in(wid, fx, fy, png):
     import Quartz
     from seeu_lib import sck_capture as sck_, ocr as ocr_
-    png = os.path.join(tempfile.gettempdir(), f"seeu_near_{os.getpid()}.png")
-    if not sck_.capture_window(int(wid), png):
+    # 这里在后台线程:只找常驻截图进程要(回 err 再要一次),不退一次性 ——
+    # 一次性会在本进程开流并把应用类型改成后台(setActivationPolicy / LSBackgroundOnly),不能在悬浮窗进程的非主线程做
+    ok = False
+    for attempt in range(2):
+        if attempt:
+            time.sleep(sck_.RETRY_GAP_S)
+        ok, _why = sck_._grab_serve(int(wid), os.path.abspath(png))
+        if ok:
+            break
+    if not ok:
         return "", False
     im = ocr_.CIImage.imageWithContentsOfURL_(ocr_.NSURL.fileURLWithPath_(png))
     if im is None:
@@ -371,7 +422,7 @@ def near_text(wid, fx, fy):
         return "", False
     crop = im.imageByCroppingToRect_(((x0, H_ - y1), (x1 - x0, y1 - y0)))
     req = ocr_.VNRecognizeTextRequest.alloc().init()
-    req.setRecognitionLevel_(0)                      # 准档(快档认不出中文,实测)
+    req.setRecognitionLevel_(0)                      # 准档
     req.setRecognitionLanguages_(["zh-Hans", "en"])
     req.setUsesLanguageCorrection_(True)
     ocr_.VNImageRequestHandler.alloc().initWithCIImage_options_(crop, None).performRequests_error_([req], None)
@@ -413,7 +464,7 @@ def serve():
     sock.bind(("127.0.0.1", PORT))
     sock.setblocking(False)
 
-    # 实测:每帧 CIImage → CGImage 再画,内存每秒涨约 30MB;改成把画面流的显存缓冲(IOSurface)直接交给图层。
+    # 每帧 CIImage → CGImage 再画,内存每秒涨约 30MB;改成把画面流的显存缓冲(IOSurface)直接交给图层。
     class WatchOutput(NSObject, protocols=[objc.protocolNamed("SCStreamOutput")]):
         def init(self):
             self = objc.super(WatchOutput, self).init()
@@ -473,7 +524,7 @@ def serve():
         return BORDER, TB_H, w - 2 * BORDER, h - TB_H - BORDER
 
     def default_frame(aspect):
-        vf = NSScreen.mainScreen().visibleFrame()
+        vf = _vf()
         w = DEFAULT_W
         h = win_h(w, aspect)
         return (vf.origin.x + vf.size.width - w - MARGIN, vf.origin.y + vf.size.height - h - MARGIN, w, h)
@@ -534,6 +585,8 @@ def serve():
             return True
         if in_browser():
             return st["stream"] is None
+        if st.get("nopic_wid") is not None and st.get("nopic_wid") == st.get("wid") and st["stream"] is None:
+            return True                              # 接不出画面的窗口(见 no_picture)
         return st["mview"] == "steps"
 
     def card_info():
@@ -543,7 +596,7 @@ def serve():
                         step="__borrow__", line=tr("card.borrow_kb", "正在用你的键盘"))
         if st.get("borrow_auto") or borrowing():     # 借鼠标(自动弹开;展开着也写):「正在用你的鼠标」+「别动鼠标」
             lm = st.get("last_mark")
-            # 实测:借鼠标在空白处拖动解卡(没发点击标记),卡片却写了十几秒前后台点的「取消」→ 只认 ACTIVE_S 内的点击
+            # 借鼠标在空白处拖动解卡(没发点击标记),卡片却写了十几秒前后台点的「取消」→ 只认 ACTIVE_S 内的点击
             x, on = near_label() if lm is not None and time.time() - lm[1] < ACTIVE_S else ("", False)
             return dict(app=(st.get("browser") or {}).get("app") or st.get("title") or "SeeU",
                         step="__borrow__", line=((tr("card.borrow_on", "正在用你的鼠标(点「{x}」)", x=x) if on
@@ -601,7 +654,7 @@ def serve():
         return hid
 
     def borrowing():
-        """正在借系统鼠标(收到 show … real,BORROW_HOLD_S 内)。用户报:悬浮窗已展开成卡片时借鼠标没提示、写「等下一步」
+        """正在借系统鼠标(收到 show … real,BORROW_HOLD_S 内)。悬浮窗已展开成卡片时借鼠标没提示、写「等下一步」
         → 不管收着 / 展开卡片 / 看画面,借鼠标时都写「正在用你的鼠标」。"""
         return st.get("mode") == "real" and time.time() < st.get("borrow_until", 0)
 
@@ -978,7 +1031,7 @@ def serve():
                     ring.stroke()
             stuck_ = False
             if is_card():      # 文字卡:没有画面,写正在做哪一步
-                # 用户说排版怪:顶部一行平时写名字(移上来换按钮栏),下面步骤,I See 开着再加一行,高度跟着内容
+                # 排版怪:顶部一行平时写名字(移上来换按钮栏),下面步骤,I See 开着再加一行,高度跟着内容
                 info = card_info()
                 grey = col(txt_rgb, SUB_A)
                 white95 = col(txt_rgb, 0.95)
@@ -1052,7 +1105,7 @@ def serve():
                         collapse_icon(cx, cy, col(txt_rgb, 0.92 * fa), 1 - (1 - kc) ** 2)   # 先快后慢合拢
                         label = tr("btn.collapse", "收起")
                     if full and m and m[1] <= TB_H and x0 <= m[0] <= x1:
-                        # 名字只在鼠标移上去时显示;窄窗口不弹(用户报:标签往左伸、盖住 I See / 灯光)
+                        # 名字只在鼠标移上去时显示;窄窗口不弹(标签往左伸、盖住 I See / 灯光)
                         lw_ = tw(label, 12)
                         lx = max(4.0, w - 62 - lw_)
                         bg_ = NSBezierPath.bezierPathWithRoundedRect_xRadius_yRadius_(
@@ -1086,13 +1139,13 @@ def serve():
                 NSGraphicsContext.restoreGraphicsState()
 
     def clip_glass(g, r):
-        """玻璃图层自己裁圆角(开了激活样子后,圆角外会多出一块方形底,裁掉;光晕不受影响,实测)。"""
+        """玻璃图层自己裁圆角(开了激活样子后,圆角外会多出一块方形底,裁掉;光晕不受影响)。"""
         g.setWantsLayer_(True)
         g.layer().setCornerRadius_(r)
         g.layer().setMasksToBounds_(True)
 
     class NoKeyPanel(NSPanel):
-        # 🔴 用户报「几乎控制不了输入框 / 输入框无限回车」:可缩放的窗口点一下会成为键盘窗口抢走输入框。永远不要键盘。
+        # 🔴 「几乎控制不了输入框 / 输入框无限回车」:可缩放的窗口点一下会成为键盘窗口抢走输入框。永远不要键盘。
         def canBecomeKeyWindow(self):
             return False
 
@@ -1121,7 +1174,7 @@ def serve():
         return p
 
     panel = make_panel(DEFAULT_W, DEFAULT_W * 2, True)
-    # 用户报斜拉不好点到角:圆角外那一小块全透明,系统让点击穿透到后面窗口 → 底色铺 1%(看不出来),角上也能抓住拉
+    # 斜拉不好点到角:圆角外那一小块全透明,系统让点击穿透到后面窗口 → 底色铺 1%(看不出来),角上也能抓住拉
     panel.setBackgroundColor_(NSColor.colorWithCalibratedWhite_alpha_(0.0, 0.01))
     panel.setMinSize_(NSMakeSize(MIN_W, MIN_W))
     panel.setMaxSize_(NSMakeSize(MAX_W, MAX_W * 3))
@@ -1208,11 +1261,13 @@ def serve():
             if abs(dx) + abs(dy) > 3:
                 self._moved = True
             self.window().setFrameOrigin_(NSMakePoint(self._orig.x + dx, self._orig.y + dy))
+            if st.get("nt_px") is not None:         # 新版提示伸缩中:对齐点跟着手走,不然下一帧又被摆回去
+                st["nt_px"] = self._orig.x + dx + st.get("nt_u", 1.0) * self.window().frame().size.width
 
         def mouseUp_(self, ev):
             if self._moved:
                 cap_moved()
-            else:
+            elif not nt_click():           # 展开显示「SeeU 有新版」时点 = 弹更新卡片
                 on_button("expand")
 
         def drawRect_(self, rect):
@@ -1286,7 +1341,7 @@ def serve():
         return t
 
     def place_text(t, size, bold, x, mid, w):
-        """按字的实际高度摆(用户报圆点和字没对齐、字偏上):大写字母/汉字的竖直中心落在 mid。
+        """按字的实际高度摆(圆点和字没对齐、字偏上):大写字母/汉字的竖直中心落在 mid。
         图层坐标 y 朝上;CATextLayer 从框的顶边往下排字。"""
         f = ui_font(size, bold)
         base = mid - f.capHeight() / 2.0 - 0.5          # 汉字比大写字母略高,往下压半点视觉更正
@@ -1359,7 +1414,7 @@ def serve():
     def cap_build():
         """重建悬浮标的圆点 / 文字 / 微光图层(模式色、I See、进度字变了才调)。字变长了悬浮标往左加宽,右上角不动。"""
         label = cap_label()
-        key = (st.get("mode"), st["isee"], txt_rgb, label)
+        key = (st.get("mode"), st["isee"], txt_rgb, label, nt_suffix())
         if key == capL["key"]:
             return
         capL["key"] = key
@@ -1378,7 +1433,7 @@ def serve():
         dot.setCornerRadius_(r_)
         breathe(dot)
         cap_root.addSublayer_(dot)
-        nw = max(CAP_W, int(31 + text_w(label, 15, True) + 14 + 0.5))
+        nw = max(CAP_W, int(31 + text_w(label, 15, True) + 14 + 0.5), int(st.get("nt_w") or 0))
         if nw != cap_w():
             f = cap.frame()
             right = f.origin.x + f.size.width
@@ -1394,13 +1449,387 @@ def serve():
         sh = shimmer_layer(label, 15, True, t.frame())
         sh.setOpacity_(1.0 if st.get("shim_on") else 0.0)
         cap_root.addSublayer_(sh)
-        capL.update(dot=dot, txt=t, shim=sh)
+        suf = nt_suffix()        # 新版提示的后半截(平时透明,伸长时出来)
+        sf = text_layer(suf, 15, True, nt_rgb(), 1.0)
+        place_text(sf, 15, True, 31 + text_w(label + " ", 15, True), mid, text_w(suf, 15, True) + 6)
+        sf.setOpacity_(float(st.get("nt_q") or 0.0))
+        cap_root.addSublayer_(sf)
+        capL.update(dot=dot, txt=t, shim=sh, suf=sf)
         Quartz.CATransaction.commit()
         if st.get("glass") is not None:
             st["glass"].setTintColor_(col(mode_color(), GLASS_TINT_A))
         if pglass is not None:
             pglass.setTintColor_(col(mode_color(), GLASS_TINT_A))
         cap_view.setNeedsDisplay_(True)
+
+    # ---- 新版提示:只在任务结束、悬浮标停着的那会儿播;任务优先
+    def nt_suffix():
+        return tr("upd.cap", "有新版")
+
+    def nt_rgb():
+        return (0x6A / 255.0, 0x61 / 255.0, 0xD6 / 255.0) if txt_rgb == DARK else (0xB3 / 255.0, 0xAB / 255.0, 1.0)
+
+    def nt_base():
+        return max(CAP_W, int(31 + text_w(cap_label(), 15, True) + 14 + 0.5))
+
+    def nt_full():
+        return max(nt_base(), int(31 + text_w(cap_label() + " " + nt_suffix(), 15, True) + 14 + 0.5))
+
+    def nt_notice():
+        """有新版 → dict(latest, current);没有 → None。只读 upcheck 的记录(不联网),30 秒缓存。
+        测试用环境变量 SEEU_FAKE_UPDATE=1.8.0 假装有新版。"""
+        c = st.get("nt_cache")
+        if c and time.time() - c[0] < 30:
+            return c[1]
+        n = None
+        try:
+            if ROOT not in sys.path:
+                sys.path.insert(0, ROOT)
+            from seeu import upcheck, version as _ver
+            fake = os.environ.get("SEEU_FAKE_UPDATE")
+            n = dict(latest=fake, current=_ver.current()) if fake else upcheck.notice()
+        except Exception as e:   # noqa: BLE001
+            _log(f"读新版记录失败:{e!r}")
+        st["nt_cache"] = (time.time(), n)
+        return n
+
+    def nt_apply(w, q):
+        """悬浮标宽 w + 后半截文字显出 q(0~1)+ 淡紫细边。伸缩的对齐点 nt_u 同悬浮窗展开:
+        贴左边 0(往右伸)、贴右边 1(往左伸)、其余 0.5(从正中往两边伸)。"""
+        w = max(32.0, float(w))
+        q = min(1.0, max(0.0, q))
+        st["nt_w"], st["nt_q"] = w, q
+        f = cap.frame()
+        u = st.get("nt_u", 1.0)
+        px = st.get("nt_px")                 # 对齐点开始伸时记一次;每帧按当前窗口反推会被取整累积漂移
+        if px is None:
+            px = st["nt_px"] = f.origin.x + u * f.size.width
+        st["cap_w"] = int(round(w))
+        Quartz.CATransaction.begin()
+        Quartz.CATransaction.setDisableActions_(True)
+        cap.setFrame_display_(NSMakeRect(px - u * w, f.origin.y, w, CAP_H), True)
+        cap_view.setFrame_(NSMakeRect(0, 0, w, CAP_H))
+        if st.get("glass") is not None:
+            st["glass"].setFrame_(NSMakeRect(0, 0, w, CAP_H))
+        cap_root.setFrame_(Quartz.CGRectMake(0, 0, w, CAP_H))
+        cap_root.setCornerRadius_(CAP_H / 2.0)
+        cap_root.setBorderWidth_(1.0 if q > 0 else 0.0)
+        cap_root.setBorderColor_(cgc(nt_rgb(), 0.55 * q))
+        sf = capL.get("suf")
+        if sf is not None:
+            sf.setOpacity_(q)
+            k = 0.86 + 0.14 * q            # 苹果「替换」:由小到大淡入(收回时反过来)
+            sf.setAffineTransform_(Quartz.CGAffineTransformMakeScale(k, k))
+        Quartz.CATransaction.commit()
+
+    def nt_reset():
+        """收回成平时的 SeeU(不播动画),关卡片。"""
+        nt_card_hide()
+        if st.get("nt_w"):
+            nt_apply(nt_base(), 0.0)
+        st["nt"], st["nt_w"], st["nt_q"], st["nt_px"] = None, None, 0.0, None
+
+    def nt_pick_u():
+        """开始伸之前按悬浮标位置定对齐点(同 panel_from_cap 的贴边判断)。"""
+        c, vf = cap.frame(), _vf()
+        left, right = vf.origin.x, vf.origin.x + vf.size.width
+        if c.origin.x - left < EXPAND_EDGE:
+            return 0.0
+        if right - (c.origin.x + c.size.width) <= EXPAND_EDGE + 1:   # 同 Windows / Linux:正好 40 也算贴右(多让 1 点)
+            return 1.0
+        return 0.5
+
+    def _nt_spring(t, resp, damp):
+        import math
+        if t <= 0:
+            return 0.0
+        w0 = 2 * math.pi / resp
+        if damp >= 1:
+            return 1 - (1 + w0 * t) * math.exp(-w0 * t)
+        wd = w0 * math.sqrt(1 - damp * damp)
+        return 1 - math.exp(-damp * w0 * t) * (math.cos(wd * t) + damp * w0 / wd * math.sin(wd * t))
+
+    class NtAnim(NSObject):
+        def step_(self, _t):
+            nt = st.get("nt")
+            if not nt or nt.get("phase") != "anim":
+                _t.invalidate()
+                return
+            try:
+                now = time.time()
+                stp = nt["steps"][nt["i"]]
+                t = now - nt["t0"]
+                nxt = False
+                if "wait" in stp:
+                    nxt = t >= stp["wait"]
+                else:
+                    resp = NT_RESP * (1.3 if stp.get("quiet") else 1.0)
+                    s_ = _nt_spring(t, resp, 1.0 if stp.get("quiet") else NT_DAMP)
+                    b, full = nt_base(), nt_full()
+                    p = s_ if stp["to"] else 1 - s_
+                    q = min(1.0, max(0.0, (t / resp - 0.25) / 0.6)) if stp["to"] else 1 - min(1.0, max(0.0, t / resp / 0.45))
+                    if t > resp * 1.6:
+                        p, q, nxt = (1.0, 1.0, True) if stp["to"] else (0.0, 0.0, True)
+                    nt_apply(b + (full - b) * p, q)
+                if nxt:
+                    nt["i"] += 1
+                    nt["t0"] = now
+                    if nt["i"] >= len(nt["steps"]):
+                        _t.invalidate()
+                        if nt.get("end") == "open":
+                            nt["phase"] = "open"
+                        else:
+                            nt_reset()
+            except Exception as e:   # noqa: BLE001
+                _log(f"新版提示动画出错:{e!r}")
+                _t.invalidate()
+                nt_reset()
+    nt_anim = NtAnim.alloc().init()
+
+    def nt_play(steps, end):
+        nt = st["nt"]
+        nt.update(steps=steps, i=0, t0=time.time(), phase="anim", end=end)
+        tm = NSTimer.timerWithTimeInterval_target_selector_userInfo_repeats_(1.0 / 60, nt_anim, "step:", None, True)
+        NSRunLoop.currentRunLoop().addTimer_forMode_(tm, NSRunLoopCommonModes)
+
+    def nt_tick(now, linger, multi):
+        nt = st.get("nt")
+        if nt:
+            cap_on = st["cap_alpha"] > 0.05 and cap.isVisible()
+            if st["last_show"] > nt["show_at"] + 0.01:            # 下一个任务开始:先收回成 SeeU,任务优先
+                _log("新版提示:下一个任务开始,收回")
+                nt_card_hide()
+                if cap_on and not st.get("morph") and st["alpha"] <= 0.01 and nt.get("phase") == "open":
+                    nt_play([dict(to=0)], None)
+                    nt["show_at"] = st["last_show"]
+                    nt["closing"] = True
+                elif not nt.get("closing"):
+                    nt_reset()
+                return
+            if not cap_on and not st.get("morph"):                   # 悬浮标到点淡出了:收回,下次任务结束再说
+                nt_reset()
+                return
+            p = upd.get("panel")
+            if p is not None and p.isVisible() and not st.get("morph") and not upd.get("m"):
+                p.setAlphaValue_(max(0.0, min(1.0, st["cap_alpha"])))    # 卡片跟着悬浮标一起淡出
+                cap.setAlphaValue_(0.0)                                  # 卡片开着时悬浮标藏在下面(玻璃会透出来)
+            return
+        if not linger or multi or st.get("morph") or st["cap_alpha"] < 0.99 or st["alpha"] > 0.01:
+            return
+        if now - st["last_show"] < HIDE_AFTER_S or st.get("nt_for") == st["last_show"]:
+            return
+        n = nt_notice()
+        if not n:
+            return
+        st["nt_for"] = st["last_show"]                              # 每次任务结束只播一回
+        sv = _read_state()
+        seen = sv.get("nt_seen") == n["latest"]
+        today = time.strftime("%Y-%m-%d")
+        st["nt"] = dict(show_at=st["last_show"], n=n)
+        st["nt_u"] = nt_pick_u()
+        st["nt_px"] = None
+        if seen or sv.get("nt_bounce_day") == today:
+            _log(f"新版提示:v{n['latest']} " + ("卡片看过了" if seen else "今天伸缩过了") + ",安静展开")
+            nt_play([dict(to=1, quiet=True)], "open")
+        else:
+            _write_state(nt_bounce_day=today)
+            steps = []
+            for i in range(NT_BOUNCES):
+                steps.append(dict(to=1))
+                if i < NT_BOUNCES - 1:
+                    steps += [dict(wait=NT_HOLD_S), dict(to=0), dict(wait=NT_GAP_S)]
+            _log(f"新版提示:v{n['latest']} 伸缩 {NT_BOUNCES} 下后停住")
+            nt_play(steps, "open")
+
+    # 更新卡片:展开时点悬浮标弹出,右上角跟悬浮标对齐;再点收起(悬浮标还是展开的)
+    upd = dict(panel=None, view=None, lines=None)
+
+    class UpdView(NSView):
+        def acceptsFirstMouse_(self, ev):
+            return True
+
+        def mouseUp_(self, ev):
+            touch()
+            nt_card_hide(animate=True)
+
+        def drawRect_(self, rect):
+            b = self.bounds()
+            h = b.size.height
+            if upd.get("glass") is None:
+                pth = NSBezierPath.bezierPathWithRoundedRect_xRadius_yRadius_(NSMakeRect(0, 0, b.size.width, h), PANEL_R, PANEL_R)
+                NSColor.colorWithCalibratedWhite_alpha_(0.1, 0.9).set()
+                pth.fill()
+            tc = look_txt() if upd.get("glass") is not None else (1.0, 1.0, 1.0)
+            l1, l2 = upd["lines"] or ("", "")
+            col(PURPLE, 1.0).set()
+            NSBezierPath.bezierPathWithOvalInRect_(NSMakeRect(16, h - 23, 10, 10)).fill()
+            text("SeeU", 13, col(tc, SUB_A), 32, h - 26)
+            text(l1, 16, col(tc, 0.95), 16, h - 52, bold=True)
+            text(l2, 12.5, col(tc, SUB_A), 16, h - 74)
+
+    def _card_u(m):
+        """展开对齐点(同悬浮窗展开方式 C):贴左边 u=0 往右长、贴右边 u=1 往左长、其余 u=0.5 从正中往两边长。"""
+        a, b = m["from"], m["to"]
+        return 0.5 if abs(b[2] - a[2]) < 1 else min(1.0, max(0.0, (a[0] - b[0]) / (b[2] - a[2])))
+
+    def _card_rect(m, k):
+        """卡片变形:从悬浮标的框长到卡片的框,对齐点跟着插值、两边按比例长(同 _morph_apply)。"""
+        a, b = m["from"], m["to"]
+        w, h = [max(24.0, a[i] + (b[i] - a[i]) * k) for i in (2, 3)]
+        u = _card_u(m)
+        px = a[0] + u * a[2] + ((b[0] + u * b[2]) - (a[0] + u * a[2])) * k
+        top = a[1] + a[3] + (b[1] + b[3] - a[1] - a[3]) * k
+        return px - u * w, top - h, w, h
+
+    def _card_apply(m, k):
+        p, v, g = upd["panel"], upd["view"], upd.get("glass")
+        x, y, w, h = _card_rect(m, k)
+        W, H = m["to"][2], m["to"][3]
+        p.setFrame_display_(NSMakeRect(x, y, w, h), True)
+        if g is not None:
+            g.setFrame_(NSMakeRect(0, 0, w, h))
+            r = min(h / 2.0, PANEL_R)
+            g.setCornerRadius_(r)
+            clip_glass(g, r)
+        v.setFrame_(NSMakeRect((w - W) * _card_u(m), h - H, W, H))   # 内容跟对齐点走,框小时被裁掉
+        # 内容淡入同悬浮窗:进度过 35% 才开始;框长到 55% 才显、85% 显全(免得字被边切掉半截)
+        frac = min(w / max(W, 1.0), h / max(H, 1.0))
+        q = min(max(0.0, min(1.0, (k - 0.35) / 0.45)), max(0.0, min(1.0, (frac - 0.55) / 0.3)))
+        v.setAlphaValue_(q)
+
+    class CardMorpher(NSObject):
+        def step_(self, _t):
+            m = upd.get("m")
+            if not m:
+                _t.invalidate()
+                return
+            p = upd["panel"]
+            t = time.time() - m["t0"]
+            try:
+                if m["opening"]:
+                    done = t >= MORPH_T * 2.2
+                    xf = min(1.0, t / XFADE_S)               # 悬浮标 → 卡片 交叉淡化
+                    p.setAlphaValue_(xf)
+                    cap.setAlphaValue_(1.0 - xf)
+                    k = 1.0 if done else _spring(t)
+                else:
+                    t_end = MORPH_T * 0.75 + XFADE_S          # 缩到悬浮标大小就收尾,不等弹簧尾巴
+                    done = t >= t_end
+                    xf = min(1.0, max(0.0, (t - MORPH_T * 0.75) / XFADE_S))
+                    p.setAlphaValue_(1.0 - xf)
+                    cap.setAlphaValue_(xf * st["cap_alpha"])
+                    k = 0.0 if done else 1.0 - _spring(t)
+                _card_apply(m, k)
+            except Exception as e:   # noqa: BLE001
+                _log(f"更新卡片变形出错:{e!r}")
+                done = True
+            if done:
+                _t.invalidate()
+                upd["m"] = None
+                if m["opening"]:
+                    p.setAlphaValue_(1.0)
+                    cap.setAlphaValue_(0.0)
+                    upd["view"].setAlphaValue_(1.0)
+                else:
+                    p.orderOut_(None)
+                    cap.setAlphaValue_(st["cap_alpha"])
+    card_morpher = CardMorpher.alloc().init()
+
+    def _card_morph(opening):
+        old = upd.get("m")
+        if old:
+            old["timer"].invalidate()
+        c = cap.frame()
+        capr = [c.origin.x, c.origin.y, c.size.width, c.size.height]
+        f = upd["target"]
+        m = dict(t0=time.time(), opening=opening, **{"from": capr, "to": f})
+        if not opening and old and old.get("opening"):      # 还没长完就收:从当前大小缩回
+            pf = upd["panel"].frame()
+            m["to"] = [pf.origin.x, pf.origin.y, pf.size.width, pf.size.height]
+            m["to_full"] = f
+        upd["m"] = m
+        tm = NSTimer.timerWithTimeInterval_target_selector_userInfo_repeats_(1.0 / MORPH_FPS, card_morpher, "step:", None, True)
+        m["timer"] = tm
+        NSRunLoop.currentRunLoop().addTimer_forMode_(tm, NSRunLoopCommonModes)
+
+    def nt_card_show():
+        nt = st.get("nt")
+        if not nt:
+            return
+        n = nt["n"]
+        l1 = tr("upd.title", "发现新版 v{new} (当前为 v{cur})", new=n["latest"], cur=n["current"])
+        l2 = tr("upd.how", "跟 AI 说 「更新 SeeU」即可自动完成！")
+        upd["lines"] = (l1, l2)
+        w = int(max(text_w(l1, 16, True), text_w(l2, 12.5, False)) + 34)
+        h = 86
+        if upd["panel"] is None:
+            p = make_panel(w, h, False)
+            try:
+                p.setAnimationBehavior_(2)          # NSWindowAnimationBehaviorNone:不要系统自带的出场动画
+            except Exception:   # noqa: BLE001
+                pass
+            v = UpdView.alloc().initWithFrame_(NSMakeRect(0, 0, w, h))
+            v.setWantsLayer_(True)
+            upd["glass"] = None
+            try:
+                import AppKit as _A
+                if hasattr(_A, "NSGlassEffectView"):
+                    g = _A.NSGlassEffectView.alloc().initWithFrame_(NSMakeRect(0, 0, w, h))
+                    g.setCornerRadius_(PANEL_R)
+                    clip_glass(g, PANEL_R)
+                    g.setContentView_(v)
+                    p.setContentView_(g)
+                    p.setHasShadow_(False)
+                    upd["glass"] = g
+            except Exception as e:   # noqa: BLE001
+                _log(f"更新卡片玻璃不可用:{e!r}")
+            if upd["glass"] is None:
+                p.setContentView_(v)
+            upd.update(panel=p, view=v)
+        p, v = upd["panel"], upd["view"]
+        c = cap.frame()
+        x, y = panel_from_cap(c.origin.x, c.origin.y + c.size.height, w, h)   # 同悬浮窗:贴边从那一角、其余从正中展开
+        upd["target"] = [x, y, w, h]
+        if upd["glass"] is not None:
+            upd["glass"].setTintColor_(col(PURPLE, GLASS_TINT_A))
+        v.setNeedsDisplay_(True)
+        p.setAlphaValue_(0.0)
+        _card_apply(dict(**{"from": [c.origin.x, c.origin.y, c.size.width, c.size.height], "to": upd["target"]}), 0.0)
+        p.orderFrontRegardless()
+        _card_morph(True)                                 # 从悬浮标长出来(同悬浮窗展开)
+        _write_state(nt_seen=n["latest"])                 # 看过了:以后任务结束不再伸缩,只安静展开
+        _log(f"新版提示:点开卡片(v{n['latest']})")
+
+    def nt_card_hide(animate=False):
+        p = upd.get("panel")
+        if p is None or not p.isVisible():
+            return
+        if animate and cap.isVisible():
+            m = upd.get("m")
+            if m and not m["opening"]:
+                return                                    # 正在收:忽略这次点击(重来一遍会先跳回全尺寸再缩)
+            _card_morph(False)                            # 缩回悬浮标
+            return
+        m = upd.get("m")
+        if m:
+            m["timer"].invalidate()
+            upd["m"] = None
+        p.orderOut_(None)
+        cap.setAlphaValue_(st["cap_alpha"])
+
+    def nt_click():
+        """悬浮标被点:展开着(有新版)就弹卡片、返回 True;平时返回 False 照旧展开悬浮窗。"""
+        nt = st.get("nt")
+        if not nt or nt.get("closing") or nt.get("phase") not in ("anim", "open"):
+            return False
+        m = upd.get("m")
+        if m and not m["opening"]:
+            return True                                   # 卡片正在收:这次点击不算(别跳回全尺寸再缩)
+        if nt["phase"] == "anim":                         # 还在伸缩:直接停在展开
+            nt["phase"] = "open"
+            nt_apply(nt_full(), 1.0)
+        nt_card_show()
+        return True
 
     pnl = dict(key=None)
 
@@ -1537,8 +1966,23 @@ def serve():
     # ---- 展开方式 C:悬浮标在中间 → 像灵动岛从顶部正中往两边撑开;
     #      贴屏幕左边 / 右边(EXPAND_EDGE 点以内)→ 从贴边那一角往里长,悬浮标原地不动。窗口不出屏幕。
     #      位置以悬浮标为准:panel_from_cap 由悬浮标推窗口,cap_from_panel 反过来(窗口被拖过时用)。
+    def _scr():
+        """悬浮标记住的位置所在的那块屏;找不到(没记过 / 那块屏拔掉了)才用键盘焦点所在屏。
+        只用 mainScreen 的话,焦点在另一块屏时悬浮窗会按那块屏夹边,展开到别的屏或屏幕外。"""
+        try:
+            c = _read_cap()
+            if c and len(c) == 2:
+                px, py = float(c[0]) + CAP_H / 2.0, float(c[1]) + CAP_H / 2.0
+                for sc in NSScreen.screens() or []:
+                    f = sc.frame()
+                    if f.origin.x <= px < f.origin.x + f.size.width and f.origin.y <= py < f.origin.y + f.size.height:
+                        return sc
+        except Exception:
+            pass
+        return NSScreen.mainScreen()
+
     def _vf():
-        return NSScreen.mainScreen().visibleFrame()
+        return _scr().visibleFrame()
 
     def panel_from_cap(cx, ctop, w, h):
         """悬浮标左边 cx、顶边 ctop → 窗口 (x, y)。"""
@@ -1546,7 +1990,7 @@ def serve():
         left, right = vf.origin.x, vf.origin.x + vf.size.width
         if cx - left < EXPAND_EDGE:
             x = cx
-        elif right - (cx + cw) < EXPAND_EDGE:
+        elif right - (cx + cw) <= EXPAND_EDGE + 1:   # 同 Windows / Linux:正好 40 也算贴右
             x = cx + cw - w
         else:
             x = cx + cw / 2.0 - w / 2.0
@@ -1559,7 +2003,7 @@ def serve():
         left, right = vf.origin.x, vf.origin.x + vf.size.width
         if x - left < EXPAND_EDGE:
             cx = x
-        elif right - (x + w) < EXPAND_EDGE:
+        elif right - (x + w) <= EXPAND_EDGE + 1:     # 同 Windows / Linux:正好 40 也算贴右
             cx = x + w - cw
         else:
             cx = x + w / 2.0 - cw / 2.0
@@ -1572,7 +2016,8 @@ def serve():
         if c and len(c) == 2:
             # 屏幕从 2560×1440 换成 1920×1080 后,记住的 (841, 1311) 在屏幕顶上外面,悬浮窗看不见 → 拉回当前屏幕
             vf = _vf()
-            cx = max(vf.origin.x, min(float(c[0]), vf.origin.x + vf.size.width - cap_w()))
+            cw_ = nt_base() if st.get("nt_w") else cap_w()      # 新版提示伸长着:记的是平时宽度的位置,按平时宽度夹边(place_cap 再换算)
+            cx = max(vf.origin.x, min(float(c[0]), vf.origin.x + vf.size.width - cw_))
             cy = max(vf.origin.y, min(float(c[1]), vf.origin.y + vf.size.height - CAP_H))
             return cx, cy
         x, y, w, h = big_frame()
@@ -1591,13 +2036,20 @@ def serve():
         return panel_from_cap(cx, cy + CAP_H, w, h)
 
     def place_cap():
-        cap.setFrameOrigin_(NSMakePoint(*get_cap()))
+        x, y = get_cap()
+        if st.get("nt_w"):          # 新版提示展开着:记的是平时宽度的左边,按对齐点换算(不然收回时会跳)
+            x -= st.get("nt_u", 1.0) * (cap.frame().size.width - nt_base())
+        cap.setFrameOrigin_(NSMakePoint(x, y))
+        if st.get("nt_px") is not None:
+            st["nt_px"] = x + st.get("nt_u", 1.0) * cap.frame().size.width
 
     def cap_moved():
         """拖了悬浮标:悬浮窗跟着挪(按展开方式 C 摆),展开时就从悬浮标那里长出来。"""
         c = cap.frame()
         x, y, w, h = big_frame()
-        set_cap(c.origin.x, c.origin.y)
+        set_cap(c.origin.x + (st.get("nt_u", 1.0) * (c.size.width - nt_base()) if st.get("nt_w") else 0), c.origin.y)   # 展开着拖:按平时宽度记
+        if st.get("nt_px") is not None:
+            st["nt_px"] = c.origin.x + st.get("nt_u", 1.0) * c.size.width
         nx, ny = panel_from_cap(c.origin.x, c.origin.y + CAP_H, w, h)
         _write_state(frame=[nx, ny, w, h])
         panel.setFrame_display_(NSMakeRect(nx, ny, w, h), False)
@@ -1605,7 +2057,7 @@ def serve():
         save_frame()
 
     def share_pos(to_island):
-        """用户报:悬浮标拖到左边,第二个任务上岛时岛跳回右上角默认位置,掉回一个又瞬间飘回左边。
+        """悬浮标拖到左边,第二个任务上岛时岛跳回右上角默认位置,掉回一个又瞬间飘回左边。
         两边都按右上角定位 → 切换时把位置交给对方:岛从悬浮标那里长出来;岛被拖过,悬浮标/悬浮窗跟到岛那里。"""
         try:
             x, y, w, h = big_frame()
@@ -1684,7 +2136,7 @@ def serve():
                 if abs(size.width - cur.width) > 0.5 and abs(size.height - cur.height) > 0.5:
                     st["rs_corner"] = True
                 if st.get("rs_corner"):
-                    # 用户报斜拉画面抖:宽高变得差不多时上面这条每帧在两边来回跳 → 斜拉取两种算法里大的,跟着鼠标走。
+                    # 斜拉画面抖:宽高变得差不多时上面这条每帧在两边来回跳 → 斜拉取两种算法里大的,跟着鼠标走。
                     # 一次拉动里出现过宽高同时变就一直按斜拉算(鼠标偶尔只横/竖挪 1 像素时不退回老算法,不然还是会跳)
                     w_in = max(size.width, w_by_h)
                 else:
@@ -1738,7 +2190,7 @@ def serve():
         return "port" if aspect < 0.95 else "land"          # 接近正方形归横屏
 
     def max_w(aspect):
-        vf = NSScreen.mainScreen().visibleFrame()
+        vf = _vf()
         by_h = (FIT_SCREEN * vf.size.height - TB_H - BORDER) * aspect + 2 * BORDER   # 宽到这么多,高就顶到屏幕 90%
         return max(MIN_W, min(MAX_W, FIT_SCREEN * vf.size.width, by_h))
 
@@ -1765,7 +2217,7 @@ def serve():
         saved = _read_state().get("frame")
         w = remembered_w(aspect)
         nh = win_h(w, aspect)
-        vf = NSScreen.mainScreen().visibleFrame()
+        vf = _vf()
         if saved:
             fx, fy = refit(w, nh)                             # 按悬浮标位置摆(展开方式 C)
             fx = max(vf.origin.x, min(fx, vf.origin.x + vf.size.width - w))       # 别出屏幕
@@ -1813,9 +2265,15 @@ def serve():
     place_browser = place_card
 
     def close_stream():
+        # 每调一次计一次数:open_stream 等帧期间有人要关流(收起、换窗口、切文字卡),返回后据此丢掉刚开的那路
+        st["stream_gen"] = st.get("stream_gen", 0) + 1
         if st["stream"] is not None:
             sck._close_stream(st["stream"])
         st.update(stream=None, out=None, n=-1, stream_wid=None)
+
+    def stream_unwanted():
+        """现在不该有画面流:浏览器看卡片是否展开,镜像看是否收起成悬浮标。"""
+        return (not st["b_expanded"]) if in_browser() else bool(st["collapsed"])
 
     def set_title(wid):
         """标题行写被看的 App 名。"""
@@ -1853,14 +2311,61 @@ def serve():
         t = stream_target(wid)
         return t > req * STREAM_REOPEN or t < req / 1.6
 
-    def open_stream(wid):
+    def no_picture(wid):
+        """这个窗口接不出画面(已经没了 / 小得不像正常窗口,如访达 128×128 的过渡窗口)。
+        对着它开流,sck 等帧等满 3 秒,这段事件循环只跑定时器、不收鼠标 → 点悬浮标转圈(点两下转两次)。
+        → 不开流,直接显示文字卡。只看大小不看在不在当前桌面(别的桌面的窗口照旧开流)。"""
+        try:
+            info = Quartz.CGWindowListCopyWindowInfo(Quartz.kCGWindowListOptionIncludingWindow, int(wid)) or []
+            if not info:   # 别的桌面的窗口这样查是空的 → 再到全部窗口里找,真找不到才算没了
+                info = [w for w in Quartz.CGWindowListCopyWindowInfo(Quartz.kCGWindowListOptionAll, 0) or []
+                        if w.get("kCGWindowNumber") == int(wid)]
+                if not info:
+                    return True
+            b = info[0]["kCGWindowBounds"]
+            return float(b["Width"]) < NO_PIC_W or float(b["Height"]) < NO_PIC_H
+        except Exception:
+            return False
+
+    def open_stream(wid, _retry=1):
+        # sck 等帧时事件循环照转,定时器里收到 show 发现 stream 还是空的会再开一路,外层返回后覆盖,里层那路没人关
+        # (录屏图标常亮)→ 开流期间不再进来;返回后若已有一路,先关旧的再记新的,保证同时只有一路
+        if st.get("opening_stream"):
+            return False
         close_stream()
+        if no_picture(wid):
+            if st.get("nopic_wid") != wid:          # 只在头一回摆文字卡(之后每次 show 还会来,别反复重摆)
+                _log(f"窗口 {wid} 接不出画面(没了或太小),显示文字卡")
+                st["nopic_wid"] = wid
+                if not st["collapsed"]:
+                    place_card()
+            return False
+        st["nopic_wid"] = None
         req = stream_target(wid)
-        r = sck._open_stream(wid, fps=FPS, max_w=req, background=False, out_cls=WatchOutput)
+        gen = st.get("stream_gen", 0)
+        st["opening_stream"] = True
+        try:
+            r = sck._open_stream(wid, fps=FPS, max_w=req, background=False, out_cls=WatchOutput)
+        finally:
+            st["opening_stream"] = False
         if r is None:
             _log(f"开画面流失败 wid={wid}")
             return False
         stream, out, (pw, ph) = r
+        # 等帧期间情况变了,刚开的这路不能留:
+        #   收起了 / 有人关过流 → 收起状态下录屏一直开着;
+        #   换成了别的窗口(那次 show 被上面的重入保护挡回)→ 两窗口一样大时下一条 show 不会重开,一直播旧窗口
+        moved = st["wid"] != wid
+        if stream_unwanted() or st.get("stream_gen", 0) != gen or moved:
+            _log(f"开流期间情况变了(收起 / 关流 / 换窗口),丢掉刚开的 wid={wid}")
+            sck._close_stream(stream)
+            if (moved and _retry > 0 and st["wid"] is not None and not in_browser() and not stream_unwanted()
+                    and st["mview"] == "screen" and not st.get("borrow_auto")):
+                return open_stream(st["wid"], _retry - 1)     # 换窗口:按现在的窗口重开一次
+            return False
+        if st["stream"] is not None:
+            _log("开流期间已有一路画面流,关掉旧的")
+            close_stream()
         st.update(px=sck._window_px(wid), stream=stream, out=out, n=-1, stream_wid=wid, stream_req=req)
         _log(f"开画面流 wid={wid} 取 {pw}×{ph}(要 {req} 宽)")
         set_title(wid)
@@ -1872,7 +2377,13 @@ def serve():
 
     def touch():
         """用户碰过悬浮窗/悬浮标(移上去、点、拖):从这一刻起再保留 HIDE_AFTER_S 秒。
-        用户报"收起之后找不到了":一轮刚结束时收起,悬浮标出来不到 1 秒就到点消失。"""
+        "收起之后找不到了":一轮刚结束时收起,悬浮标出来不到 1 秒就到点消失。
+        显示「SeeU 有新版」(含卡片开着)时碰它,只把「多留」那 1 分钟从头算(点开后 1 分钟消失),
+        不再先算 1 分钟「还在用」;平时照旧。"""
+        nt = st.get("nt")
+        if nt and not nt.get("closing") and nt.get("phase") in ("anim", "open"):
+            st["last_touch"] = max(st["last_touch"], time.time() - HIDE_AFTER_S)
+            return
         st["last_touch"] = time.time()
 
     def alive_t():
@@ -1904,7 +2415,7 @@ def serve():
         panel.setFrame_display_(NSMakeRect(px - u * w, top - h, w, h), True)     # 顶边跟着走,不抖
         kq = k if kq is None else kq
         q = 0.0 if st["morph"]["open"] is None else min(1.0, max(0.0, (kq - 0.35) / 0.45))
-        # 用户报「点开浮标时左侧有字被挡住,后来自己消失」:只按时间淡入,窗口还窄时标题已显出来、被边切掉半截
+        # 「点开浮标时左侧有字被挡住,后来自己消失」:只按时间淡入,窗口还窄时标题已显出来、被边切掉半截
         # → 再按大小卡一道:长到终点的 55% 才开始显,85% 显全(收起时反过来,一缩就先淡掉)
         frac = min(w / max(b[2], 1.0), h / max(b[3], 1.0))
         q = min(q, max(0.0, min(1.0, (frac - 0.55) / 0.3)))
@@ -1913,11 +2424,43 @@ def serve():
         ttl_layer.setOpacity_(q)
         set_panel_radius(min(h / 2.0, PANEL_R))
 
+    def _morph_fail(m, e):
+        """变形中途出错:别永远卡在 st["morph"] 里(之后点悬浮标都没反应)→ 停计时器、清掉,直接复位成收起的悬浮标。"""
+        _log(f"变形出错,复位成悬浮标:{type(e).__name__}: {e}")
+        try:
+            m["timer"].invalidate()
+        except Exception:
+            pass
+        st["morph"] = None
+        try:
+            st.update(collapsed=True, b_expanded=False, alpha=0.0, cap_alpha=1.0)
+            view.setAlphaValue_(1.0)
+            img_layer.setOpacity_(1.0)
+            ttl_layer.setOpacity_(1.0)
+            panel.setAlphaValue_(0.0)
+            panel.orderOut_(None)
+            panel.setFrame_display_(NSMakeRect(*big_frame()), False)
+            place_cap()
+            cap.setAlphaValue_(1.0)
+            cap.orderFrontRegardless()
+            if not m.get("opening") and m.get("after"):
+                m["after"]()                         # 收起时带的收尾(关画面流)照样做
+            save_frame()
+        except Exception as e2:
+            _log(f"变形出错后复位也出错:{e2!r}")
+
     class Morpher(NSObject):
         def step_(self, _t):
             m = st.get("morph")
             if not m:
                 return
+            try:
+                _morph_step(m)
+            except Exception as e:
+                _morph_fail(m, e)
+    morpher = Morpher.alloc().init()
+
+    def _morph_step(m):
             t = time.time() - m["t0"]
             # 悬浮标(玻璃)和深色窗口交叉淡化,不出现"深色胶囊停半拍再换成玻璃"(连拍看到)
             if m["opening"]:
@@ -1965,7 +2508,7 @@ def serve():
                     st["alpha"] = 0.0
                     panel.setAlphaValue_(0.0)
                     panel.orderOut_(None)
-                    # 放回记住的悬浮窗大小(不是动画开始时的大小:浏览器卡片 300 宽会漏进镜像悬浮窗,实测)
+                    # 放回记住的悬浮窗大小(不是动画开始时的大小:浏览器卡片 300 宽会漏进镜像悬浮窗)
                     panel.setFrame_display_(NSMakeRect(*big_frame()), False)
                     st["cap_alpha"] = 1.0
                     place_cap()
@@ -1974,7 +2517,21 @@ def serve():
                     save_frame()
                 if m.get("after"):
                     m["after"]()
-    morpher = Morpher.alloc().init()
+
+    def panel_shown():
+        return bool(panel.isVisible()) and st["alpha"] > 0.05
+
+    def collapse_quiet():
+        """悬浮窗本来就没显示:直接记成收起的状态,不播收起动画(播了会闪出来再缩回去)。悬浮标显不显示照旧。"""
+        old = st.get("morph")
+        if old:
+            old["timer"].invalidate()
+            st["morph"] = None
+        st["alpha"] = 0.0
+        panel.setAlphaValue_(0.0)
+        panel.orderOut_(None)
+        panel.setFrame_display_(NSMakeRect(*big_frame()), False)
+        place_cap()
 
     def morph(opening, after=None):
         """opening=True:从悬浮标长成悬浮窗/卡片(panel 已摆到目标位置);False:缩回悬浮标。"""
@@ -2078,7 +2635,11 @@ def serve():
             st["hover"] = False
             st["light"] = None
             place_cap()
-            morph(False, after=close_stream)
+            if panel_shown() or st.get("morph"):
+                morph(False, after=close_stream)
+            else:
+                collapse_quiet()
+                close_stream()
             _log("收起成悬浮标")
         elif name == "expand":
             st["collapsed"] = False
@@ -2087,12 +2648,20 @@ def serve():
                 place_card()
                 morph(True)
             elif st["wid"] is not None:
-                # 用户报「没过渡、直接出画面」:原来先开画面流再变形,开流要等系统约 0.4 秒,这段一动不动。
+                # 「没过渡、直接出画面」:原来先开画面流再变形,开流要等系统约 0.4 秒,这段一动不动。
                 # 改成先变形、再开流 —— 开流时 sck 在等待里照样转事件循环,动画照播;画面到了跟着淡入。
                 set_title(st["wid"])                 # 标题先定,不然变形期间不重建标题,收尾才蹦出来
                 img_layer.setContents_(None)         # 不留上一轮的旧画面
-                morph(True)
-                open_stream(st["wid"])               # 比例变了 place() 会改动画终点,不直接跳
+                if no_picture(st["wid"]):            # 接不出画面的窗口别等,直接弹文字卡(见 no_picture)
+                    _log(f"窗口 {st['wid']} 接不出画面(没了或太小),显示文字卡")
+                    st["nopic_wid"] = st["wid"]
+                    place_card()
+                    morph(True)
+                else:
+                    if st["aspect"] is not None:     # 比例没变 open_stream 不会重摆:先按悬浮标现在的位置摆好,别展开到屏幕外
+                        place(st["aspect"])
+                    morph(True)
+                    open_stream(st["wid"])           # 比例变了 place() 会改动画终点,不直接跳
             else:
                 morph(True)
             _log("展开悬浮窗")
@@ -2100,10 +2669,12 @@ def serve():
 
     def toggle_view():
         """看画面 ↔ 看操作。浏览器默认文字卡,点了播操作的那个窗口;镜像默认画面,点了换成文字卡。"""
+        if st.get("opening_stream"):                # 正在开流(等帧中):这次不切,免得同时开两路
+            return
         if in_browser():
             if st["stream"] is None:
                 st["wid"], st["aspect"] = st["browser"].get("wid"), None
-                if not st["wid"] or not open_stream(st["wid"]):
+                if (not st["wid"] or not open_stream(st["wid"])) and in_browser():   # 等帧时切成了镜像就别再清(镜像那边自己摆)
                     st["wid"] = None
                     place_card()
                     _log("浏览器看画面:开画面流失败,留在文字卡")
@@ -2126,7 +2697,7 @@ def serve():
 
     def fade(win, key, target):
         if abs(st[key] - target) <= 0.01:
-            # 用户报「千问用 SeeU 干活时没出现悬浮标」:现场是记着已显示(alpha 1)、窗口却不在屏幕上(isVisible 假),
+            # 「千问用 SeeU 干活时没出现悬浮标」:现场是记着已显示(alpha 1)、窗口却不在屏幕上(isVisible 假),
             # 原来这里直接返回,就再也不会放出来。原因没抓到 → 补回来,并记一笔方便下次查。
             if target > 0.01 and not win.isVisible() and not st.get("morph"):
                 _log(f"{key} 记着显示、窗口却不在屏幕上,补回来")
@@ -2367,7 +2938,7 @@ def serve():
         _log(f"岛上按钮 灯光 → {lvl}")
 
     isl.init(dict(tr=tr, isee_get=lambda: st["isee"], isee_toggle=isee_toggle, light_get=light_level, light_set=light_set,
-                  solo=set_solo, log=_log))
+                  solo=set_solo, log=_log, screen=_scr))
 
     class Ticker(NSObject):
         def tick_(self, _t):
@@ -2403,7 +2974,7 @@ def serve():
                     raw = pending.pop(0)
                 else:
                     try:
-                        raw = sock.recv(4096).decode()
+                        raw = sock.recv(4096).decode(errors="replace")   # 坏字节别让这一帧后面的消息都读不了
                     except BlockingIOError:
                         break
                     st["last_msg"] = now
@@ -2434,6 +3005,7 @@ def serve():
                     try:
                         arr = json.loads(raw[6:])
                         sapp, sstep, why, todo, helps = arr[:5]     # 带项目名是 6 段,原来按 5 段拆会报错、整条丢掉
+                        sapp, sstep, why, todo = str(sapp), str(sstep), str(why), str(todo)   # 卡片按字符串画,别的类型先转
                         st["who"] = str(arr[5]) if len(arr) > 5 else ""
                     except Exception:
                         continue
@@ -2464,7 +3036,7 @@ def serve():
                 if raw.startswith("browser "):
                     try:
                         arr = json.loads(raw[8:])
-                        bapp, bstep = arr[0], arr[1]
+                        bapp, bstep = str(arr[0]), str(arr[1])
                         bwid = int(arr[2]) if len(arr) > 2 and arr[2] else None     # 操作的浏览器窗口号
                         st["who"] = str(arr[3]) if len(arr) > 3 else ""             # 项目名
                     except Exception:
@@ -2503,7 +3075,10 @@ def serve():
                     continue
                 msg = raw.split()
                 if len(msg) in (2, 3, 4) and msg[0] == "show":
-                    wid = int(msg[1])
+                    try:
+                        wid = int(msg[1])
+                    except ValueError:
+                        continue                         # 窗口号不是数:丢掉这条
                     mode = msg[2] if len(msg) >= 3 else "bg"
                     st["borrow_kind"] = "keyboard" if mode == "realkb" else ("mouse" if mode == "real" else st.get("borrow_kind", "mouse"))
                     if mode == "realkb":                   # 借真键盘 = 借用(橙、弹开),只是字不同
@@ -2512,14 +3087,14 @@ def serve():
                     set_pass(now + PASS_S if mode == "real" else 0)
                     if mode == "real":                     # 借鼠标时自动弹开卡片写清楚;借完自动收回(只收自己弹开的)
                         st["borrow_until"] = now + BORROW_HOLD_S
-                        # 用户报:橙色光圈亮了悬浮窗没弹 —— 展开过一次后闲置自己缩回悬浮标(不改 collapsed),只看 collapsed 就不弹;
+                        # 橙色光圈亮了悬浮窗没弹 —— 展开过一次后闲置自己缩回悬浮标(不改 collapsed),只看 collapsed 就不弹;
                         # 改成悬浮窗当时没显示出来(收着 / 缩回悬浮标)就弹
                         hidden_ = st["collapsed"] or st["alpha"] <= 0.05
                         if not st.get("borrow_auto") and hidden_ and st.get("browser") is None and not st.get("morph"):
                             st["borrow_auto"] = True
                             place_card()
                             pnl["key"] = None
-                            panel_build()               # 先把字换好再弹开(实测:弹开动画里还是上一张卡片的字)
+                            panel_build()               # 先把字换好再弹开(弹开动画里还是上一张卡片的字)
                             if st["cap_alpha"] > 0.05:
                                 morph(True)
                     if mode != st.get("mode"):
@@ -2547,8 +3122,11 @@ def serve():
                     elif changed or st["stream"] is None or sck._window_px(wid) != st["px"] or stream_stale(wid):
                         open_stream(wid)             # 换窗口 / 窗口被缩放 / 收起后再开 / 悬浮窗拉大缩小够多
                 elif len(msg) in (4, 5) and msg[0] == "mark":   # 带项目名是 5 段,以前 == 4 全被丢,卡片一直「等下一步」、画面上也没点击圈
-                    fx, fy = float(msg[2]), float(msg[3])
-                    if 0 <= fx <= 1 and 0 <= fy <= 1:
+                    try:
+                        fx, fy = float(msg[2]), float(msg[3])
+                    except ValueError:
+                        continue
+                    if 0 <= fx <= 1 and 0 <= fy <= 1:     # nan 也在这里被挡掉
                         st["last_act"] = now
                         st["marks"] = [m for m in st["marks"] if now - m[3] < RING_S] + [(msg[1], fx, fy, now)]
                         st["dot"] = (fx, fy, now)
@@ -2623,7 +3201,10 @@ def serve():
             if st.get("borrow_auto") and now > st.get("borrow_until", 0) and not st.get("morph"):
                 st["borrow_auto"] = False              # 借完自动收回
                 place_cap()
-                morph(False)
+                if panel_shown():
+                    morph(False)
+                else:
+                    collapse_quiet()
             brw = in_browser()
             idle = now - alive_t()
             has = st["wid"] is not None or brw
@@ -2645,7 +3226,7 @@ def serve():
                 # 浏览器:默认悬浮标,点开才是卡片("浏览器操作时弹出悬浮标");镜像:没收起且有画面/文字卡才是悬浮窗
                 show_p = active and (st.get("borrow_auto") or (st["b_expanded"] if brw else
                                      (not st["collapsed"] and (st["stream"] is not None or st["mview"] == "steps"))))
-                # 🔴 悬浮窗出不来时一律显示悬浮标(用户报"一会出现一会消失":多留期间鼠标移上悬浮标 = 又算"在用",
+                # 🔴 悬浮窗出不来时一律显示悬浮标("一会出现一会消失":多留期间鼠标移上悬浮标 = 又算"在用",
                 # 画面已关、悬浮窗出不来,原来按"在用且没收起"把悬浮标也藏了,60 秒后再冒出来)
                 ch1 = fade(panel, "alpha", 1.0 if show_p else 0.0)
                 ch2 = fade(cap, "cap_alpha", 1.0 if (active or linger) and not show_p else 0.0)
@@ -2661,6 +3242,10 @@ def serve():
                 save_frame()
             elif (active or linger) and now - _read_state().get("updated", 0) > 3:
                 save_frame()                         # 显示期间定时续一下,给提示条判断"在不在显示"
+            try:
+                nt_tick(now, linger, multi)
+            except Exception as e:   # noqa: BLE001
+                _log(f"新版提示出错:{e!r}")
             shim_update(now)
             if st["alpha"] > 0.01 and not st.get("morph") and is_card() and (card_why(), borrowing()) != st.get("why_sig"):
                 place_card()                         # 原因出现 / 换了 / 没了、借鼠标开始 / 结束,卡片高度跟着变

@@ -14,7 +14,7 @@ description: Use SeeU to see and operate apps on the user's Mac in the backgroun
 - **If you have SeeU tools (MCP is connected; their names contain `seeu_`, and some clients add a prefix, e.g. `mcp__seeu__seeu_see`), use only the tools**, not the command line. They map one to one:
   `check`→`seeu_check`, `probe`→`seeu_probe`, `see`→`seeu_see`, `tap`→`seeu_tap`, `type`→`seeu_type`, `scroll`→`seeu_scroll`, `press`→`seeu_press`,
   `menu`→`seeu_menu`, `home`/`open` (iPhone Mirroring)→`seeu_mirror_home`/`seeu_mirror_open`, web `seeu.web.open/tabs/read`→`seeu_web_open/tabs/read`,
-  `allow`→`seeu_allow_site`. Two more have no command of the same name: `seeu_long_press` (press and hold), `seeu_manage` (restart a hidden browser, borrow-mouse setting, Chrome extension, turn I See off).
+  `allow`→`seeu_allow_site`. Two more have no command of the same name: `seeu_long_press` (press and hold), `seeu_manage` (restart a hidden browser, borrow-mouse setting, automatic update check, Chrome extension, turn I See off).
   With the tools you can tap a pixel on the screenshot (`px`, `py`) and SeeU converts it; give every action a one-sentence `why`.
 - **Only without those tools** use the command line below (you need to be able to run commands). To connect the tools: if `/usr/bin/python3 -c "import Quartz, ScreenCaptureKit, cv2, numpy"` fails, first run `/usr/bin/python3 -m pip install --user --only-binary=:all: "pyobjc-core<12" "pyobjc-framework-Cocoa<12" "pyobjc-framework-Quartz<12" "pyobjc-framework-ScreenCaptureKit<12" "pyobjc-framework-CoreMedia<12" opencv-python-headless numpy`; then `python3 -m seeu install auto` (detects which AI client is running it; start a new conversation afterwards).
 
@@ -76,6 +76,7 @@ The reason line has three parts — where it is stuck, why, what to do. Pass it 
 - **If the same step has no effect twice in a row, stop** and tell the user which step is stuck and what the screen looks like (with the screenshot path). Don't keep clicking.
 - The borrow-mouse setting decides what happens when a background action has no effect: **on (default)** — SeeU borrows the real mouse/keyboard for a few seconds; **ask** — you get `ask_user`, ask the user; **off** — you get `ineffective` with a reason. Before borrowing, a tap on a text field that didn't change the screen is checked: if the cursor is already in that field it counts as done.
 - While the user is using the mouse or keyboard, steps that borrow the real mouse wait for the user to stop (pauses after ~1.5 s of activity, resumes after 3 s idle). That's normal — don't rush the user. Change the setting with `python3 -m seeu set borrow-mouse on|ask|off` only when the user asks.
+- SeeU checks GitHub for a new version about once a day (only the version number, nothing about the user). When a result says a newer SeeU is out, tell the user and ask whether to update. If the user asks to turn the check off, use `seeu_manage` action=update_check value=off with their reply as `user_said` (or `python3 -m seeu set update-check off --user-said "…"`); suggest keeping it on, since they could miss bug-fix releases.
 - When something odd happens (typing lands elsewhere, the browser gets brought forward, the keyboard is taken), run `python3 -m seeu evidence --shot` to keep a record, then tell the user.
 
 ## 6. Off limits (built into SeeU, and rules for you too)

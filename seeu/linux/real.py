@@ -42,6 +42,14 @@ class NeedGrant(RuntimeError):
     """还没有(或失效了)系统「远程操作」授权。"""
 
 
+class TypedPartial(RuntimeError):
+    """借键盘打字打到一半前台换了窗口,停下了。typed = 已经打出去几个字,total = 一共要打几个。"""
+
+    def __init__(self, typed, total, why="前台换成了别的窗口"):
+        self.typed, self.total = typed, total
+        super().__init__(f"{why},SeeU 停下没再打:已经打了 {typed} 个字(共 {total} 个);先 see 看看打进去了哪些")
+
+
 GRANT_HOW = ("借真鼠标键盘要先在系统里允许一次「远程操作」:请用户在终端运行 python3 -m seeu 检查 --fix,"
              "在弹出的框里打开「允许远程操作」,再点「共享」。之后 SeeU 借鼠标就不再弹框")
 
@@ -78,6 +86,58 @@ def _save_token(tok):
     os.replace(tmp, p)
 
 
+def _drop_token(tok):
+    """令牌失效了就删掉:不删的话每次借都带着它去问系统,系统每次都闪一下授权框又被关掉。
+    删前重读一遍,文件里还是 tok 才删:中间别的 SeeU 进程可能刚换了新令牌存进来,不能把新的删了。"""
+    if not tok or _load_token() != tok:
+        return
+    try:
+        os.remove(_token_file())
+    except OSError:
+        pass
+
+
+# 带令牌 Start 超时(系统一直没回话)的次数,按令牌记:超时可能只是桌面一时卡住,不能一次就当令牌失效删掉;
+# 同一个令牌连着两次超时才删。次数也记进令牌旁边的小文件(只存令牌的摘要):命令行每次是新进程,只记在内存里永远到不了 2 次
+_START_MISS = {}
+
+
+def _miss_file():
+    return _token_file() + ".miss"
+
+
+def _tok_id(tok):
+    import hashlib
+    return hashlib.sha256(tok.encode("utf-8")).hexdigest()[:16]
+
+
+def _miss_bump(tok):
+    """这个令牌又超时一次,返回累计次数(内存和文件取大的再加一)。"""
+    disk = 0
+    try:
+        with open(_miss_file(), encoding="utf-8") as f:
+            k, _, n = f.read().strip().partition(" ")
+            disk = int(n) if k == _tok_id(tok) else 0
+    except (OSError, ValueError):
+        disk = 0
+    n = max(_START_MISS.get(tok, 0), disk) + 1
+    _START_MISS[tok] = n
+    try:
+        with open(_miss_file(), "w", encoding="utf-8") as f:
+            f.write(f"{_tok_id(tok)} {n}")
+    except OSError:
+        pass
+    return n
+
+
+def _miss_clear(tok):
+    _START_MISS.pop(tok, None)
+    try:
+        os.remove(_miss_file())
+    except OSError:
+        pass
+
+
 def has_grant():
     return bool(_load_token())
 
@@ -96,7 +156,7 @@ def settings():
         return d if isinstance(d, dict) else {"借用鼠标": "问我"}
     except FileNotFoundError:
         return {}
-    except Exception:   # noqa: BLE001   文件坏了:借用鼠标按「问我」算(同 Windows 版复查)
+    except Exception:   # noqa: BLE001   文件坏了:借用鼠标按「问我」算(同 Windows 版)
         return {"借用鼠标": "问我"}
 
 
@@ -132,10 +192,17 @@ def settings_cmd(args):
     args = list(args)
     if args and args[0].lower() == "borrow-mouse":
         args[0] = "借用鼠标"
+    from seeu import upcheck
+    from seeu.linux.lang import is_en
     if not args:
         print("借用鼠标: " + {"on": "开", "ask": "问我", "off": "关"}[mode()] + "  (开 = on / 问我 = ask / 关 = off)"
               + ("   (SEEU_REAL_MOUSE overrides it)" if os.environ.get("SEEU_REAL_MOUSE") is not None else ""))
+        import builtins
+        builtins.print(upcheck.settings_line(is_en()), flush=True)       # 自动检查更新(同 Mac)
         return 0
+    rc = upcheck.settings_set(args, _SETTINGS, is_en())                  # 设置 自动检查更新 开|关(三个系统共用)
+    if rc is not None:
+        return rc
     if len(args) != 2 or args[0] != "借用鼠标" or args[1].lower() not in vals:
         print("用法:python3 -m seeu 设置 借用鼠标 开|问我|关")
         return 2
@@ -215,11 +282,21 @@ class Session:
         return res
 
     def open(self):
+        """开会话。中途哪一步抛错(包括存令牌写盘失败)都先关掉已开的会话再抛,不让「远程操作中」挂在屏幕上。"""
+        try:
+            return self._open()
+        except BaseException:
+            self.close()
+            raise
+
+    def _open(self):
         GLib = self.GLib
         tok = _load_token()
         if not tok and not self.interactive:
             raise NeedGrant(GRANT_HOW)
-        r = self._request("CreateSession", "(a{sv})", [], {"session_handle_token": GLib.Variant("s", f"seeus{os.getpid()}")}, 5)
+        # 会话名带上时间:同一个进程连着借两次,上一次的会话还没关干净时不撞名
+        stoken = f"seeus{os.getpid()}_{int(time.time() * 1000)}"
+        r = self._request("CreateSession", "(a{sv})", [], {"session_handle_token": GLib.Variant("s", stoken)}, 5)
         if r.get("code") != 0:
             raise RuntimeError(f"系统远程操作会话开不了(代码 {r.get('code')})")
         self.handle = r["r"]["session_handle"]
@@ -233,9 +310,17 @@ class Session:
         r = self._request("Start", "(osa{sv})", [self.handle, ""], {}, GRANT_WAIT if self.interactive else START_WAIT)
         if r.get("code") != 0:
             self.close()                                    # 令牌失效时系统会弹框;关掉会话框就收起,不让它挂在用户屏幕上
+            if tok and r:
+                _drop_token(tok)                            # 带着令牌系统明说没给 = 令牌失效了,删掉,下次直接说要重新允许、不再闪框
+            elif tok:
+                if _miss_bump(tok) >= 2:                    # 同一个令牌连着两次没回话:当失效删掉
+                    _miss_clear(tok)
+                    _drop_token(tok)
             if not r:
                 raise NeedGrant("系统没有马上给远程操作授权(上次的「下次免问」失效了)。" + GRANT_HOW)
             raise NeedGrant(("用户在系统框里没允许远程操作。" if r.get("code") == 1 else "系统没给远程操作授权。") + GRANT_HOW)
+        if tok:
+            _miss_clear(tok)
         _save_token((r.get("r") or {}).get("restore_token"))     # 🔴 令牌每次换新,旧的作废
         return self
 
@@ -342,10 +427,10 @@ OVERVIEW_WHY = ("电脑停在「活动概览」(刚开机登录、没开窗口�
 
 
 def check_modal():
-    """Shell 自己的弹框开着就不借(虚拟机实测:登录后 VS Code 要钥匙环密码,弹框盖在所有窗口上、收着键盘)。"""
+    """Shell 自己的弹框开着就不借(登录后 VS Code 要钥匙环密码,弹框盖在所有窗口上、收着键盘)。"""
     p = shell.ping()
     n, ov = int(p.get("modal") or 0), bool(p.get("overview"))
-    if ov and n <= 1:                 # 概览自己算 1 层(Debian 实测 modal=1、overview=True);多出来的才是别的弹框
+    if ov and n <= 1:                 # 概览自己算 1 层(modal=1、overview=True);多出来的才是别的弹框
         raise safety.Refused(OVERVIEW_WHY)
     if n > 0:
         raise safety.Refused(MODAL_WHY)
@@ -462,6 +547,17 @@ def _float_borrow(w, kind):
         return None
 
 
+def _still_ours(fid, w):
+    """借完以后前台 fid 还算「这次动作的」:就是目标窗口、跟目标同一个进程,或目标窗口已经不在了。"""
+    if fid == w["id"]:
+        return True
+    rs = {int(r.get("id") or 0): r for r in shell.rects()}
+    if int(w["id"]) not in rs:
+        return True
+    pid = rs[int(w["id"])].get("pid")
+    return bool(pid) and rs.get(int(fid), {}).get("pid") == pid
+
+
 def borrow(w, act, kind="mouse", at=None):
     """查 → 排队 → 让路 → 亮光圈 → 拉前台 → act(sess) → 还原。返回 dict(held_ms, back, waited)。
     at = (x, y):代理光标先滑过去的位置。"""
@@ -499,8 +595,12 @@ def borrow(w, act, kind="mouse", at=None):
                         shell.warp(*p0)
                     except Exception:   # noqa: BLE001
                         pass
+                # 前台换成了别的程序的窗口(用户中途自己切走了,TypedPartial 就是这种)就不还原:再拉回借之前的窗口会把用户从他刚切去的窗口拽走。
+                # 前台还是目标窗口、是同一个程序弹出来的窗口(点按钮弹的对话框)、或目标窗口已经关了(Ctrl+W)→ 照旧拉回
                 if f0 and f0 != w["id"]:
                     try:
+                        if not _still_ours(shell.focus(), w):
+                            raise RuntimeError("前台已换")
                         shell.activate(f0)
                         time.sleep(0.05)
                         back = shell.focus() == f0
@@ -652,6 +752,9 @@ def key(w, name, mods=(), click_at=None, check=None):
             _click_in(sess, w, *click_at)
         if check:
             check()
+        # check 只看目标窗口里的焦点控件,不看目标窗口还在不在前台:前台换了,回车 / Delete / Ctrl+W 会按进别的窗口
+        if shell.focus() != w["id"]:
+            raise RuntimeError("按键之前前台换成了别的窗口,SeeU 没按;请重新 see 再试")
         _tap_key(sess, sym, m)
     return borrow(w, act, "keyboard", at=click_at)
 
@@ -671,9 +774,15 @@ def _plain(ch):
     return ch == "\n" or 0x20 <= ord(ch) < 0x7f
 
 
+PASTE_OVER = 200        # 超过这么多字优先借剪贴板一次贴进去(逐个按太久,中途用户切走窗口的机会大)
+FRONT_EVERY = 20        # 逐个按时每打这么多字核对一次前台还是不是目标窗口
+
+
 def type_text(w, text, click_at=None, check=None):
     """借真键盘打字。英文、数字、符号逐个按;别的字(中文等)借剪贴板贴,贴完把用户原来的剪贴板文字还回去。
-    check:点进框以后、开打之前核对焦点(点的是 see 时记下的位置,可能已经滚走了),出问题抛错就不打。"""
+    check:点进框以后、开打之前核对焦点(点的是 see 时记下的位置,可能已经滚走了),出问题抛错就不打。
+    点进框以后、每打 FRONT_EVERY 个字、每个换行之前都核对前台还是目标窗口:换了就停(一个没打 → 报错;打了一部分 → TypedPartial)。
+    很长(超过 PASTE_OVER 字)的也走剪贴板贴(剪贴板里是图片 / 文件时退回逐个按)。"""
     text = str(text).replace("\r\n", "\n").replace("\r", "\n")      # 同 Mac / Windows,换行只算一个
     from seeu import newline
     nl = newline.mods(w.get("comm"), w.get("wm_class"), w.get("app_id"), *(w.get("names") or []))   # VS Code / 表格按单独回车
@@ -683,13 +792,33 @@ def type_text(w, text, click_at=None, check=None):
             raise RuntimeError("要打的字里有按键打不出来的字(中文等),得借剪贴板贴;但你的剪贴板里现在是图片或文件,"
                                "SeeU 不动它。清掉剪贴板或先打英文,再试")
 
+    def front(n):
+        try:
+            f = shell.focus()
+        except Exception:   # noqa: BLE001   中途问前台出错(GNOME 没回话等):已经打了字就照实说打了多少,别报整个失败
+            if n:
+                raise TypedPartial(n, len(text), "问不到前台是哪个窗口(GNOME 没回话)") from None
+            raise
+        if f != w["id"]:
+            if n:
+                raise TypedPartial(n, len(text))
+            raise RuntimeError("点进框以后前台换成了别的窗口,SeeU 没打字;请重新 see 再试")
+
     def act(sess):
         if click_at:
             _click_in(sess, w, *click_at)
         if check:
             check()
-        if all(_plain(c) for c in text):
-            for ch in text:
+        front(0)
+        plain = all(_plain(c) for c in text)
+        if plain and len(text) > PASTE_OVER and shell.clipboard()[0]:
+            pass                                    # 剪贴板里是图片 / 文件:不动它,照旧逐个按
+        elif plain and len(text) > PASTE_OVER:
+            plain = False
+        if plain:
+            for i, ch in enumerate(text):
+                if ch == "\n" or (i and i % FRONT_EVERY == 0):
+                    front(i)
                 if ch == "\n":
                     _tap_key(sess, KEYSYM["return"], nl)    # 换行按 Shift+回车,不按单独的回车 —— 微信 / Slack / Teams 这类「回车就发送」的框里,多行字原来第一行打完就发出去了;编辑器里 Shift+回车同样换行。\r\n、单独的 \r 先并成一个换行(原来 \r\n 按两下、空一行)
                 else:
@@ -702,6 +831,7 @@ def type_text(w, text, click_at=None, check=None):
         shell.set_clipboard(text)
         time.sleep(0.08)
         try:
+            front(0)
             _tap_key(sess, ord("v"), ["ctrl"])
             time.sleep(0.6)                     # 等程序把剪贴板读走再还回去(0.3 秒慢的程序会贴成用户原来的内容)
         finally:

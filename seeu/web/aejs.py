@@ -1,11 +1,11 @@
 """SeeU · 浏览器「开关」这条路
 
 浏览器自带的开关「允许来自 Apple 事件的 JavaScript」打开后,SeeU 用 osascript 在网页里跑脚本:
-不用装插件,能读后台标签页、选下拉框、窗口最小化/在别的桌面也能操作(Safari、Chrome 实测全过)。
+不用装插件,能读后台标签页、选下拉框、窗口最小化/在别的桌面也能操作。
 网页里跑的程序跟插件同一套(从 extension/background.js 里取 pageSnapshot / pageAct / pageRead),两条路行为一致。
 
   Safari:设置 → 高级 → 勾「为网页开发者显示功能」→ 开发者 → 勾「允许来自 Apple 事件的 JavaScript」(要密码)
-  Chrome:菜单 显示 → 开发者 → 允许来自 Apple 事件的 JavaScript(Edge / Brave 等同内核的没实测)
+  Chrome:菜单 显示 → 开发者 → 允许来自 Apple 事件的 JavaScript
 
 🔴 这个开关是浏览器全局的,没有网站范围:SeeU 自己守一份允许名单(allow.json,I See 模式下不查),密码框/银行卡框不碰。
 🔴 Chrome 用 AppleScript 新开标签/窗口会抢前台、连桌面一起切;Safari 不会。开标签见 web.open。
@@ -67,7 +67,7 @@ def _instances(app):
 
 def _single(app):
     """🔴 同时开着两个同名浏览器(如别的项目用自动化程序起了个临时 Chrome 导出页面)时,系统命令会被那个临时的接走,
-    读到的标签页全不对(实测踩到:别的程序起的 Chrome)。这时开关这条路不用,报 multi_instance。"""
+    读到的标签页全不对(踩到:别的程序起的 Chrome)。这时开关这条路不用,报 multi_instance。"""
     n = _instances(app)
     if n > 1:
         raise AEError(f"现在同时开着 {n} 个 {app}(可能是别的程序临时起的),开关这条路分不清该找哪个,先不用", "multi_instance")
@@ -319,14 +319,22 @@ def allow(url, on=True):
     o = origin(url if "://" in url else "https://" + url)
     if not o:
         raise AEError("只能允许 http / https 网站", "bad_url")
-    lst = [x for x in _load_allow() if x != o]
-    if on:
-        lst.append(o)
     os.makedirs(DIR, exist_ok=True)
-    tmp = ALLOW_FILE + ".tmp"           # 插件的中转程序(host.py)也会写这个文件,先写临时文件再换,不留半截
-    with open(tmp, "w", encoding="utf-8") as f:
-        json.dump(lst, f, ensure_ascii=False, indent=1)
-    os.replace(tmp, ALLOW_FILE)
+    from seeu.web.host import AllowLock
+    try:
+        lk = AllowLock().__enter__()        # 跟中转程序(host.py)拿同一把跨进程锁,读改写不互相冲掉
+    except RuntimeError as ex:
+        raise AEError(str(ex), "busy")
+    try:
+        lst = [x for x in _load_allow() if x != o]
+        if on:
+            lst.append(o)
+        tmp = f"{ALLOW_FILE}.{os.getpid()}.tmp"     # 插件的中转程序(host.py)也会写这个文件,先写临时文件再换,不留半截
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(lst, f, ensure_ascii=False, indent=1)
+        os.replace(tmp, ALLOW_FILE)
+    finally:
+        lk.__exit__(None, None, None)
     return lst
 
 
@@ -341,7 +349,7 @@ def _check_url(url):
 
 
 def open_tab(app, url):
-    """后台开一个新标签页,返回它的编号。Safari:AppleScript 加到最前窗口末尾(不抢前台,实测)。
+    """后台开一个新标签页,返回它的编号。Safari:AppleScript 加到最前窗口末尾。
     Chrome:用 open -g(AppleScript 开会抢前台切桌面);开完前台被换了就切回去。"""
     _check_url(url)
     if app in SAFARI:
@@ -371,7 +379,7 @@ def open_tab(app, url):
 
 
 def _frontmost():
-    """实测:没有事件循环的进程(MCP 服务、命令行)里 frontmostApplication 会卡在旧值,先转一下事件循环再读。"""
+    """没有事件循环的进程(MCP 服务、命令行)里 frontmostApplication 会卡在旧值,先转一下事件循环再读。"""
     try:
         import AppKit
         AppKit.NSRunLoop.currentRunLoop().runUntilDate_(AppKit.NSDate.dateWithTimeIntervalSinceNow_(0.01))
@@ -381,7 +389,7 @@ def _frontmost():
 
 
 def open_bg(app, url, watch_s=3.0):
-    """用 open -g 在后台开网址。用户实测:浏览器没开着时冷启动,前台程序虽没换,新窗口却被摆在当前窗口正下方、
+    """用 open -g 在后台开网址。浏览器没开着时冷启动,前台程序虽没换,新窗口却被摆在当前窗口正下方、
     压住其他所有窗口,看着就是「跳到前台」→ 没开着就 -j 隐藏启动(同 ⌘H);开关那条路隐藏着也能干活,
     走不了开关的由调用方 show() 放出来。另外盯 watch_s 秒,前台真被浏览器抢了就还给原来的 App。"""
     front = _frontmost()

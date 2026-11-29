@@ -15,7 +15,7 @@ import re
 import subprocess
 import time
 
-# 自己打不开 App 的客户端(程序名,小写)。千问 Windows 版的程序名没实测,先按常见写法列,装上后核对
+# 自己打不开 App 的客户端(程序名,小写)。千问 Windows 版的程序名还没在真机上对过,先按常见写法列,装上后核对
 NEED_OPEN = {"qianwen.exe", "千问.exe", "qwen.exe", "tongyi.exe",
              # 照 Mac:DeepSeek Harness(装在 %LOCALAPPDATA%\\Programs\\DeepSeek Harness)、Kimi Code、ZCode。
              # Win11 虚拟机核对:DeepSeek Harness.exe、ZCode.exe ✅;千问目录里还有 new_qianwen.exe(一并加);Kimi 没在 Windows 装过、没核对
@@ -115,7 +115,7 @@ _apps_lock = threading.Lock()
 
 
 def preload():
-    """Win10 千问实测:千问的沙箱里第一次读开始菜单要 30 秒(平时约 6 秒)→ 认出是千问时就在后台先读好。"""
+    """Win10 千问:千问的沙箱里第一次读开始菜单要 30 秒(平时约 6 秒)→ 认出是千问时就在后台先读好。"""
     threading.Thread(target=lambda: _safe_start_apps(), daemon=True).start()
 
 
@@ -147,7 +147,7 @@ def _start_apps(refresh=False):
     _last_read = time.time()
     try:
         out = subprocess.run([_powershell(), "-NoProfile", "-NonInteractive", "-Command", ps], capture_output=True,
-                             timeout=60, creationflags=0x08000000)  # CREATE_NO_WINDOW;千问沙箱里实测 30 秒,给到 60
+                             timeout=60, creationflags=0x08000000)  # CREATE_NO_WINDOW;千问沙箱里 30 秒,给到 60
     except (subprocess.TimeoutExpired, OSError):
         return _apps[0] if _apps else []
     try:
@@ -204,7 +204,7 @@ def find(name):
 
 def why_not(dn, aid):
     s = f"{dn} {aid}"
-    # Win10 实测:Parallels 把 Mac 上的 App 也放进「开始」菜单(…\Parallels\Shared Applications\Terminal (Mac).exe),
+    # Parallels 把 Mac 上的 App 也放进「开始」菜单(…\Parallels\Shared Applications\Terminal (Mac).exe),
     # 一打开就是在 Mac 上运行真程序,出了 Windows 的安全底线管得到的范围 → 一律不开(别的虚拟机软件同理按路径认)
     if _VM_SHARED.search(aid) or _MAC_NAME.search(dn) or _MAC_NAME.search(os.path.splitext(os.path.basename(aid))[0]):
         return f"{dn} 是虚拟机共享过来的 Mac 上的 App,打开它会在 Mac 上运行,SeeU 不从 Windows 里替你打开"

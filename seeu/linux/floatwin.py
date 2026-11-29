@@ -33,6 +33,9 @@ from seeu.win import floatwin as F   # noqa: E402   纯计算 + 消息格式(不
 PORT = F.PORT
 FONT = "Noto Sans CJK SC"          # 跟小插件 float.js 的 FONT 一致(量字宽和画字要同一个字体)
 SERVING = False
+# 显示进程空闲多久自己退(秒):这么久一条消息都没收到、悬浮标也没显示 → 退出。不退的话 SeeU 更新后旧代码一直在跑;
+# 下次有消息时 ensure_serve() 会用新代码重新拉起。显示着、借着鼠标、I See 开着时不退
+IDLE_QUIT_S = 600
 HAND_T = 0.0                        # 最近一次认出「手按」的时间(isee.on(by="overlay") 用)
 send = F.send
 who_name = F.who_name
@@ -249,7 +252,7 @@ def serve():
               view="screen" if F.live().get("view") == "screen" else "card",
               h_tgt=None, h_from=None, h_t0=-9.0, h_show=None, shim=False, solo=None, multi=False,
               w_tgt=None, w_from=None, w_show=None, rs=None, pic_on=False, view_geo=None,
-              inside=False, mp=None, cursor="", sent_hidden=False, wid=0)
+              inside=False, mp=None, cursor="", sent_hidden=False, wid=0, any_msg=time.time())
     tasks, tint_cache, ost = {}, {}, {}
     glow = dict(until=0.0, color=None, sent=0.0)
     pos = dict(x=0, y=0)
@@ -325,6 +328,8 @@ def serve():
         if to != st["open"]:
             st["a_from"], st["open"], st["a_t0"] = k_now(), to, time.time()
 
+    ntc = F.NtCtl(st, tasks, k_now, toggle)   # 新版提醒(状态逻辑、画法都跟 Windows 共用)
+
     def frame():
         now = time.time()
         if now - st["theme_t"] > 2:
@@ -337,6 +342,7 @@ def serve():
         lk = min(1.0, (now - st["light_t0"]) / 0.22) if st["light_open"] else 0.0
         ui = dict(light=st["light"], light_k=F.ease(lk) if lk < 1 else 1.0, why=st["why"], isee=st["isee"], more=st["more"],
                   qmore=st.get("qmore"), mouse=st.get("mouse"))
+        ntc.ui(ui, now)
         al = F.alive_tasks(tasks, now)
         if st["solo"] and not any(t_["key"] == st["solo"] for t_ in al):
             st["solo"] = None
@@ -358,6 +364,8 @@ def serve():
             st["pic_on"] = False
             canvas(sc["height"] + 2 * F.M)
         else:
+            if st.get("nt_card"):
+                info = st["nt_card"]              # 更新卡片(点提醒着的悬浮标弹出)
             wid = int(info.get("wid") or 0)
             if wid and not info.get("web"):
                 asp = win_aspect(wid)
@@ -373,7 +381,7 @@ def serve():
             hk = (now - st["h_t0"]) / F.H_ANIM_S
             if st["h_from"] is not None and hk < 1:
                 ui["h_from"], ui["h_k"], ui["w_from"] = st["h_from"], 1 - (1 - hk) ** 3, st["w_from"]
-            need = max(ui.get("vw") or 0, st["w_show"] or 0, st["w_from"] or 0, F.CARD_W) + 2 * F.M
+            need = max(ui.get("vw") or 0, st["w_show"] or 0, st["w_from"] or 0, F.CARD_W, ntc.card_w(measure)) + 2 * F.M
             canvas(0, max(F.CW, 4 * math.ceil(need / 4.0)))
             ui["cw"] = pt["cw"]
             sc = F.scene(k_now(), now - st["t0"], st["theme_now"], measure, info, st["hover"] and not st["borrow"], ui)
@@ -403,7 +411,7 @@ def serve():
                     json.dump(dict(pos=[pos["x"], pos["y"]], shape=list(sc["shape"]), card=list(sc["card"]), hits=sc["hits"],
                                    open=st["open"], hover=st["hover"], view=st["view"], pic=st["pic_on"], through=st["through"],
                                    multi=st["multi"], isee=st["isee"], light=st["light"], cap=[cap["x"], cap["y"]],
-                                   borrow=st["borrow"], t=now), f_, ensure_ascii=False)
+                                   borrow=st["borrow"], nt=bool(st.get("nt")), nt_card=bool(st.get("nt_card")), t=now), f_, ensure_ascii=False)
             except OSError:
                 pass
 
@@ -694,7 +702,8 @@ def serve():
                 frame()
                 return
             if not st["open"]:
-                toggle(True)
+                if not ntc.click():                # 提醒着「SeeU 有新版」时点 = 弹更新卡片
+                    toggle(True)
                 return
             nm = hit_at(d0[0] - pos["x"], d0[1] - pos["y"])
             if nm:
@@ -702,6 +711,8 @@ def serve():
                 on_hit(nm, real=st["real_down"] and bool(real) and hit_at(x - pos["x"], y - pos["y"]) == nm)
             elif st["light_open"]:
                 st["light_open"] = False
+            elif ntc.card_click():                 # 点更新卡片 = 收回悬浮标(还是「SeeU 有新版」),从这一刻起 1 分钟后消失
+                pass
 
     def pid_of(sender):
         r = bus.call_sync("org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus", "GetConnectionUnixProcessID",
@@ -756,27 +767,56 @@ def serve():
                 st["sent_hidden"] = True
         return True
 
-    def tick_body():
-        for _ in range(20):
+    def take(n):
+        """从 socket 收至多 n 条照常处理;返回收到了几条。"""
+        got = 0
+        for _ in range(n):
             try:
                 data = sock.recv(4096)
             except OSError:
                 break
+            got += 1
+            st["any_msg"] = time.time()            # 空闲自退用:收到任何一条都算有动静(last_msg 只记几种,另记)
             try:
                 on_msg(json.loads(data.decode("utf-8")))
             except (ValueError, UnicodeDecodeError, TypeError, IndexError, KeyError):
                 pass
+        return got
+
+    def tick_body():
+        take(20)
         now = time.time()
         if st["borrow"] and now > st["borrow_until"]:
             borrow_end()
         if not st["shown"]:
+            if now - st["any_msg"] > IDLE_QUIT_S and not st["borrow"] and not st["isee"]:
+                # 空闲太久:退出(finally 里照常发隐藏、关光圈)。先再收一遍:刚好来了消息就照常处理、这次不退;
+                # 没有就马上关 socket 再退循环 —— 端口一放开,ensure_serve 就知道要重新拉起,
+                # 不会在退出收尾那一小段里把消息发给一个已经不收的进程、丢掉
+                if take(20):
+                    return True
+                # 隐藏、关光圈放在关 socket 之前做完:端口一放开新进程可能马上被拉起画第一帧,别让这边的收尾盖掉它
+                try:
+                    dbus("Float", "(s)", (json.dumps(dict(show=False)),))
+                    glow_off()
+                    bus.flush_sync(None)
+                except Exception:   # noqa: BLE001
+                    pass
+                if take(20):                     # 收尾这一小会儿又来了消息:照常处理、这次不退(隐藏已发,收到的会重画)
+                    return True
+                st["idle_quit"] = True
+                sock.close()
+                loop.quit()
             return True
-        if now - st["last_msg"] > F.hide_after(tasks, now, st["open"]) and not st["drag"] and not st["rs"]:
+        if (now - st["last_msg"] > F.hide_after(tasks, now, st["open"]) and not st["drag"] and not st["rs"]
+                and not ntc.keep(now)):            # 提醒期间点过:从点那一刻起 1 分钟
+            ntc.clear()
             tasks.clear()
             st["info"], st["more"], st["solo"] = None, False, None
             show(False)
             return True
         F.drop_old(tasks, now)
+        ntc.tick(now)
         hv, mp_ = False, None
         if st["open"] and st["card"] and st["inside"] and st["mp"] and not st["through"]:
             cx, cy, cw_, ch_ = st["card"]
@@ -787,10 +827,11 @@ def serve():
         st["hover"], st["mouse"] = hv, mp_
         if changed or st["drag"] or st["rs"]:
             F.stuck_touch(st, tasks, now)
+            ntc.touch(now)
         if not hv and st["light_open"]:
             st["light_open"] = False
         if (changed or now - st["a_t0"] < F.ANIM_S + 0.1 or now - st["light_t0"] < 0.3 or now - st["h_t0"] < F.H_ANIM_S + 0.1
-                or (st["shim"] and now - st["last_draw"] >= 0.03) or now - st["last_draw"] >= 0.066):
+                or (st["shim"] and now - st["last_draw"] >= 0.03) or now - st["last_draw"] >= 0.066 or ntc.moving()):
             frame()
         return True
 
@@ -819,9 +860,10 @@ def serve():
     finally:
         try:
             st["shown"] = False
-            dbus("Float", "(s)", (json.dumps(dict(show=False)),))       # 不管记的状态是什么都发一次隐藏
-            glow_off()
-            bus.flush_sync(None)                 # 消息是后台线程发的,等它真发出去再退
+            if not st.get("idle_quit"):          # 空闲自退时上面已经收过尾(关 socket 之前),这里再发会盖掉新进程
+                dbus("Float", "(s)", (json.dumps(dict(show=False)),))       # 不管记的状态是什么都发一次隐藏
+                glow_off()
+                bus.flush_sync(None)             # 消息是后台线程发的,等它真发出去再退
         except Exception:   # noqa: BLE001
             pass
         sock.close()

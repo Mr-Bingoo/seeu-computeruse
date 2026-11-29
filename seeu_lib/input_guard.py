@@ -304,7 +304,7 @@ _AX = {}
 
 
 def _ax():
-    """本机 pyobjc 没装 ApplicationServices 包,直接从系统框架加载这几个 C 函数(实测可用)。"""
+    """本机 pyobjc 没装 ApplicationServices 包,直接从系统框架加载这几个 C 函数。"""
     if not _AX:
         import objc
         from Foundation import NSBundle
@@ -341,7 +341,7 @@ def modal_state(pid):
             if _ax_get(w, "AXModal"):
                 return True, f"「{_ax_get(w, 'AXTitle') or ''}」是模态对话框"
             if _ax_get(w, "AXSubrole") in ("AXDialog", "AXSystemDialog") and _ax_get(w, "AXMain") is False:
-                # SeeU 实测「文本编辑」:新版 macOS 应用在前台时,左上角红黄绿三个按钮是一个单独的
+                # 新版 macOS 应用在前台时,左上角红黄绿三个按钮是一个单独的
                 # 66×20 小窗,也报 AXDialog。比真对话框小得多的不算弹窗。
                 sz = _ax_get(w, "AXSize")
                 import re as _re
@@ -540,7 +540,7 @@ def guarded(x, y, owner, do, **kw):
 # ---------------------------------------------------------------- 还原前台应用和鼠标
 
 def frontmost_app():
-    """当前前台应用。🔴 NSWorkspace 在没有事件循环的脚本里会缓存第一次查到的值(实测:
+    """当前前台应用。🔴 NSWorkspace 在没有事件循环的脚本里会缓存第一次查到的值(
     切到别的应用后还一直返回旧的),查之前先让事件循环跑 20ms 收一下系统通知,才是最新值。"""
     from AppKit import NSWorkspace, NSRunLoop, NSDate
     NSRunLoop.currentRunLoop().runUntilDate_(NSDate.dateWithTimeIntervalSinceNow_(0.02))
@@ -602,7 +602,7 @@ def _owner_rects(owner):
 
 class FrontState:
     """包住一整段操作:进入时记下前台应用和鼠标位置,退出时还原。
-    按"一段流程"用,别每点一下就包一次——反复切前台会让窗口一闪一闪(用户反馈过)。
+    按"一段流程"用,别每点一下就包一次——反复切前台会让窗口一闪一闪。
     avoid_owner:鼠标原位置在这个应用的窗口里就不放回去(iPhone 镜像里停着鼠标会被当长按)。
     用户中途自己切了应用/挪了鼠标,就不还原,尊重用户当前的操作。"""
 

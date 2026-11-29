@@ -1,11 +1,11 @@
-// SeeU 悬浮标(Linux 版,11-18 C-3.0):胶囊 ↔ 卡片 ↔ 多任务岛 + 按钮栏 + 看画面,样子和交互跟 Mac / Windows 同一套。
+// SeeU 悬浮标(Linux 版):胶囊 ↔ 卡片 ↔ 多任务岛 + 按钮栏 + 看画面,样子和交互跟 Mac / Windows 同一套。
 // 分工:画什么、什么时候变由 Python 那头算(seeu/linux/floatwin.py,直接用 Windows 版 win/floatwin.py 的 scene / island 纯计算),
 //       每一帧把「画布放哪、画哪些东西」用 Float(json) 发过来;这里只负责照着画(Cairo + Pango),再把鼠标的移入 / 按下 / 拖 / 松开
 //       用 FloatEvent 信号报回去。所以三个平台长得一样,改样子改 Python 那头。
 // 看画面:不截图(GNOME 50 在 Shell 里截图会崩),直接放一份被操作窗口的实时影子(Clutter.Clone,跟概览里的窗口缩略图同一个做法)。
 // 真手按:按下那一下来自有设备节点的硬件(/dev/input/…)、并且在系统里挂在真总线上(不在 /sys/devices/virtual/ 下)才算;
 //   系统远程操作(SeeU 借鼠标走的就是它)注入的设备没有节点,uinput 造的设备挂在 virtual 下,都不算 → I See 开不了。
-//   不看设备名:虚拟机里真鼠标也叫「Parallels Virtual Mouse」(11-19 C-3.1 用户亲手点不开,查出来就是名字里带 virtual 被拒)。
+//   不看设备名:虚拟机里真鼠标也叫「Parallels Virtual Mouse」(用户亲手点不开,查出来就是名字里带 virtual 被拒)。
 import Cairo from 'cairo';
 import Clutter from 'gi://Clutter';
 import GLib from 'gi://GLib';
@@ -82,11 +82,21 @@ function onRealBus(node) {
   return ok;
 }
 
-// 11-23 C-3.9 整体复查(小插件第 14 版):Python 那头的显示进程卡死 / 被强杀时,最后一帧会一直留在屏幕上。
+// 第 16 版:字体、设备两份缓存是模块级的,小插件停用再启用时模块不重新加载 → disable 时清空(extension.js 调)
+export function clearCaches() {
+  for (const k of Object.keys(fonts)) delete fonts[k];
+  _bus.clear();
+}
+
+// 小插件第 14 版:Python 那头的显示进程卡死 / 被强杀时,最后一帧会一直留在屏幕上。
 // 它正常时每秒至少发十几帧 → 这么久没收到新的一帧就自己藏起来(它恢复后下一帧照常画出来)。
 const STALE_S = 10;
 
 const EDGE_CURSOR = {l: 'WEST_RESIZE', r: 'EAST_RESIZE', t: 'NORTH_RESIZE', b: 'SOUTH_RESIZE',
+  tl: 'NW_RESIZE', br: 'SE_RESIZE', tr: 'NE_RESIZE', bl: 'SW_RESIZE'};
+// 第 15 版:GNOME 48 起没有 Meta.Cursor / display.set_cursor 了(GNOME 50 虚拟机核对过),
+// 改成界面元素自己的 set_cursor_type + Clutter.CursorType(名字是 CSS 那套:W_RESIZE…);旧版照旧走 Meta.Cursor
+const EDGE_CURSOR_NEW = {l: 'W_RESIZE', r: 'E_RESIZE', t: 'N_RESIZE', b: 'S_RESIZE',
   tl: 'NW_RESIZE', br: 'SE_RESIZE', tr: 'NE_RESIZE', bl: 'SW_RESIZE'};
 
 export class FloatView {
@@ -146,6 +156,13 @@ export class FloatView {
 
   _setCursor(edge) {
     try {
+      if (Clutter.CursorType && this.hit.set_cursor_type) {      // GNOME 48 起
+        const t = Clutter.CursorType[EDGE_CURSOR_NEW[edge]];
+        this.hit.set_cursor_type(t !== undefined ? t : Clutter.CursorType.DEFAULT);
+        this._cursorSet = t !== undefined;
+        return;
+      }
+      if (!Meta.Cursor) return;
       const name = EDGE_CURSOR[edge];
       if (name && Meta.Cursor[name] !== undefined) {
         global.display.set_cursor(Meta.Cursor[name]);
@@ -161,12 +178,18 @@ export class FloatView {
   _watch(on) {
     if (on && !this._watchId) {
       this._watchId = GLib.timeout_add_seconds(GLib.PRIORITY_DEFAULT, 2, () => {
-        if (GLib.get_monotonic_time() - this._lastFrame > STALE_S * 1000000) {
+        try {
+          if (GLib.get_monotonic_time() - this._lastFrame > STALE_S * 1000000) {
+            this._watchId = 0;
+            this.update(null);
+            return GLib.SOURCE_REMOVE;
+          }
+          return GLib.SOURCE_CONTINUE;
+        } catch (e) {             // 第 15 版:出错停掉这个计时器,下次显示时再起
+          logError(e, 'SeeU float watch');
           this._watchId = 0;
-          this.update(null);
           return GLib.SOURCE_REMOVE;
         }
-        return GLib.SOURCE_CONTINUE;
       });
     } else if (!on && this._watchId) {
       GLib.source_remove(this._watchId);
@@ -421,7 +444,16 @@ export class Glow {
     this.area.set_size(m.width, m.height);
     if (!this._timer) {
       this.t = now();
-      this._timer = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 40, () => this._tick());
+      this._timer = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 40, () => {
+        try {
+          return this._tick();
+        } catch (e) {             // 第 15 版:出错收起光圈、清记号,别冻在屏幕上
+          logError(e, 'SeeU glow');
+          this._timer = 0;
+          try { this.area.hide(); } catch (e2) { /* 不要紧 */ }
+          return GLib.SOURCE_REMOVE;
+        }
+      });
     }
   }
 

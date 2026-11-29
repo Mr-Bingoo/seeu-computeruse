@@ -5,7 +5,7 @@
 ## 概览
 SeeU 的灵感来自发音相同的 CU（Computer Use，让 AI 操作电脑），意思是「先看清，再动手」。
 
-SeeU 让你设备上的 AI Agent 在**前台或后台执行各种动作、操作各种 App** : 看画面、点击、输入文字、滚动页面...与此同时，你该干嘛还干嘛，互不打扰。支持 Mac，Windows 和 Linux 有预览版；数据都留在本机，SeeU 本身不联网，也不用注册登录。
+SeeU 让你设备上的 AI Agent 在**前台或后台执行各种动作、操作各种 App** : 看画面、点击、输入文字、滚动页面...与此同时，你该干嘛还干嘛，互不打扰。支持 Mac，Windows 和 Linux 有预览版；数据都留在本机，SeeU 不上传任何东西，也不用注册登录，但会低频率去 GitHub 查看是否有新版，该设置可以关闭（不建议关闭，可能会错过修复 Bug 的版本）。
 
 **「后台操作」是什么意思** : SeeU 会在你的屏幕上放置一个「代理鼠标」，它和你手里的鼠标互不干扰。AI 交给 SeeU 的点击、输入、滚动，都由这个代理鼠标去完成，你照常用自己的鼠标和键盘。只有少数必须用系统鼠标的动作（比如拖动），才会借用你的鼠标几秒，用完马上还给你。在一些场景下，SeeU 还能「隐身」进入你指定的 App 或网页里操作，连窗口都不露出来，更不会打扰你。想知道它在做什么，看屏幕上的 SeeU 悬浮标就行。
 
@@ -15,20 +15,20 @@ SeeU 让你设备上的 AI Agent 在**前台或后台执行各种动作、操作
 
 ## 支持平台
 - **SeeU For macOS**
-  - **设备要求** : 最低 macOS 12.3（SeeU 用到的部分苹果官方接口从这一版起才有，多数 AI 客户端最低也在 12 左右）；**建议 macOS 14 以上**（ChatGPT / Codex 桌面版要 14，我们在 14 和 27 上实测过，12.3~13 没实测）。Apple 芯片和 Intel 芯片都能用 : macOS 27 是在 Apple 芯片的 Mac 上测的，macOS 14 是在 Intel 芯片的虚拟机里测的，Intel 真机测过安装、看画面和点击，打字还没测。没测过的不保证能完整使用（但代码和相关逻辑全部开源，欢迎尝试和折腾）。
+  - **设备要求** : 最低 macOS 12.3（SeeU 用到的部分苹果官方接口从这一版起才有，多数 AI 客户端最低也在 12 左右）；**建议 macOS 14 以上**（ChatGPT / Codex 桌面版要 14，我们在 14 和 27 上测过，12.3~13 还没测过）。Apple 芯片和 Intel 芯片都能用 : macOS 27 是在 Apple 芯片的 Mac 上测的，macOS 14 是在 Intel 芯片的虚拟机里测的，Intel 真机测过安装、看画面和点击，打字还没测。没测过的不保证能完整使用（但代码和相关逻辑全部开源，欢迎尝试和折腾）。
   - **iPhone 镜像** : macOS 15 及以上（功能为系统自带，只有系统达到该版本及以上时才有）。
-  - **能接入的 AI 客户端** : 通过 MCP 和 Skill 接入，接法分三类 : 一条命令接好(Claude、Codex、Cursor、Trae、VS Code)、在客户端界面里手动加(WorkBuddy、豆包、千问)、让 AI 把 SeeU 加进它自己的 MCP 设置(DeepSeek、Kimi Code、智谱 ZCode 等)。已测试过哪些、每家怎么接，见 [README「接入 AI 客户端」](../README.md#接入-ai-客户端)。
+  - **能接入的 AI 客户端** : 通过 MCP 和 Skill 接入，接法分三类 : 一条命令接好(Claude、Codex、Cursor、Trae、VS Code、Kilo Code)、在客户端界面里手动加(WorkBuddy、豆包、千问)、让 AI 把 SeeU 加进它自己的 MCP 设置(DeepSeek、Kimi Code、智谱 ZCode 等)。已测试过哪些、每家怎么接，见 [README「接入 AI 客户端」](../README.md#接入-ai-客户端)。
 - **SeeU For Windows**（预览版）
   - **设备要求** : Windows 10 或 11，需要 Python 3.10 以上。目前在 Windows 10 x64 和 Windows 11 ARM 的虚拟机上测试过，Windows 11 x64 真机只测过安装、看画面和打字，多品牌实体电脑和多显示器暂无更多测试数据。
   - **能做什么** : 常规功能都能用 : 后台看窗口、点击、打字、按键、滚动、长按、拖动（先试后台，不行再借鼠标几秒），网页走 SeeU 的后台浏览器（Chrome 或 Edge），屏幕上有悬浮标、代理光标和提示条。比 Mac 版少几样（比如没有 iPhone 镜像，用网页技术做的 App 不能藏着另开一份）。
   - **系统授权** : 不用像 Mac 那样单独开辅助功能、屏幕与系统录音。
-  - **能接入的 AI 客户端** : 接法跟 Mac 一样，DeepSeek、智谱 ZCode 也实测过；豆包请装 x64 版，千问要先升到有「工作」页的新版；Claude 桌面版能一键接入，还没实测。详见 [README「接入 AI 客户端」](../README.md#接入-ai-客户端)。
+  - **能接入的 AI 客户端** : 接法跟 Mac 一样，DeepSeek、智谱 ZCode 也测过；豆包请装 x64 版，千问要先升到有「工作」页的新版；Claude 桌面版能一键接入，还没测过。详见 [README「接入 AI 客户端」](../README.md#接入-ai-客户端)。
 - **SeeU For Linux**（预览版）
   - **设备要求** : GNOME 45 以上的桌面（约 Ubuntu 24.04+、Fedora 39+、Debian 13+，推荐 Wayland），需要 Python 3.10 以上。目前在 Ubuntu 26.04 x64 和 ARM、Fedora 40、43、45 ARM、Debian 13 ARM 的虚拟机上测试过；KDE 等别的桌面上看不了窗口、点不了按钮，用不了。
   - **能做什么** : 常规功能都能用 : 后台看窗口、按编号点击、往输入框里打字、滚动、选菜单（读不到界面的地方再借鼠标键盘几秒，长按、拖动也是借），网页走 SeeU 的后台浏览器（Chromium 或 Chrome），屏幕上有悬浮标、代理光标和提示条。比 Mac 版少几样（比如没有 iPhone 镜像，被挡住的窗口看不到它本身的画面，VS Code 这类程序的输入框要借键盘，你自己开着的浏览器只看不动，AI 不替你打开 App，要你先开好）。
   - **系统授权** : 运行 `python3 -m seeu check --fix` 时系统会弹两个框 : 截图点「允许」，远程桌面先打开「允许远程操作」再点「共享」；装好 SeeU 的 GNOME 小插件后注销重新登录一次。
   - **需要的系统软件** : git、辅助功能接口和图片处理库 Pillow，Ubuntu / Debian 用 apt 装、Fedora 用 dnf 装(命令见 README「安装」)；要操作网页还得装 Chromium 或 Chrome。
-  - **能接入的 AI 客户端** : Claude Code(终端版；Claude 桌面版没有 Linux 版)、Codex(ChatGPT 桌面版或 `codex` 命令)、Cursor、VS Code + Copilot 能一键接入；Trae、WorkBuddy、豆包、千问没有 Linux 版。目前实测通过的是 ChatGPT 桌面版里的 Codex。
+  - **能接入的 AI 客户端** : Claude Code(终端版；Claude 桌面版没有 Linux 版)、Codex(ChatGPT 桌面版或 `codex` 命令)、Cursor、VS Code + Copilot、Kilo Code 能一键接入；Trae、WorkBuddy、豆包、千问没有 Linux 版。目前测试通过的是 ChatGPT 桌面版里的 Codex 和 Kilo Code。
 
 在千问、DeepSeek、Kimi、智谱 ZCode、豆包、WorkBuddy / CodeBuddy 里(Mac / Windows)，SeeU 会多一个「后台打开 App」的工具 : App 开在你当前窗口后面，不切走你正在用的程序；终端、能跑脚本的 App、密码类 App、系统设置、浏览器、别的 AI 客户端和远程协助程序不替你打开。按品牌认，同一家的其他版本(Work / Code 之类)也算。其他支持 MCP 的客户端理论上也都能接。
 
@@ -190,7 +190,7 @@ SeeU 动手时，屏幕右上角会出现一个悬浮标，让你随时知道它
 | | Safari | Chrome |
 |---|---|---|
 | 读取选中的格子、格子里的值 | ✅ 网页里有 `SpreadsheetApp` 可以读 | ❌ 网页里没有这个对象，读不到；插件也只能看到工具栏和工作表名 |
-| 录入 | 只能往浏览器发送按键，而且网页要有焦点才可靠 : 放在别的桌面时好时坏，放在当前桌面会和你自己打字互相干扰；用隐身 Safari 发按键就互不影响（实测连续录入近一小时） | 不行 |
+| 录入 | 只能往浏览器发送按键，而且网页要有焦点才可靠 : 放在别的桌面时好时坏，放在当前桌面会和你自己打字互相干扰；用隐身 Safari 发按键就互不影响（测试时连续录入近一小时） | 不行 |
 | 已知的坑 | 按键名会被当成文字写进去，比如「Tab」「ArrowDown」；没上屏的拼音会卡在编辑框里（按 Esc 清不掉，只能点别的格子结束编辑） | — |
 | 目前建议 | 程序把数据放进剪贴板，你自己按 ⌘V 粘贴；SeeU 只负责读取和核对 | — |
 

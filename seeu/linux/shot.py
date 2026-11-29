@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """SeeU Linux 版 · 截图:走系统截图授权(xdg-desktop-portal Screenshot,不弹选择框)截整屏,再按窗口位置裁。
 
-- 第一次会弹系统框「允许应用截图吗?」,用户点允许后一直不弹(GNOME 50 实测,约 0.5 秒一张)。
+- 第一次会弹系统框「允许应用截图吗?」,用户点允许后一直不弹。
 - 🔴 不在 GNOME 小插件里截图:GNOME 50 在 Shell 里截图会让整个会话崩掉(见小插件开头)。
 - 系统每截一张都存进用户的「图片」文件夹 → 拿到就立刻挪进 SeeU 自己的临时目录,不在用户文件夹里留东西。
 - 只能截到屏幕上看得见的:窗口被别的窗口挡住、在别的工作区、最小化时,裁出来的不是它(调用方要看 visible())。
@@ -120,7 +120,13 @@ def _full(timeout=TIMEOUT):
     finally:
         bus.signal_unsubscribe(sid)
     if "code" not in res:
-        raise NeedGrant("系统在等你允许截图:屏幕上应该弹着「允许应用截图吗?」,请点「允许」(只要点一次)")
+        # 等到上限还没回话:把这次的请求关掉,系统的「允许应用截图吗?」框跟着收起,不留在用户屏幕上
+        try:
+            bus.call_sync("org.freedesktop.portal.Desktop", handle, "org.freedesktop.portal.Request", "Close",
+                          None, None, Gio.DBusCallFlags.NONE, 2000, None)
+        except Exception:   # noqa: BLE001
+            pass
+        raise NeedGrant("系统在等你允许截图,一直没等到点「允许」(框已收起):请运行 python3 -m seeu 检查 --fix,弹出「允许应用截图吗?」时点「允许」(只要点一次)")
     if res["code"] != 0 or not res.get("uri"):
         raise NeedGrant("系统没允许截图(点了拒绝,或在设置里关了):在「设置 → 隐私 → 截图」里允许后再试")
     src = urllib.parse.unquote(urllib.parse.urlparse(res["uri"]).path)
@@ -135,7 +141,7 @@ _LOGICAL = [0.0, None]
 
 def logical_size():
     """桌面(所有显示器拼起来)的逻辑尺寸 (宽, 高),跟窗口坐标、控件坐标同一套;问不到返回 None。记 3 秒。
-    虚拟机实测:显示缩放 200% 时整屏截图是实际像素(宽是逻辑的 2 倍),窗口坐标却是逻辑的 →
+    显示缩放 200% 时整屏截图是实际像素(宽是逻辑的 2 倍),窗口坐标却是逻辑的 →
     原来直接拿窗口坐标裁,裁到的只是窗口左上角那一块、还混着别的窗口(给 AI 的截图错了,按截图位置点也跟着偏)。"""
     now = time.time()
     if now - _LOGICAL[0] < 3:

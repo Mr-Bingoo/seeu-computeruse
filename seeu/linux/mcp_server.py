@@ -24,7 +24,7 @@ if ROOT not in sys.path:
 
 # 同 Mac / Windows 版:有的客户端拉起时设 PYTHONNOUSERSITE=1,装在用户目录里的库就加载不到(SeeU 只要系统自带的,去掉以防万一)
 os.environ.pop("PYTHONNOUSERSITE", None)
-# npx / Electron 宿主带进来的变量会传给 SeeU 打开的程序(专用浏览器),ELECTRON_RUN_AS_NODE=1 时这类程序起不来(Windows 版复查踩过)
+# npx / Electron 宿主带进来的变量会传给 SeeU 打开的程序(专用浏览器),ELECTRON_RUN_AS_NODE=1 时这类程序起不来(Windows 版踩过)
 for _k in list(os.environ):
     if _k in ("ELECTRON_RUN_AS_NODE", "NODE_OPTIONS", "NODE_PATH", "INIT_CWD") or _k.lower().startswith("npm_"):
         os.environ.pop(_k, None)
@@ -56,7 +56,8 @@ How to work (look → act → look again):
    setting. Tap by pixel only on what the latest screenshot shows. The user's own browser windows (Firefox, Chrome,
    Chromium…) are look-only: tap / type / press / scroll / menu are refused there; for web pages always use SeeU's own browser (6).
 4. Outcomes: delivered = done and verified; unverified = done but could not be verified, check with seeu_see;
-   ineffective = nothing changed, try once more with a different target; refused = blocked by a safety rule, the screen
+   ineffective = nothing changed, try once more with a different target; partial = only part of the text was typed (another
+   window came to the front; the reason says how much), call seeu_see before going on; refused = blocked by a safety rule, the screen
    is locked, or not possible on Linux yet — stop and pass the reason to the user, do not work around it;
    failed = an error, call seeu_see first; busy = another task is using the same window (or borrowing the mouse) right now:
    wait a few seconds and retry; refused with code user_busy = the user is using the computer: pass on the "tell the user" line and wait;
@@ -157,8 +158,10 @@ TOOLS = [
           ("url", "user_said")),
     _tool("seeu_manage", "Only after asking the user in this chat (user_said = their reply): action=show_browser opens SeeU's "
           "browser as a normal window so the user can sign in to a site themselves; action=hide_browser closes it and goes back "
-          "to invisible (the login is kept).", {"action": {"type": "string", "enum": ["show_browser", "hide_browser"]},
-                                                "user_said": {"type": "string"}}, ("action", "user_said")),
+          "to invisible (the login is kept); action=update_check turns SeeU's automatic update check on or off (value = on / off).",
+          {"action": {"type": "string", "enum": ["show_browser", "hide_browser", "update_check"]},
+           "value": {"type": "string", "description": "For update_check: on or off"},
+           "user_said": {"type": "string"}}, ("action", "user_said")),
 ]
 
 # 给 AI 的原因转英文:Linux 版新写的原因(长的先换);没收录的原样留中文,再过一遍 Mac 版的 to_en
@@ -168,7 +171,7 @@ LINUX_PHRASES = [
     ("这个输入框不让辅助功能接口写字(VS Code 这类 Electron 程序在 Linux 上都这样),又没借键盘(借用鼠标 = 关)。网页请用 SeeU 专用浏览器;要借键盘可以改设置",
      "this field doesn't accept text through the accessibility interface (VS Code and other Electron apps are like that on Linux), "
      "and borrowing the keyboard is off (borrow mouse = off). For web pages use SeeU's own browser; to borrow the keyboard the user can change the setting"),
-    # 复查修复带出来的新句子(整句在前,先换)
+    # 修复带出来的新句子(整句在前,先换)
     ("这是你自己开着的浏览器:SeeU 不在里面点、打字、按键、滚动(会绕开网页的允许名单,还带着你的登录);"
      "网页请用 SeeU 专用的后台浏览器(seeu_web_open),要登录时再叫出来让用户自己登",
      "this is the user's own browser: SeeU won't tap, type, press keys or scroll in it (that would bypass the web allow list, and it "
@@ -210,7 +213,7 @@ LINUX_PHRASES = [
     ("程序自己跳到了最前面,没能切回原来的窗口", "the program jumped to the front by itself; SeeU couldn't switch back"),
     ("空的", "nothing"),
     ("、", ", "),
-    ("一个控件都没读到:程序刚打开的头几秒常常还没把控件交出来(Firefox 实测),等一两秒再 see 一次",
+    ("一个控件都没读到:程序刚打开的头几秒常常还没把控件交出来(Firefox 上如此),等一两秒再 see 一次",
      "no controls read at all: a program that just opened often doesn't expose its controls for the first few seconds "
      "(seen with Firefox) — wait a second or two and call seeu_see again"),
     ("浏览器里不长按 / 不拖动(这两样按屏幕位置操作,会绕开网页的允许名单);网页请用 SeeU 专用浏览器(seeu_web_open)按编号点",
@@ -365,13 +368,68 @@ LINUX_PHRASES = [
     # 路线名
     ("控件确认动作", "the field's confirm action"), ("控件选中", "select via the control"), ("滚动条", "scroll bar"),
     ("按控件", "control action"), ("写字", "type into field"), ("按键", "key"), ("滚动", "scroll"), ("调试端口", "SeeU's browser"),
+    # 补漏翻(截图授权、远程操作会话、输入框、网页、认字、装软件、安全底线)
+    ("系统在等你允许截图,一直没等到点「允许」(框已收起):请运行 python3 -m seeu 检查 --fix,弹出「允许应用截图吗?」时点「允许」(只要点一次)",
+     "the system was waiting for the user to allow screenshots and Allow wasn't clicked in time (the dialog was closed): ask the user to "
+     "run python3 -m seeu check --fix and click Allow when \"Allow screenshot?\" pops up (only once)"),
+    ("系统没允许截图(点了拒绝,或在设置里关了):在「设置 → 隐私 → 截图」里允许后再试",
+     "the system didn't allow the screenshot (Deny was clicked, or it's off in Settings): allow it in Settings → Privacy → Screenshots, then try again"),
+    ("系统远程操作会话开不了(代码 ", "couldn't open a system remote desktop session (code "),
+    ("系统远程操作选不了设备(代码 ", "the system remote desktop session couldn't pick devices (code "),
+    ("窗口已经关了", "the window has been closed"), (";而且", "; also, "),
+    ("前台换成了别的窗口,SeeU 停下没再打:已经打了 ", "another window came to the front, so SeeU stopped typing after "),
+    (" 个字(共 ", " characters (of "), (" 个);先 see 看看打进去了哪些", "); call seeu_see to check what got typed"),
+    ("问不到前台是哪个窗口(GNOME 没回话),SeeU 停下没再打:已经打了 ",
+     "couldn't tell which window is in front (GNOME didn't answer), so SeeU stopped typing after "),
+    ("按键之前前台换成了别的窗口,SeeU 没按;请重新 see 再试",
+     "another window came to the front before the key press, so SeeU pressed nothing; call seeu_see and try again"),
+    ("点进框以后前台换成了别的窗口,SeeU 没打字;请重新 see 再试",
+     "another window came to the front after clicking into the field, so SeeU typed nothing; call seeu_see and try again"),
+    ("输入框没接受删除选中的字", "the field didn't accept deleting the selected text"),
+    ("输入框没接受删除", "the field didn't accept the deletion"), ("输入框没接受改写", "the field didn't accept the rewrite"),
+    ("用管理员权限运行", "run as admin"),
+    (" 秒没起来", " seconds and still hadn't started"), ("(进程退出了,代码 ", " (the process exited, code "),
+    ("专用浏览器里没有页面,先 open 一个网址", "SeeU's browser has no page open; open a URL first"),
+    ("点了但勾选状态没变", "tapped, but the checked state didn't change"),
+    ("没装认字程序 Tesseract(装法:", "Tesseract (text recognition) isn't installed (install: "),
+    ("认字出错:", "text recognition failed: "),
+    ("用你的包管理器装 ", "install with your package manager: "),
+    ("Tesseract 和它的简体中文语言包", "Tesseract and its Simplified Chinese language pack"),
+    ("PyGObject 和 AT-SPI(Atspi 2.0)的接口包", "PyGObject and the AT-SPI (Atspi 2.0) bindings"),
+    ("Python 的 Pillow", "Python's Pillow"),
+    ("Ctrl+Alt+F1~F12 会切到文字控制台(命令行登录界面),SeeU 不按",
+     "Ctrl+Alt+F1~F12 switches to a text console (a command-line login); SeeU won't press it"),
+    # GNOME 版本 / X11(检查和接入前的提醒)
+    ("GNOME 版本是 ", "The GNOME version is "),
+    (",SeeU 的 GNOME 小插件要 GNOME 45 以上(如 Ubuntu 24.04、Fedora 39、Debian 13 起),这个版本上用不了;请先升级系统",
+     "; SeeU's GNOME helper needs GNOME 45 or later (e.g. Ubuntu 24.04, Fedora 39, Debian 13 and newer) and can't run on this version; please upgrade the system first"),
+    ("SeeU Linux 版只支持 Wayland 会话,X11 下光圈和代理光标可能挡住点击,请在登录界面选 Wayland 会话",
+     "SeeU for Linux supports Wayland sessions only; under X11 the glow and proxy cursor may block clicks, so please pick a Wayland session on the login screen"),
 ]
+
+# 带数字的句子:数字在中间,按片段换会拆碎(如「第 3 项」「编号 3」),先用正则换
+LINUX_RX = [
+    (r"第 (\d+) 项「", r'item \1 "'),
+    (r"编号 (\d+) 不在", r"number \1 不在"),
+    (r";替换了原来选中的 (\d+) 个字", r"; replaced the \1 selected characters"),
+    (r"…\(共 (\d+) 字\)", r"… (\1 characters in all)"),
+]
+
+# 按到的控件种类(act._hit_label 用的中文名)→ 英文
+ROLE_EN = {"按钮": "button", "开关按钮": "toggle button", "勾选框": "check box", "单选": "radio button", "输入框": "text field",
+           "密码框": "password field", "文字": "text", "链接": "link", "菜单项": "menu item", "菜单": "menu", "标签页": "tab",
+           "下拉框": "combo box", "列表项": "list item", "格子": "table cell", "标题": "heading", "段落": "paragraph",
+           "数字框": "spin button", "滑块": "slider", "图片": "image", "网页": "web page", "窗口": "window", "对话框": "dialog",
+           "终端": "terminal", "文档": "document"}
 
 
 def en(s):
     s = str(s)
+    import re
+    for rx, e in LINUX_RX:
+        s = re.sub(rx, e, s)
     # 先换通用对照里的整句(调度的「别的任务动过焦点」这类),不然下面的短词(打字、这个 App)先把句子拆碎,
-    # 翻出来半中半英(两任务实测踩到)
+    # 翻出来半中半英
     try:
         from seeu import reason_en as _re
         for zh, e in _re._ORDER:
@@ -468,7 +526,7 @@ def _result(r):
             lines.append(f"{label}: {en(r[k])}")
     if r.get("hit"):                 # 按到的是哪个控件(种类翻成英文,名字照原样)
         role, _, rest = str(r["hit"]).partition(" ")
-        lines.append(f"hit: {en(role)} {rest}".rstrip())
+        lines.append(f"hit: {ROLE_EN.get(role) or en(role)} {rest}".rstrip())
     if r.get("borrow"):
         b = r["borrow"]
         lines.append(f"borrowed the real mouse/keyboard: held ~{b.get('held_ms', '?')} ms, focus given back: {b.get('back', True)}")
@@ -499,6 +557,14 @@ def do_check(a):
     tail = ("\nIf something is missing, pass the line to the user word for word: most are fixed by the user running "
             "`python3 -m seeu 检查 --fix` in a terminal themselves (the GNOME helper then needs one log out / log in). "
             "Screenshots from seeu_see are sent to the AI service you are using.")
+    try:                                    # 有新版就交代 AI 转告用户(只读记录,不联网;同 Mac)
+        from seeu import upcheck
+        line = upcheck.notice_line()
+        if line:
+            tail += "\n\n" + line
+            _NEWS["told"] = True
+    except Exception:   # noqa: BLE001
+        pass
     return [head + "\n" + buf.getvalue().strip() + tail], False
 
 
@@ -749,6 +815,20 @@ def do_manage(a):
     if act_ == "hide_browser":
         _w().hide()
         return ["SeeU's browser is invisible again; the login is kept. Open pages with seeu_web_open."], False
+    if act_ == "update_check":                      # 自动检查更新 开 / 关(同 Mac 版 seeu_manage;改的是同一份设置.json)
+        val = str(a.get("value") or "").strip().lower()
+        if val not in ("on", "off"):
+            return ["failed: value must be on / off"], True
+        from seeu import upcheck
+        from seeu.linux import real
+        with contextlib.redirect_stdout(io.StringIO()):
+            rc = upcheck.settings_set(["自动检查更新", "开" if val == "on" else "关"], real._SETTINGS)
+        _log("update_check", {"value": val, "user_said": said}, not rc, 0)
+        if not rc:
+            zh = "开" if val == "on" else "关"
+            _notice(("SeeU · 设置已改", f"AI 把「自动检查更新」改成了「{zh}」(你说的:{said[:40]})"),
+                    ("SeeU · Setting changed", f"The AI turned the automatic update check {val} (you said: {said[:40]})"))
+        return [f"failed: exit code {rc}" if rc else f"automatic update check is now {val} (user agreed: {said!r})"], bool(rc)
     return [f"unknown action: {act_}"], True
 
 
@@ -759,7 +839,7 @@ HANDLERS = {"seeu_check": do_check, "seeu_windows": do_windows, "seeu_see": do_s
 
 
 def _route_note(parts):
-    """记录里写上这一步走的哪条路(outcome | code | route | tried)。ZCode Windows 实测两次 2 秒的假「送达」,
+    """记录里写上这一步走的哪条路(outcome | code | route | tried)。ZCode 两次 2 秒的假「送达」,
     记录里只有 delivered,查不出是哪条路判错。按到的控件名(hit)不记:可能是屏幕上的字,记录只放路线。"""
     first = next((p for p in parts if isinstance(p, str) and p.startswith("outcome:")), "")
     keep = []
@@ -874,7 +954,27 @@ def call_tool(name, a):
     else:
         note = _route_note(parts)          # 连同走的哪条路一起记
     _log(name, a, not err, time.time() - t0, note.replace("\n", " "))
-    return {"content": [p if isinstance(p, dict) else {"type": "text", "text": str(p)} for p in parts], "isError": bool(err)}
+    content = [p if isinstance(p, dict) else {"type": "text", "text": str(p)} for p in parts]
+    _news(content)
+    return {"content": content, "isError": bool(err)}
+
+
+_NEWS = {"told": False}
+
+
+def _news(content):
+    """自动检查更新(同 Mac):每次调工具顺手看「到点该查了没」(到点才在后台线程查,不等网络);
+    查到新版 → 这个服务进程里头一次的工具结果末尾交代 AI 转告用户(只说一次,seeu_check 里另外每次都说)。"""
+    try:
+        from seeu import upcheck
+        upcheck.maybe_check()
+        if not _NEWS["told"]:
+            line = upcheck.notice_line()
+            if line:
+                content.append({"type": "text", "text": line})
+                _NEWS["told"] = True
+    except Exception:   # noqa: BLE001
+        pass
 
 
 # ---------------------------------------------------------------- 协议(跟 Mac / Windows 版一样)
@@ -920,6 +1020,11 @@ def main():
     except Exception:   # noqa: BLE001
         pass
     os.environ.setdefault("SEEU_TASK_ID", f"mcp:{os.getpid()}")
+    try:                                # 自动检查更新(到点才查,后台线程,不等网络)
+        from seeu import upcheck
+        upcheck.maybe_check()
+    except Exception:   # noqa: BLE001
+        pass
     proto = os.fdopen(os.dup(1), "w", encoding="utf-8", buffering=1, newline="\n")
     os.dup2(2, 1)
     sys.stdout = sys.stderr

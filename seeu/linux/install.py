@@ -2,8 +2,8 @@
 """SeeU Linux 版 · 一键接入 / 移除(第 2 段)。
 
     python3 -m seeu 接入                  # 看接了没有
-    python3 -m seeu 接入 claude|codex|cursor|vscode|自动
-    python3 -m seeu 移除 claude|codex|cursor|vscode
+    python3 -m seeu 接入 claude|codex|cursor|vscode|kilo|自动
+    python3 -m seeu 移除 claude|codex|cursor|vscode|kilo
 
 做法:直接用 Windows 版 seeu/win/install.py 那一整套(只加 / 删 seeu 这一条、改前备份、写完核对、试连、带记号的 Skill),
 只把跟系统有关的几处换成 Linux 的 —— 服务和 Skill 指向 seeu/linux/、Cursor / VS Code 的设置位置、找进程走 /proc、
@@ -24,13 +24,13 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 _w.SERVER = os.path.join(HERE, "mcp_server.py")
 _w.SKILL = os.path.join(HERE, "skill")
 _w.STATE = os.path.normpath(home("seeu_接入_linux.json"))
-_w.JSON_KEYS = ("cursor", "vscode")
+_w.JSON_KEYS = ("cursor", "vscode", "kilo")      # 加 Kilo Code(设置 ~/.config/kilo/kilo.jsonc,同 Mac)
 _w._desktop_cfg = lambda: None                 # Claude 桌面版没有 Linux 版
 _w.write_pointer = lambda: None                # npm 启动包是给千问的(Windows / Mac),Linux 用不上
 
 
 def _codex_app():
-    """装了 ChatGPT 桌面版(内含 Codex,.deb 包名 chatgpt,装在 /usr/lib/chatgpt)就返回版本号。虚拟机实测:
+    """装了 ChatGPT 桌面版(内含 Codex,.deb 包名 chatgpt,装在 /usr/lib/chatgpt)就返回版本号。
     刚装完、没打开过时没有 ~/.codex,也没有 codex 命令,只能这样认。"""
     import subprocess
     try:
@@ -68,9 +68,10 @@ _FIX = [
     ("https://learn.chatgpt.com/docs/windows/windows-app", "https://developers.openai.com/codex/cli"),
     (";没装 comtypes 先 python -m pip install comtypes", ""),
     ("; if comtypes is missing: python -m pip install comtypes", ""),
-    ("Windows 预览版现在支持接 Claude、Codex、Cursor、Trae、VS Code", "Linux 预览版现在支持接 Claude Code、Codex、Cursor、VS Code"),
-    ("The Windows preview can connect Claude, Codex, Cursor, Trae and VS Code", "The Linux preview can connect Claude Code, Codex, Cursor and VS Code"),
-    ("claude|codex|cursor|trae|vscode", "claude|codex|cursor|vscode"),
+    ("Windows 预览版现在支持接 Claude、Codex、Cursor、Trae、VS Code、Kilo Code", "Linux 预览版现在支持接 Claude Code、Codex、Cursor、VS Code、Kilo Code"),
+    ("The Windows preview can connect Claude, Codex, Cursor, Trae, VS Code and Kilo Code",
+     "The Linux preview can connect Claude Code, Codex, Cursor, VS Code and Kilo Code"),
+    ("claude|codex|cursor|trae|vscode|kilo", "claude|codex|cursor|vscode|kilo"),
     ("(Windows)", "(Linux)"), ("(Windows)", "(Linux)"),
     ("python -m seeu", "python3 -m seeu"),
     ("看一下记事本", "看一下文本编辑器"), ("look at Notepad", "look at Text Editor"),
@@ -105,6 +106,10 @@ def _json_clients():
                        hint=("VS Code 里打开 Copilot 对话(Agent 模式)。第一次用会问「信任工作区」,每个 SeeU 工具第一次用会问要不要允许,都点允许。",
                              "In VS Code open Copilot Chat (Agent mode). The first time it asks to trust the workspace, and each SeeU tool asks "
                              "for permission on first use: allow both.")),
+        "kilo": dict(label="Kilo Code", root="mcp", procs=("kilo",), cmd="kilo", get="VS Code 插件市场搜 Kilo Code(或 https://kilo.ai)",
+                     variants=[("Kilo Code", os.path.join(cfg, "kilo", "kilo.jsonc"), [])],
+                     hint=("在 VS Code 里按 Ctrl+Shift+P,运行「Kilo Code: Reload Config and Skills」(或重开 VS Code),Kilo 才会读到 SeeU。",
+                           "In VS Code press Ctrl+Shift+P and run \"Kilo Code: Reload Config and Skills\" (or reopen VS Code) so Kilo picks up SeeU.")),
     }
 
 
@@ -169,6 +174,8 @@ def _auto():
         seen.add(cur)
         parent, name = table[cur]
         n = name.lower()
+        if n == "kilo":                            # Kilo 插件在 VS Code 里跑,不认它会被当成 VS Code(Copilot)接错地方
+            return "kilo"
         if "codex" in n:
             return "codex"
         if n.startswith("claude"):

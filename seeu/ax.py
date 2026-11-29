@@ -2,7 +2,7 @@
 """SeeU 第一级:用辅助功能(AX)在后台直接操作 Mac 原生 App 的控件 —— 不挪鼠标、不抢前台。
 
 只用系统公开接口(ApplicationServices 的 AXUIElement*)。本机 pyobjc 没装 ApplicationServices 包,
-照实测的办法用 objc.loadBundleFunctions 直接加载。
+所以改用 objc.loadBundleFunctions 按名字直接加载这些函数。
 
 用法(命令行):
   python3 -m seeu.ax apps                       # 列出有窗口的 App
@@ -17,7 +17,7 @@
 🔴 安全底线(照官方):目标是密码框、系统处于密码输入状态 → 拒绝(AXRefused)。
    验证码框、新密码框(看标题/说明/占位字认)同样拒绝,判断在 secret_kind(),网页那边同一套词。
    窗口上弹着对话框(sheet)而目标不在对话框里 → 拒绝,不点被挡住的地方。
-🔴 动作返回成功不等于真生效(官方实测"粗体"假成功):type/set 会读回内容核实;press 的核实交给调用方
+🔴 动作返回成功不等于真生效:type/set 会读回内容核实;press 的核实交给调用方
    (截图比对用 seeu_lib.wait.act_and_verify,或 list 看状态变化)。
 """
 import re
@@ -196,7 +196,7 @@ def _gui_apps():
     """正在运行的、有界面的 App(NSRunningApplication)。"""
     from AppKit import NSWorkspace
     from Foundation import NSRunLoop, NSDate
-    # 长驻进程(MCP 服务)不转消息循环,这张名单停在启动那一刻,之后打开的 App 找不到(Trae 实测)
+    # 长驻进程(MCP 服务)不转消息循环,这张名单停在启动那一刻,之后打开的 App 找不到
     NSRunLoop.currentRunLoop().runUntilDate_(NSDate.dateWithTimeIntervalSinceNow_(0.02))
     return [a for a in NSWorkspace.sharedWorkspace().runningApplications() if a.activationPolicy() == 0]
 
@@ -210,7 +210,7 @@ _local_cache = {}  # 名字 -> (时间, 系统现在叫它的名字)
 
 
 def _bases(a):
-    """中文系统 Intel Mac 实测:系统语言是中文时,正在运行的 App 叫「文本编辑」「计算器」「Safari浏览器」,
+    """中文系统 Intel:系统语言是中文时,正在运行的 App 叫「文本编辑」「计算器」「Safari浏览器」,
     AI 和 SeeU 代码里写的是 TextEdit / Calculator / Safari,按显示名对不上 → 「没找到正在运行的 App」。
     这里取不随语言变的名字:包文件名(TextEdit.app)、Info.plist 里的 CFBundleName / CFBundleExecutable。"""
     try:
@@ -334,7 +334,7 @@ def canon_name(app):
 
 
 def _canon_name(app):
-    """千问实测:AI 写中文名「备忘录」,英文系统里正在跑的叫 Notes,SeeU 找不到。
+    """千问:AI 写中文名「备忘录」,英文系统里正在跑的叫 Notes,SeeU 找不到。
     名字(去掉「窗口标题」)对不上任何正在运行的 App 时,再看各 App 包里写的别的语言的名字,对上就换成系统现在叫它的名字;
     「窗口标题」原样接回去。纯英文、数字(进程号)、包名照旧不动;找不到也原样返回(后面照常报找不到)。"""
     s = str(app or "")
@@ -435,7 +435,7 @@ def window_titles(app):
 
 def main_window(app, title=None):
     """不给标题 = 焦点窗口(没有就主窗口/第一个);给标题 = 只认那个标题的窗口,找不到返回 None。
-    Gemini 实测:设置是单独的窗口,原来只看焦点窗口,AI 没法指定看设置。"""
+    设置是单独的窗口,原来只看焦点窗口,AI 没法指定看设置。"""
     if title is not None:
         for w in attr(app, "AXWindows") or []:
             if attr(w, "AXTitle") == title:
@@ -571,7 +571,7 @@ def check_safe(e, typing=False):
 # ---------- 动作 ----------
 
 def _focus(app_name, e):
-    """先"只聚焦不置前"目标所在窗口:格式类操作只对焦点窗口生效(「文本编辑」粗体实测),不聚焦会假成功。"""
+    """先"只聚焦不置前"目标所在窗口:格式类操作只对焦点窗口生效,不聚焦会假成功。"""
     w = _window_of(e["el"])
     f = frame(w) if w is not None else None
     if not f:

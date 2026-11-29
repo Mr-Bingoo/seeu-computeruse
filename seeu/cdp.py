@@ -430,7 +430,7 @@ def _check_allowed(app, path):
         pass
     if b and b in safety.host_bundles():       # 只拦正在运行 SeeU 的那个,别的 AI App 可以操作
         raise CDPError(f"{app} 是正在运行 SeeU 的程序,安全底线不碰(防 AI 自己批准自己)", "refused")
-    if app in safety.TERMINALS or b in safety.TERMINALS.values():
+    if safety.is_terminal(app, b):
         raise CDPError(f"{app} 是终端,安全底线不碰", "refused")
     if b in safety.SCRIPT_APPS or (not b and app in safety.SCRIPT_APP_NAMES):
         raise CDPError(f"{app} 能直接运行脚本,安全底线不碰", "refused")
@@ -666,7 +666,7 @@ def wait_loaded(h, tab, timeout=10.0):
 def open_tab(h, url):
     """后台开新标签页,返回页面 id。🔴 Chrome 开新标签一定会露一下窗口(试了 createTarget background / hidden、
     window.open 带不带手势四种,只有 hidden 不露但连接一断标签就没了)→ 看门狗暂停、开完马上藏、前台还回去。
-    不想露:用 navigate(h, tab, url) 在已有标签里跳转(实测不露)。"""
+    不想露:用 navigate(h, tab, url) 在已有标签里跳转。"""
     _check(h)
     front = _front()
     from seeu import stealth
@@ -735,7 +735,7 @@ def _not_terminal(h, s):
 # 焦点在内嵌框(iframe)里时,外层页面的 activeElement 只是那个框本身,原来就当成普通元素放行了
 # (支付的银行卡框、第三方登录框多半嵌在 iframe 里)。现在:同一个网站的内嵌框 → 钻进去接着看;
 # 别的网站的内嵌框(里面不让看)→ 只能看框自己的名字 / 地址 / 权限,像密码、登录、支付、验证的就拦。认不出的照旧放行(嵌进来的编辑器、播放器要能用)。
-# 词表(独立复查后重写):
+# 词表(重写):
 #   _FW_WORD 要独立成词(前后不挨着字母):短词和容易撞的词(auth 撞 author、pay 撞 payload、card 撞 discard、log in 撞 blog index…);
 #   _FW_ANY  出现就算:够长、不容易撞的词和中文。
 #   地址只看主机名 + 路径:问号后面常带着本页网址(评论框、播放器的 origin=…),本页地址里有 password / pay 会把无关的框全拦了。

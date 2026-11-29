@@ -13,6 +13,7 @@ description: Use SeeU to see and operate apps on the user's Linux desktop (GNOME
 - **If you have SeeU tools (MCP is connected; their names contain `seeu_`, and some clients add a prefix, e.g. `mcp__seeu__seeu_see`), use only the tools**: `seeu_check`, `seeu_windows`, `seeu_see`,
   `seeu_tap`, `seeu_type`, `seeu_press`, `seeu_scroll`, `seeu_long_press`, `seeu_menu`, `seeu_probe`, and for web pages `seeu_web_open`, `seeu_web_tabs`, `seeu_web_read`,
   `seeu_allow_site`, `seeu_manage`. Give every action a one-sentence `why` (it shows on SeeU's status badge).
+- SeeU checks for a new version about once a day; when a result says a newer SeeU is out, tell the user. To turn the check off when the user asks: `seeu_manage` action=update_check value=off, with their reply as `user_said`.
 - **Only without those tools** use the command line (run from the folder that contains the `seeu` folder):
   `python3 -m seeu windows | see <App> | tap <App> <number> | type <App> "text" [--enter] [--at <number>] | press <App> return | scroll <App> -300 | long_press <App> <number> [--ms 1500] | drag <App> x1 y1 x2 y2`.
   To connect the tools: `python3 -m seeu install claude` (or `codex` / `cursor` / `vscode`), then `python3 -m seeu 检查 --fix`;

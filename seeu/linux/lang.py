@@ -38,6 +38,11 @@ CLI = [
     (",SeeU Linux 预览版只在 GNOME + Wayland 上测过,可能有用不了的地方(Ubuntu 登录界面右下角的齿轮里能选 Wayland)",
      "; the SeeU Linux preview is only tested on GNOME + Wayland, so some things may not work (on Ubuntu, pick Wayland from the gear at the bottom right of the login screen)"),
     ("现在的显示方式是 ", "The current display session is "),
+    # GNOME 版本那行、不能用的桌面上 --fix 不弹授权框
+    ("GNOME 版本", "GNOME version"),
+    ("现在不是能用的 GNOME 桌面,没去弹授权框", "not a usable GNOME desktop, so no permission dialog was shown"),
+    ("现在不是能用的 GNOME 桌面,先不弹系统的「远程桌面」授权框",
+     "not a usable GNOME desktop, so the system \"Remote Desktop\" dialog isn't shown"),
     ("AT-SPI 正常,读到 ", "AT-SPI works, sees "), (" 个程序", " programs"), ("AT-SPI 读不到任何程序", "AT-SPI sees no programs"),
     ("用不了(", "not usable ("), (");装:", "); install: "),
     ("已打开系统的辅助功能总开关;已经开着的 Qt / Electron / Chrome 程序要重开一次才读得到控件",

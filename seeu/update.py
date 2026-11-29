@@ -187,7 +187,7 @@ def main(args=()):
         print(T("upd.no_git_win" if sys.platform == "win32" else "upd.no_git_linux" if sys.platform.startswith("linux") else "upd.no_git"))
         return 1
     if not _is_clone():
-        # 实测:npx skills add 把整个仓库(不带 .git)拷进 ~/.claude/skills/seeu 这类技能目录,更新要走 npx skills update
+        # npx skills add 把整个仓库(不带 .git)拷进 ~/.claude/skills/seeu 这类技能目录,更新要走 npx skills update
         in_skills = os.sep + "skills" + os.sep in ROOT + os.sep
         print(T("upd.npx") if in_skills else T("upd.not_git", url=REPO_URL))
         return 1
@@ -276,6 +276,37 @@ def main(args=()):
         _linux_ext()                                        # 小插件变了 → 装上新版,提醒注销重登
     print(T("upd.restart"))
     print("\n" + T("upd.check_win" if sys.platform in ("win32",) or sys.platform.startswith("linux") else "upd.check"))
+    # 新版检查另起一个进程跑(这个进程里 i18n / version / where 还是更新前的旧代码,新版检查要是用到新名字会报错)
+    try:
+        # 只接住报错那一路(输出照常直接打到终端):原样转给终端,另外解码出来看有没有 Traceback
+        r = subprocess.run([sys.executable, "-m", "seeu", "check"], cwd=os.path.dirname(HERE), timeout=180, stderr=subprocess.PIPE)
+        raw = r.stderr or b""
+        err = raw.decode("utf-8", errors="replace")
+        if raw:
+            try:
+                sys.stderr.buffer.write(raw)
+                sys.stderr.flush()
+            except Exception:   # noqa: BLE001   没有 buffer(被换成别的对象)时退一步按文字写
+                try:
+                    sys.stderr.write(err)
+                except Exception:   # noqa: BLE001
+                    pass
+        # 检查查出问题是退出码 1;检查程序自己崩了也是 1,但会带 Traceback —— 这种要说一声,别当成「更新、检查都好了」
+        if r.returncode not in (0, 1) or "Traceback (most recent call last)" in err:
+            msg = T("upd.check_broke", py="python" if sys.platform == "win32" else "python3")
+            if msg == "upd.check_broke":                    # 老进程里的 i18n 还没有这一句
+                msg = "⚠️ 更新已完成,但更新后的检查没跑完(检查程序出错了)。可以再运行一次 seeu check。"
+            print("\n" + msg)
+        return 0                                            # 跑过了(不管结果)就不在本进程再跑一遍,免得输出两遍
+    except subprocess.TimeoutExpired as ex:
+        try:                                                # 已经收到的报错照样给用户看
+            if ex.stderr:
+                sys.stderr.write(ex.stderr.decode("utf-8", errors="replace") if isinstance(ex.stderr, bytes) else str(ex.stderr))
+        except Exception:   # noqa: BLE001
+            pass
+        return 0                                            # 检查太慢,不算更新失败,也别再跑一遍
+    except Exception:   # noqa: BLE001   子进程都起不来才退回在本进程里检查
+        pass
     if sys.platform == "win32":                             # Windows 预览版有自己的检查
         from seeu.win import doctor
     elif sys.platform.startswith("linux"):                  # Linux 预览版也有自己的检查
@@ -284,7 +315,7 @@ def main(args=()):
         from seeu import doctor
     try:
         doctor.main([])
-    except SystemExit:
+    except (SystemExit, Exception):   # noqa: BLE001   检查出错不算更新失败
         pass
     return 0
 

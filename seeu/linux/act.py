@@ -38,7 +38,7 @@ def _refused(reason, route=None, **kw):
 
 def _win(app, sticky=True):
     """找要操作的窗口。see 现找(前台的优先);别的动作先回到上次 see 这个写法时看的那个窗口 —— 同一个程序开着几个窗口时,
-    看完用户把另一个点到前台,编号也不会对到别的窗口上去(x86 两个文本编辑器窗口实测;同 Mac / Windows 的 wrong_window 思路)。
+    看完用户把另一个点到前台,编号也不会对到别的窗口上去(x86 两个文本编辑器窗口;同 Mac / Windows 的 wrong_window 思路)。
     上次看的那个已经关了 → 现找,并把它的旧清单作废(编号要重新 see)。"""
     safety.check_unlocked()
     wid = _last.get(str(app)) if sticky else None
@@ -57,7 +57,7 @@ def _win(app, sticky=True):
 
 def _origin(w, fr=None):
     """控件「窗口内坐标」的原点在屏幕上哪。GTK4 / Chrome / Electron = 窗口外框左上角;
-    Qt 从它自己画的标题栏下面算起(FeatherPad 实测竖着差 39 像素)→ 比一下控件报的窗口大小和外框大小,差出来的补上
+    Qt 从它自己画的标题栏下面算起→ 比一下控件报的窗口大小和外框大小,差出来的补上
     (标题栏只在上面;左右的边框两边平分)。"""
     if fr is None:
         try:
@@ -73,7 +73,7 @@ def _origin(w, fr=None):
             if 0 < e.width < w["w"] and w["w"] - e.width < 40:
                 dx = (w["w"] - e.width) // 2
             # Chrome / Chromium 没最大化时,自己画的窗口阴影也算进「窗口内坐标」:报的比外框大一圈
-            # (x86 实测 1265×1420 对外框 1221×1376,上 19 下 25 不对称)→ 原点用小插件给的含阴影画布左上角
+            # (1265×1420 对外框 1221×1376,上 19 下 25 不对称)→ 原点用小插件给的含阴影画布左上角
             # (buf_x / buf_y);老版小插件没给就按四周平分估。不改的话点偏到右下(地址栏点成了网页)
             if w["w"] < e.width and e.width - w["w"] < 160 and w["h"] < e.height and e.height - w["h"] < 160:
                 if w.get("buf_x") is not None and w.get("buf_y") is not None:
@@ -142,7 +142,7 @@ def _item_text(e):
 # ─────────────────────────────── 看 ───────────────────────────────
 
 WIN_BUTTONS = {"minimize", "maximize", "restore", "restore down", "close", "unmaximize", "最小化", "最大化", "还原", "向下还原", "关闭", "取消最大化"}
-EARLY_NOTE = "一个控件都没读到:程序刚打开的头几秒常常还没把控件交出来(Firefox 实测),等一两秒再 see 一次"
+EARLY_NOTE = "一个控件都没读到:程序刚打开的头几秒常常还没把控件交出来(Firefox 上如此),等一两秒再 see 一次"
 
 
 def see(app):
@@ -159,7 +159,7 @@ def see(app):
         items.append(dict(kind="ax", text=_item_text(e), role=atspi.ROLE_ZH.get(e["role"], e["role"]), x=x + ww / 2, y=y + hh / 2,
                           actions=e["actions"], password=e["password"], editable=e["editable"], focused=e["focused"],
                           el=e))
-    # 标题栏上那三个按钮(GNOME 程序都有)不算「读得到控件」:不然游戏、模拟器这类窗口永远凑够 3 个、不认字(认字实测发现)
+    # 标题栏上那三个按钮(GNOME 程序都有)不算「读得到控件」:不然游戏、模拟器这类窗口永远凑够 3 个、不认字
     real = [i for i in items if (i["actions"] or i["editable"]) and not (i["role"] == "按钮" and i["text"].strip().lower() in WIN_BUTTONS)]
     if png and cov < 0.02 and len(real) < 3:       # 读不到控件(游戏、模拟器、自绘界面):截图认字补清单
         try:
@@ -353,6 +353,9 @@ def _borrowed(r, route, fn, verify):
         return r
     except (safety.Refused, shell.NoHelper) as ex:
         r.update(outcome="refused", route=route, reason=str(ex), tried=tried + [(route, "refused")])
+        return r
+    except real.TypedPartial as ex:                 # 借键盘打到一半前台换了窗口:停下,说打了多少
+        r.update(outcome="partial", route=route, reason=str(ex), typed=ex.typed, tried=tried + [(route, "partial")])
         return r
     except Exception as ex:   # noqa: BLE001
         r.update(outcome="failed", route=route, reason=str(ex), tried=tried + [(route, f"error:{ex}")])
@@ -642,7 +645,6 @@ def _jumped(fg, w, before_ids, wins=None):
 
 # ─────────────────────────────── 长按、拖动 ───────────────────────────────
 
-BROWSERS = ("chromium", "chrome", "google-chrome", "firefox", "brave", "vivaldi", "opera", "epiphany", "msedge", "microsoft-edge")
 NO_BROWSER = ("浏览器里不长按 / 不拖动(这两样按屏幕位置操作,会绕开网页的允许名单);"
               "网页请用 SeeU 专用浏览器(seeu_web_open)按编号点")
 
@@ -658,8 +660,11 @@ def _no_user_browser(w):
 
 
 def _is_browser(w):
-    ns = " ".join([w.get("comm") or "", w.get("wm_class") or "", w.get("app_id") or ""] + list(w.get("names") or [])).lower()
-    return any(b in ns for b in BROWSERS)
+    """浏览器名单跟「打开 App」共用 openapp._BROWSER(原来这里单独一份,缺 LibreWolf / Zen / Floorp / Waterfox / Tor);
+    名单里有 ^web$ 这类整名匹配,所以逐个名字比,不拼成一串。"""
+    from seeu.linux.openapp import _BROWSER
+    ns = [w.get("comm"), w.get("wm_class"), w.get("app_id")] + list(w.get("names") or [])
+    return any(_BROWSER.search(str(n).strip()) for n in ns if n)
 
 
 def _check_name(e):
@@ -794,7 +799,7 @@ def type(app, text, enter=False, at=None, allow=None):   # noqa: A001   跟 Mac 
         except Exception as ex:   # noqa: BLE001
             r["tried"].append(("写字", f"error:{ex}"))
     else:
-        # Chrome / Chromium / Electron 在 Linux 上不给「改文字」接口(实测:网页框、地址栏都没有 EditableText)
+        # Chrome / Chromium / Electron 在 Linux 上不给「改文字」接口(网页框、地址栏都没有 EditableText)
         r["tried"].append(("写字", "框不让辅助功能接口写"))
 
     def read():
@@ -1030,7 +1035,7 @@ def scroll(app, dy=0, dx=0, at=None, allow=None):
                     continue
                 if st.contains(Atspi.StateType.VERTICAL) or st.contains(Atspi.StateType.HORIZONTAL):
                     vert = st.contains(Atspi.StateType.VERTICAL)
-                else:                      # Qt 不报横竖(FeatherPad 实测)→ 按形状:高比宽大就是竖的
+                else:                      # Qt 不报横竖→ 按形状:高比宽大就是竖的
                     ex = b.get_extents(Atspi.CoordType.WINDOW)
                     vert = ex.height > ex.width
                 if vert != want_v:

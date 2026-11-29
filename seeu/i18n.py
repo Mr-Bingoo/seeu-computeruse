@@ -26,6 +26,9 @@ TEXT = {
     "btn.view_steps": ("看操作", "Steps"),
     "card.doing": ("正在{step}", "{step}…"),
     "card.idle": ("等下一步", "Waiting"),
+    "upd.cap": ("有新版", "NEW"),            # 悬浮标伸长后「SeeU 有新版 / SeeU NEW」
+    "upd.title": ("发现新版 v{new} (当前为 v{cur})", "New version v{new} (current v{cur})"),
+    "upd.how": ("跟 AI 说 「更新 SeeU」即可自动完成！", "Tell the AI \"update SeeU\" and it does the rest!"),
     "card.no_screen": ("后台标签页没有画面可看", "Background tab, nothing to show"),
     "card.isee_note": ("我已知风险，授权 AI 执行 · 卡住时请立即报告！", "I accept the risks and authorize AI to act · report if stuck right away!"),
     "island.cap": ("SeeU · {n} 个任务", "SeeU · {n} tasks"),
@@ -136,6 +139,10 @@ TEXT = {
                     "AI clients that are already open still use the old version: quit and reopen Claude / Codex / Cursor etc. to use the new one."),
     "upd.check": ("顺便检查一下授权:", "Checking permissions:"),
     "upd.check_win": ("顺便检查一下:", "Checking the setup:"),
+    "upd.check_broke": ("⚠️ 更新已经完成,但更新后的检查没跑完(检查程序自己出错了,见上面的报错)。"
+                        "可以再运行一次 {py} -m seeu check;还不行就把报错发给 AI。",
+                        "⚠️ The update finished, but the check afterwards didn't complete (the check itself hit an error, see above). "
+                        "Run {py} -m seeu check again; if it still fails, send the error to the AI."),
     "upd.no_git_win": ("没找到 git 命令:先到 git-scm.com 装 Git for Windows,再运行一次。",
                        "git was not found: install Git for Windows from git-scm.com, then run this again."),
     # Linux 预览版

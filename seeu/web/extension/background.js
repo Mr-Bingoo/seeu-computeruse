@@ -306,6 +306,40 @@ function pageSnapshot(max, textMax) {
     els.push(el);
     items.push(it);
   }
+  // 没有控件角色、但看得出能点的字(手型光标 / onclick,如魔搭设置页的「Edit」span)原来不在清单里、
+  // 按文字也点不到。补一轮,排在后面(原有编号不变),role 写 clickable。只收手型那一段最外层、字短(≤ 80)、不大过半屏、
+  // 不在已收的控件里面也不包着控件;最多看 4000 个元素。
+  // 单独限 80 项、先收看得见的(日历 / 表情这类满屏小格不把清单撑满);「包着控件」改用 querySelector(原来每个候选拷一遍 seen)。
+  const inPicked = el => { for (let p = el; p; p = p.parentElement) if (seen.has(p)) return true; return false; };
+  const all = document.body ? document.body.getElementsByTagName("*") : [];
+  const cand = [];
+  for (let k = 0; k < all.length && k < 4000; k++) {
+    const el = all[k];
+    if (seen.has(el)) continue;
+    const pointer = el.hasAttribute("onclick") || getComputedStyle(el).cursor === "pointer";
+    if (!pointer) continue;
+    const par = el.parentElement;
+    if (par && !el.hasAttribute("onclick") && getComputedStyle(par).cursor === "pointer") continue;  // 手型是从上面继承的
+    if (inPicked(el)) continue;
+    const t = clean(el.innerText || el.textContent);
+    if (!t || t.length > 80) continue;
+    const r = el.getBoundingClientRect();
+    if (r.width < 1 || r.height < 1 || r.width * r.height > vw * vh / 2) continue;
+    const cs = getComputedStyle(el);
+    if (cs.visibility === "hidden" || cs.display === "none" || +cs.opacity === 0) continue;
+    if (el.querySelector(SEL)) continue;
+    cand.push({ el, r, inView: r.bottom > 0 && r.right > 0 && r.top < vh && r.left < vw });
+  }
+  const room = Math.min(80, max - els.length);
+  const keep = cand.filter(c => c.inView).concat(cand.filter(c => !c.inView)).slice(0, Math.max(0, room));
+  const kept = new Set(keep);
+  for (const c of cand) {                                    // 按页面顺序编号;手型外层和里面带 onclick 的字都收(两处各有各的动作)
+    if (!kept.has(c)) continue;
+    seen.add(c.el);
+    items.push({ i: els.length, role: "clickable", name: labelOf(c.el), disabled: false,
+      rect: [Math.round(c.r.x), Math.round(c.r.y), Math.round(c.r.width), Math.round(c.r.height)], inView: c.inView });
+    els.push(c.el);
+  }
   window.__seeuEls = els;   // 隔离环境里的全局,下次 act 按编号找回元素(网页自己的脚本看不到)
   return {
     url: location.href, title: document.title, items,

@@ -21,7 +21,7 @@ KEYCODE = {
     "p": 35, "l": 37, "j": 38, "'": 39, "k": 40, ";": 41, "\\": 42, ",": 43, "/": 44, "n": 45, "m": 46,
     ".": 47, "`": 50, "return": 36, "tab": 48, "space": 49, "delete": 51, "escape": 53,
     "left": 123, "right": 124, "down": 125, "up": 126,
-    # Codex App 实测按 end 报「不认识的键」→ 只好全选重打;补上常用导航/编辑键和 F 键,外加几个常见别名
+    # Codex 按 end 报「不认识的键」→ 只好全选重打;补上常用导航/编辑键和 F 键,外加几个常见别名
     "home": 115, "end": 119, "pageup": 116, "pagedown": 121, "forwarddelete": 117,
     "enter": 36, "esc": 53, "backspace": 51,
     "f1": 122, "f2": 120, "f3": 99, "f4": 118, "f5": 96, "f6": 97, "f7": 98, "f8": 100, "f9": 101,
@@ -188,8 +188,8 @@ def verify_focus(pid):
                      f"怎么办:确认点的位置是输入框/表格格子;网页可能还没加载完,稍等再试")
 
 
-# 有真键位、不用 Shift 的字符(数字、小写字母、部分符号):按真键位发,网页看到的 keyCode/code 才对(实测:原来一律是 A 键)。
-# 大写字母、要 Shift 的符号也走真键位 + Shift(隐身 Chrome 实测文字不变、网页看到的键和 Shift 都对;
+# 有真键位、不用 Shift 的字符(数字、小写字母、部分符号):按真键位发,网页看到的 keyCode/code 才对(原来一律是 A 键)。
+# 大写字母、要 Shift 的符号也走真键位 + Shift(隐身文字不变、网页看到的键和 Shift 都对;
 # 百度输入法中/英两种状态下发都不会被切换)。🔴 iPhone 镜像没测过,照旧走键位 0 + 附带文字;中文照旧。
 # 出问题把 SHIFT_REAL 改 False 就回到老做法。
 _PLAIN = {ch: c for ch, c in KEYCODE.items() if len(ch) == 1 and not ch.isupper()}
@@ -247,7 +247,7 @@ _MOD_MASK = 0x20000 | 0x40000 | 0x80000 | 0x100000   # Shift / Control / Option 
 
 
 def _wait_user_keys(limit=TYPE_WAIT_USER_S):
-    """实测:用户同时在 Mac 上打字,后台打的字没打进(撞车)。用户 0.5 秒内按过键、或正按着修饰键,
+    """用户同时在 Mac 上打字,后台打的字没打进(撞车)。用户 0.5 秒内按过键、或正按着修饰键,
     就等一下;最多 limit 秒,到点照打。返回等了几秒。拿不到状态就不等。"""
     try:
         import Quartz
@@ -290,7 +290,7 @@ def type_unicode(pid, text, auth=True, step=None):
             _key(pid, SHIFT_CODE, False, 0, auth, flags_changed=True)
             time.sleep(GAP)
             continue
-        # 🔴 Codex(网页做的输入框)实测:空格走"键位 0 + 附带文字"会从空格起后面全丢,空格改用真空格键位 49
+        # 🔴 Codex(网页做的输入框)空格走"键位 0 + 附带文字"会从空格起后面全丢,空格改用真空格键位 49
         code = 49 if ch == " " else _PLAIN.get(ch, 0)
         _key(pid, code, True, 0, auth, text=ch)
         time.sleep(GAP)
@@ -333,7 +333,7 @@ def type_physical(pid, text, auth=True, step=None):
 
 def type_to(app_name, text, enter=False, prime=None, check=None):
     """推荐入口:后台往 App 当前焦点输入框打字(中英文都行,走 unicode),可选最后回车。
-    先聚焦 + 垫一下(同 bgclick.tap)。镜像 Spotlight 实测:中英文、回车开 App 都通,前台不变。
+    先聚焦 + 垫一下(同 bgclick.tap)。镜像:中英文、回车开 App 都通,前台不变。
     check(pid):聚焦之后、打字之前调一下,抛异常就不打(SeeU 用来核对焦点在不在指定窗口)。老调用不传,行为不变。"""
     g = bg.main_window(app_name)
     if not g:

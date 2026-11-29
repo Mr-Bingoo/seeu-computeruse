@@ -55,7 +55,7 @@ def missing():
 
 
 def _pins(pkgs):
-    """实测:Mac 系统自带 Python 3.9 + 自带的老 pip 会挑中 pyobjc 12.0(已撤回:它谎称支持 3.9)的源码包,编译失败。
+    """Mac 系统自带 Python 3.9 + 自带的老 pip 会挑中 pyobjc 12.0(已撤回:它谎称支持 3.9)的源码包,编译失败。
     3.9 上把 pyobjc 钉在 12 以下(11.1 有现成的 3.9 安装包),pyobjc-core 也显式写上。"""
     if sys.platform != "darwin" or sys.version_info >= (3, 10):
         return list(pkgs)
@@ -66,7 +66,7 @@ def _pins(pkgs):
 
 
 def pip_cmd(pkgs):
-    # Intel Mac(macOS 14)实测:opencv-python-headless 最新版 5.1 只有 macOS 15 的现成安装包,老系统上 pip 会下 83MB 源码包
+    # Intel Mac(macOS 14)opencv-python-headless 最新版 5.1 只有 macOS 15 的现成安装包,老系统上 pip 会下 83MB 源码包
     # 现场编译,十几分钟都装不完。--only-binary=:all: 只用现成安装包:pip 自己退回到这台系统能用的那一版(14 上是 5.0),
     # 真没有能用的就当场报错,不会闷头编译。顺带也躲开了 3.9 上那个撤回的 pyobjc 12.0 源码包(_pins 照旧留着兜底)。
     return [sys.executable, "-m", "pip", "install", "--user", "--disable-pip-version-check", "--only-binary=:all:", *_pins(pkgs)]

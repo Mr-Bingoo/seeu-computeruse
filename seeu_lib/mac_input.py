@@ -23,7 +23,7 @@ import subprocess
 import sys
 import time
 
-PARK_XY = (60, 60)            # 点完把光标甩到这里(镜像里停着不动会被当长按,实测)
+PARK_XY = (60, 60)            # 点完把光标甩到这里
 TRIGGER_SYNC_MAX_ROUNDS = 8   # 硬上限
 
 
@@ -123,7 +123,7 @@ def frontmost_name_osa():
 def activate(owner, wait_front_s=0):
     """把 owner 提到最前(别的窗口盖着时,合成点击会静默打到上层窗口)。已经是前台就直接返回,免得窗口一闪一闪。
     wait_front_s>0:激活后每 0.2 秒查一次,直到前台真是 owner(最多等这么久),返回 True/False;
-    (真机实测:用户点过别的窗口后只发 activate 不核实,第一下点击只把窗口叫到前台,没传进手机)。"""
+    (用户点过别的窗口后只发 activate 不核实,第一下点击只把窗口叫到前台,没传进手机)。"""
     if same_app(frontmost_name(), owner):
         return True
     subprocess.run(["osascript", "-e", f'tell application "{owner}" to activate'], capture_output=True)
@@ -150,7 +150,7 @@ def key_cmd(owner, key):
 def trigger_paste_sync(owner, away="Finder"):
     """"失焦→重新激活 owner"连续成功两次,让 Mac→手机/模拟器的剪贴板同步真正发生。返回 True/False,有硬上限。
     🔴 同步是靠焦点切换事件触发的,不是靠等时间(把 sleep 拉到 6 秒也没用);一次往往读到上一份剪贴板,
-    要连续两次成功的切换才稳(iPhone 镜像和 BlueStacks 上都实测过)。away:临时切去的应用。"""
+    要连续两次成功的切换才稳。away:临时切去的应用。"""
     ok_rounds = 0
     for i in range(TRIGGER_SYNC_MAX_ROUNDS):
         slow = i >= 4   # 前几轮抢输就放宽等待,不是无限加长

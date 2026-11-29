@@ -1,4 +1,4 @@
-// SeeU 的 GNOME Shell 小插件(Linux 版;第 1 段 11-18 起,第 3 段 11-18 出第 2 版)。
+// SeeU 的 GNOME Shell 小插件(Linux 版)。
 // 只做:报窗口位置 / 上下顺序 / 前台、报鼠标位置;画提示条、代理光标(带名牌)、悬浮标、屏幕四周光圈;
 //       借真鼠标时挪指针(warp)、把目标窗口拉到前台再还回去、读写剪贴板(借键盘打中文用,打完还原)。
 // 真正的点击 / 按键不在这里发:走系统「远程操作」授权(xdg-desktop-portal RemoteDesktop),用户点过允许、系统右上角会亮提示。
@@ -13,7 +13,7 @@ import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import * as Config from 'resource:///org/gnome/shell/misc/config.js';
 import {Extension} from 'resource:///org/gnome/shell/extensions/extension.js';
 import {CursorSet} from './cursor.js';
-import {FloatView, Glow} from './float.js';
+import {FloatView, Glow, clearCaches} from './float.js';
 
 const API = 4;
 const IFACE = `<node><interface name="org.seeu.SeeU">
@@ -57,15 +57,21 @@ function css(hex, a) {
 
 export default class SeeUHelper extends Extension {
   enable() {
-    this._impl = Gio.DBusExportedObject.wrapJSObject(IFACE, this);
-    this._impl.export(Gio.DBus.session, '/org/seeu_lib/SeeU');
-    this._nameId = Gio.bus_own_name(Gio.BusType.SESSION, 'org.seeu.SeeU',
-      Gio.BusNameOwnerFlags.NONE, null, null, null);
+    // 第 16 版:中途抛错时 GNOME 不会再调 disable(),已经挂上去的控件、计时器、占的名字没人收,再开一次就叠一份 → 自己先收干净再抛
+    try {
+      this._enable();
+    } catch (e) {
+      try { this.disable(); } catch (e2) { logError(e2, 'SeeU disable'); }
+      throw e;
+    }
+  }
+
+  _enable() {
     this._actors = [];
     this._timers = {};
     const add = a => { a.hide(); Main.layoutManager.addTopChrome(a); this._actors.push(a); return a; };
 
-    // reactive:false = 不接收点击,鼠标直接穿过去(GNOME 50 实测;50 起 addTopChrome 没有 affectsInputRegion 参数了)
+    // reactive:false = 不接收点击,鼠标直接穿过去(GNOME 50;50 起 addTopChrome 没有 affectsInputRegion 参数了)
     this._toast = add(new St.Label({
       style: 'background-color: rgba(28,28,30,0.88); color: #fff; padding: 10px 18px; border-radius: 14px; font-size: 15px;',
       reactive: false,
@@ -79,7 +85,7 @@ export default class SeeUHelper extends Extension {
     this._cursor = new CursorSet();     // 第 4 版:一个任务一只光标
 
     // 悬浮标:右上角一条小胶囊,写「哪个程序 · 这一步 · 为什么」
-    // 竖排:GNOME 48 起用 orientation,51 起 vertical 没了(建不出来整个小插件就停在这;11-21 C-3.4 Fedora 45 实测)
+    // 竖排:GNOME 48 起用 orientation,51 起 vertical 没了(建不出来整个小插件就停在这;Fedora 45)
     const vbox = St.BoxLayout.find_property('orientation')
       ? {reactive: false, orientation: Clutter.Orientation.VERTICAL} : {reactive: false, vertical: true};
     this._badge = add(new St.BoxLayout(vbox));
@@ -96,23 +102,31 @@ export default class SeeUHelper extends Extension {
         this._impl.emit_signal('FloatEvent', new GLib.Variant('(sddb)', [kind, x, y, !!real]));
       } catch (e) { /* 发不出去不要紧 */ }
     });
+    // 第 15 版:控件都建好了才挂 D-Bus、占名字 —— 原来先占名字,中途建控件抛错会半残(Ping 报版本号、方法却全失败)
+    this._impl = Gio.DBusExportedObject.wrapJSObject(IFACE, this);
+    this._impl.export(Gio.DBus.session, '/org/seeu_lib/SeeU');
+    this._nameId = Gio.bus_own_name(Gio.BusType.SESSION, 'org.seeu.SeeU',
+      Gio.BusNameOwnerFlags.NONE, null, null, null);
   }
 
+  // 可以重复调(enable 失败时自己调一次;每样收完就清掉记号):一样收的时候出错不耽误收后面的
   disable() {
-    for (const k of Object.keys(this._timers || {})) GLib.source_remove(this._timers[k]);
+    const safe = (what, fn) => { try { fn(); } catch (e) { logError(e, `SeeU disable ${what}`); } };
+    for (const k of Object.keys(this._timers || {})) safe('timer', () => GLib.source_remove(this._timers[k]));
     this._timers = {};
-    for (const a of this._actors || []) { Main.layoutManager.removeChrome(a); a.destroy(); }
+    for (const a of this._actors || []) { safe('actor', () => Main.layoutManager.removeChrome(a)); safe('actor', () => a.destroy()); }
     this._actors = [];
-    if (this._cursor) this._cursor.destroy();
+    if (this._cursor) safe('cursor', () => this._cursor.destroy());
     this._cursor = null;
-    if (this._glow) this._glow.destroy();
+    if (this._glow) safe('glow', () => this._glow.destroy());
     this._glow = null;
-    if (this._float) this._float.destroy();
+    if (this._float) safe('float', () => this._float.destroy());
     this._float = null;
+    safe('cache', () => clearCaches());
     this._toast = this._dot = this._badge = this._bTitle = this._bText = null;
-    if (this._nameId) Gio.bus_unown_name(this._nameId);
+    if (this._nameId) safe('name', () => Gio.bus_unown_name(this._nameId));
     this._nameId = 0;
-    if (this._impl) this._impl.unexport();
+    if (this._impl) safe('dbus', () => this._impl.unexport());
     this._impl = null;
   }
 
@@ -165,7 +179,7 @@ export default class SeeUHelper extends Extension {
 
   // 借真鼠标时把指针挪到 (x, y)。只挪位置,不点(点击走系统远程操作授权)
   Warp(x, y) {
-    // GNOME 51 去掉了 Clutter.get_default_backend(),改用 stage 的 context 拿(GNOME 自己的代码就这么写;11-21 C-3.4)
+    // GNOME 51 去掉了 Clutter.get_default_backend(),改用 stage 的 context 拿(GNOME 自己的代码就这么写)
     const backend = Clutter.get_default_backend ? Clutter.get_default_backend() : global.stage.context.get_backend();
     backend.get_default_seat().warp_pointer(x, y);
   }
@@ -187,8 +201,8 @@ export default class SeeUHelper extends Extension {
   GetClipboardAsync(params, invocation) {
     const clip = St.Clipboard.get_default();
     const types = clip.get_mimetypes(St.ClipboardType.CLIPBOARD) || [];
-    // 11-20 复查:有图片、文件就算 other(原来有文字就当纯文字,贴完只还回文字、图丢了);
-    // 第二轮复查:只多了网页格式(text/html、vscode-editor-data…)的照常借,不然从 VS Code / 浏览器复制过东西就打不了中文
+    // 有图片、文件就算 other(原来有文字就当纯文字,贴完只还回文字、图丢了);
+    // 只多了网页格式(text/html、vscode-editor-data…)的照常借,不然从 VS Code / 浏览器复制过东西就打不了中文
     const other = types.some(t => { const l = t.toLowerCase(); return l.startsWith('image/') || l === 'text/uri-list' ||
       l.startsWith('x-special/') || l.includes('copied-files') || l.startsWith('application/x-kde-cutselection'); });
     clip.get_text(St.ClipboardType.CLIPBOARD, (c, text) => {
@@ -220,7 +234,7 @@ export default class SeeUHelper extends Extension {
     return this._cursor.show(kind, x, y, name, color, ms, '_', false);
   }
 
-  // 第 4 版(11-18 C-3.0):key = 哪个任务的光标;auto = 名牌按规则(只剩一只写 SeeU)
+  // 第 4 版:key = 哪个任务的光标;auto = 名牌按规则(只剩一只写 SeeU)
   CursorK(kind, x, y, name, color, ms, key, auto) {
     return this._cursor.show(kind, x, y, name, color, ms, key || '_', auto);
   }
@@ -267,7 +281,7 @@ export default class SeeUHelper extends Extension {
   FloatGeo() {
     const i = Main.layoutManager.primaryIndex;
     const wa = Main.layoutManager.getWorkAreaForMonitor(i);
-    // 深浅色:GNOME 47 起有 St.SystemColorScheme;45、46 没有 → 读系统设置 color-scheme(11-22 C-3.5,以前在 45/46 上一律按深色)
+    // 深浅色:GNOME 47 起有 St.SystemColorScheme;45、46 没有 → 读系统设置 color-scheme(以前在 45/46 上一律按深色)
     let dark = true;
     try {
       dark = St.Settings.get().color_scheme === St.SystemColorScheme.PREFER_DARK;

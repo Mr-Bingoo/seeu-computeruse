@@ -36,7 +36,8 @@ _BLOCK = [
      "是虚拟机 / 容器 / 兼容层,能在里面运行任何程序"),
 ]
 _BROWSER = re.compile(r"(firefox|chromium|chrome|brave|vivaldi|opera|epiphany|org\.gnome\.epiphany|^web$|microsoft-edge|msedge|"
-                      r"librewolf|waterfox|floorp|zen-browser|tor ?browser)", re.I)
+                      r"librewolf|waterfox|floorp|zen-browser|app\.zen_browser|^zen(-bin|-alpha|-beta|-twilight)?$|"
+                      r"tor[- ]?browser)", re.I)
 
 
 def enabled():

@@ -28,6 +28,42 @@ _next = [0]
 _info = {}
 ALLOW_FILE = os.path.join(DIR, "allow.json")   # 🔴 跟 aejs.ALLOW_FILE 同一个文件、同一个格式(网站 = 协议://域名[:端口])
 _list_lock = threading.Lock()
+LOCK_FILE = os.path.join(DIR, "allow.lock")
+LOCK_WAIT_S = 3
+_own = {}                # 自己创建的 socket 的 inode(退出时只删自己那份)
+
+
+class AllowLock:
+    """改 allow.json 时拿的跨进程锁(照 isee._Locked):两个 Chrome 配置各起一个中转程序、SeeU(aejs.allow)也在改时,
+    读改写不会互相冲掉。最多等 LOCK_WAIT_S 秒,拿不到抛 RuntimeError(不无限等)。没有 fcntl(Windows)就只靠进程内的锁。"""
+    def __enter__(self):
+        try:
+            import fcntl
+        except ImportError:
+            self.f = None
+            return self
+        os.makedirs(DIR, exist_ok=True)
+        self.f = open(LOCK_FILE, "a+b")
+        t0 = time.time()
+        while True:
+            try:
+                fcntl.flock(self.f.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+                return self
+            except OSError:
+                if time.time() - t0 > LOCK_WAIT_S:
+                    self.f.close()
+                    raise RuntimeError("允许名单正被别的程序改着,等了几秒还没好,没改;过一会儿再试")
+                time.sleep(0.05)
+
+    def __exit__(self, *exc):
+        if self.f is not None:
+            try:
+                import fcntl
+                fcntl.flock(self.f.fileno(), fcntl.LOCK_UN)
+            except OSError:
+                pass
+            self.f.close()
+        return False
 
 
 def load_allow():
@@ -52,17 +88,17 @@ def _norm_origin(o):
 
 def edit_allow(op, origin):
     """op = get / add / remove。返回改完的名单。"""
-    with _list_lock:
-        lst = load_allow()
-        o = _norm_origin(origin)
-        if op in ("add", "remove") and o:
-            lst = [x for x in lst if x != o]
-            if op == "add":
-                lst.append(o)
-            tmp = ALLOW_FILE + ".tmp"
-            with open(tmp, "w", encoding="utf-8") as f:
-                json.dump(lst, f, ensure_ascii=False, indent=1)
-            os.replace(tmp, ALLOW_FILE)
+    o = _norm_origin(origin)
+    if not (op in ("add", "remove") and o):
+        return load_allow()
+    with _list_lock, AllowLock():
+        lst = [x for x in load_allow() if x != o]
+        if op == "add":
+            lst.append(o)
+        tmp = f"{ALLOW_FILE}.{os.getpid()}.tmp"     # 几个进程同时写时各用各的临时文件
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(lst, f, ensure_ascii=False, indent=1)
+        os.replace(tmp, ALLOW_FILE)
         return lst
 
 
@@ -113,9 +149,21 @@ def read_loop(sock_path, status_path):
         if w:
             w[1] = msg
             w[0].set()
-    for p in (sock_path, status_path):
+    # 两个 Chrome 配置都装了插件时会各起一个中转程序、用同一个 socket 路径(后起的那份会接管);
+    # 先退出的原来会把后一份的 socket 删掉 → 只删自己创建的那个(比 inode),状态文件只删写着自己 pid 的
+    try:
+        if os.stat(sock_path).st_ino == _own.get("ino"):
+            os.remove(sock_path)
+    except OSError:
+        pass
+    try:
+        with open(status_path, encoding="utf-8") as f:
+            mine = json.load(f).get("pid") == os.getpid()
+    except Exception:
+        mine = False
+    if mine:
         try:
-            os.remove(p)
+            os.remove(status_path)
         except OSError:
             pass
     os._exit(0)
@@ -175,6 +223,7 @@ def main():
     srv = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
     srv.bind(sock_path)
     os.chmod(sock_path, 0o600)          # 只有本用户能连
+    _own["ino"] = os.stat(sock_path).st_ino
     srv.listen(8)
     _write_status(status_path)
     threading.Thread(target=read_loop, args=(sock_path, status_path), daemon=True).start()

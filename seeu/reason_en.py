@@ -8,6 +8,64 @@ import re
 
 # (中文片段, 英文)。顺序无所谓,用的时候按中文长度从长到短换。
 PHRASES = [
+    ("给了 tab,但 tab 只对浏览器有用,这个 App 不是浏览器:没用上,键照常发给了这个 App",
+     "tab was given, but tab only applies to browsers and this app isn't one: it was ignored and the key went to this app as usual"),
+    ("这个输入框所在的窗口被同一个 App 的另一个窗口盖着,框里有选中的字:直接写会把选中的字换掉,没写。请用户把那个窗口挪开或切到前面再试",
+     "This field's window is covered by another window of the same app, and the field has selected text: writing directly would replace it, so nothing was written. Ask the user to move that window away or bring this one to the front, then try again"),
+    ("这个输入框所在的窗口被同一个 App 的另一个窗口盖着,SeeU 用辅助功能直接把字接在了框里原有文字的末尾(没按键,读回来核对过)",
+     "This field's window is covered by another window of the same app, so SeeU appended the text to the end of what's already in the field via Accessibility (no key presses; read back and verified)"),
+    ("网页里打字走 seeu_type 的网页那条路,这里不写", "Typing on web pages goes through seeu_type's web route; nothing was written here"),
+    ("辅助功能写入", "accessibility write"),
+    ("这个输入框所在的窗口被同一个 App 的另一个窗口盖着,点不了它(会点进上面那个窗口)。要往里写字就用 seeu_type 带 target(这个框的编号),SeeU 会直接把字写进去",
+     "This field's window is covered by another window of the same app, so it can't be clicked (the click would land in the window on top). To write into it, use seeu_type with target (this field's number); SeeU will write the text straight into it"),
+    ("这个输入框所在的窗口被同一个 App 的另一个窗口盖着,而这个框不支持用辅助功能直接写入,没写。请用户把那个窗口挪开或切到前面再试",
+     "This field's window is covered by another window of the same app, and the field doesn't accept text written directly via Accessibility; nothing was written. Ask the user to move that window away or bring this one to the front, then try again"),
+    ("这个输入框所在的窗口被同一个 App 的另一个窗口盖着,SeeU 用辅助功能直接把字写进了框里现在的光标处(没按键,读回来核对过)",
+     "This field's window is covered by another window of the same app, so SeeU wrote the text straight into the field at its current cursor position via Accessibility (no key presses; read back and verified)"),
+    ("这个输入框所在的窗口被同一个 App 的另一个窗口盖着,SeeU 用辅助功能直接写了,但读回来对不上(可能这个框不认这种写法,或只写进去一部分);先 see 看一眼再决定",
+     "This field's window is covered by another window of the same app; SeeU wrote into it directly via Accessibility, but reading it back didn't match (the field may not accept this, or only part went in); call seeu_see before deciding"),
+    ("回车要按键,会按进上面那个窗口,没按", "Return needs a key press, which would land in the window on top, so it wasn't pressed"),
+    ("这个输入框现在没被盖着了(或认不出了),先 see 再按编号打字", "This field isn't covered any more (or can't be recognized); call seeu_see, then type by number again"),
+    # —— (镜像菜单、系统设置语言、菜单快捷键、浏览器辅助功能打字、窗口换了、密码输入状态、漏翻的老句子)
+    ("镜像菜单「主屏幕」没按成,没回到主屏:", "The iPhone Mirroring menu item “Home Screen” didn't work, so it did not go home: "),
+    ("回主屏", "go to the home screen"), ("开 Spotlight(画面没变)", "open Spotlight (the screen didn't change)"),
+    ("打不进搜索框,也没找到搜索框", "couldn't type into the search box and couldn't find it either"),
+    ("点过搜索框还是打不进字", "tapped the search box but still couldn't type into it"),
+    ("回车后还在 Spotlight", "still in Spotlight after pressing Return"),
+    ("系统语言不是简体中文或英文,SeeU 认不出系统设置现在开着哪一页(可能是隐私与安全性),系统设置整个不碰",
+     "The system language is neither Simplified Chinese nor English, so SeeU can't tell which System Settings page is open (it may be Privacy & Security); System Settings is off-limits entirely"),
+    ("这个控件所在的窗口被同一个 App 的另一个窗口盖着:按位置点会点进上面那个窗口,SeeU 只能用辅助功能直接按它,但这个控件不支持直接按下,没点。请用户把那个窗口挪开或切到前面,或改用菜单(menu)/ 快捷键(press)",
+     "This control's window is covered by another window of the same app: clicking by position would land in the window on top, so SeeU can only press it directly via Accessibility, but this control doesn't support that; nothing was clicked. Ask the user to move that window away or bring this one to the front, or use a menu (seeu_menu) / shortcut (seeu_press)"),
+    ("这个控件所在的窗口被同一个 App 的另一个窗口盖着:用辅助功能直接按没成功,按位置点会点进上面那个窗口,所以没点。请用户把那个窗口挪开或切到前面,或改用菜单(menu)/ 快捷键(press)",
+     "This control's window is covered by another window of the same app: pressing it directly via Accessibility didn't work, and clicking by position would land in the window on top, so nothing was clicked. Ask the user to move that window away or bring this one to the front, or use a menu (seeu_menu) / shortcut (seeu_press)"),
+    ("这个控件所在的窗口被同一个 App 的另一个窗口盖着:长按只能按位置做,会按进上面那个窗口,没做。请用户把那个窗口挪开或切到前面再试",
+     "This control's window is covered by another window of the same app: a long press works by position and would land in the window on top, so it wasn't done. Ask the user to move that window away or bring this one to the front, then try again"),
+    ("这个控件所在的窗口被同一个 App 的另一个窗口盖着,只用辅助功能直接按了它(没按位置点,免得点进上面那个窗口);画面几乎没变,先 see 看一眼再决定要不要再点",
+     "This control's window is covered by another window of the same app, so SeeU only pressed it directly via Accessibility (not by position, which would land in the window on top); the screen barely changed — call seeu_see before deciding whether to tap again"),
+    ("给了 tab,但这条路线指定不了标签页:键发给了浏览器窗口当前显示的那个标签页(不一定是 tab 指的那个),先 see 核对",
+     "tab was given, but this route can't target a tab: the key went to the tab currently shown in the browser window (maybe not the one tab points to); check with seeu_see"),
+    ("这个菜单项的快捷键是「", "This menu item's shortcut is “"),
+    ("」,是危险操作,SeeU 不点(这一步请你自己来)", "”, a dangerous action, so SeeU won't click it (please do this step yourself)"),
+    ("写值没写进去,把光标放进这个输入框也没成功;SeeU 没打字,先 see 再点一下这个框重试",
+     "Setting the value didn't work and putting the cursor into this field failed too; SeeU typed nothing. See first, then tap the field and try again"),
+    ("这是密码框,SeeU 不往里打字(这一步请你自己来)", "This is a password field, so SeeU won't type into it (please do this step yourself)"),
+    ("上次看的窗口已经换了,先 see 一次", "The window you last looked at has been switched; call seeu_see again first"),
+    ("系统处于密码输入状态,是", "macOS is in secure password-input mode, turned on by "),
+    ("开着的,SeeU 现在不打字(防把字打进密码框)。多半是它里面的光标停在密码框里:关掉那个密码框或在它里面点别处就好;它是终端的话,关掉终端菜单里的「安全键盘输入」",
+     ", so SeeU won't type now (so nothing lands in a password box). Usually its cursor is sitting in a password box: close that box or click elsewhere in it; "
+     "if it is a terminal, turn off “Secure Keyboard Entry” in the terminal's menu"),
+    ("目标应用的弹窗变了(跟 see 时不一样),不点,先 see 一次", "The app's dialog changed (it isn't the one from seeu_see), so SeeU didn't click; call seeu_see first"),
+    ("」会清掉废纸篓,SeeU 不点(这一步请你自己来)", "\" would empty the Trash, so SeeU won't click it (please do this step yourself)"),
+    ("AI 问你时答应就行;也可以终端 ", "say yes when the AI asks; or in Terminal "),
+    ("后台打了,但这个 App 的输入框读不到字、画面上也没认出来(可能已经打进去,也可能没点进输入框)。先 see 看一眼:字在就别重打;不在就先点一下输入框再打",
+     "Typed in the background, but this app's field text can't be read and the text wasn't recognized on screen either (it may have gone in, or the field may not have been focused). "
+     "See first: if the text is there, don't retype; if not, tap the field first, then type"),
+    ("允许名单正被别的程序改着,等了几秒还没好,没改;过一会儿再试",
+     "Another program is changing the allow list; gave up after a few seconds without changing it, try again shortly"),
+    ("清倒废纸篓", "Empty Trash"), ("清倒", "Empty"),
+    ("这是系统授权弹窗", "This is a system permission prompt "), ("这是管理员密码框", "This is the administrator password box "),
+    ("这是「来自互联网的 App 要打开吗」确认框", "This is the “open an app downloaded from the internet?” confirmation "),
+    ("这是辅助功能授权提示", "This is the accessibility permission prompt "), ("这是指纹 / 密码确认", "This is a Touch ID / password confirmation "),
     # —— 网页壳 App 认字看密码框
     ("画面上有密码输入框(认到「", "A password input box is on screen (read \u201c"),
     ("」),SeeU 不往里打字(这一步请你自己来)", "\u201d), so SeeU won't type into it (please do this step yourself)"),
@@ -16,7 +74,7 @@ PHRASES = [
     ("」这类字样,可能弹着登录 / 密码框;这个 App 查不了光标在不在里面,先 see 看一眼,是密码框就请用户自己来",
      "\u201d on screen, so a login / password box may be open; SeeU can't tell whether the cursor is in it in this app. See first; if it's a password box, ask the user to do it"),
     ("画面上有「", "The screen shows \u201c"),
-    # —— 复查后补
+    # —— 补充
     ("键盘焦点不在「", "The keyboard focus isn't in the \u201c"),
     ("」这个窗口里(现在在「", "\u201d window (it is now in \u201c"),
     ("」),SeeU 没按,免得按到别的窗口;先点一下「", "\u201d). SeeU didn't press the key, so it can't land in another window; first tap the spot that needs the key in \u201c"),
@@ -86,7 +144,7 @@ PHRASES = [
     ("开起来了,但还没看到它的窗口。等一两秒再 seeu_see 看看", " has started but no window is visible yet. Wait a second or two, then call seeu_see"),
     ("已在后台打开 ", "opened in the background: "), ("(没拉到前台)。接下来用 seeu_see 看它的画面", " (not brought to the front). Next, call seeu_see on it"),
     ("(新版 macOS 英文界面里「辅助功能」叫 Device Control and Data Access)", "(Accessibility is called “Device Control and Data Access” in newer macOS)"),
-    # —— 千问实测:input_guard 让路的原话没收录,只换了「操作」→「用户正在operating电脑」
+    # —— 千问:input_guard 让路的原话没收录,只换了「操作」→「用户正在operating电脑」
     ("用户正在操作电脑(", "the user is using the computer ("), ("),停下交还给用户", "), stopping and handing control back to the user"),
     ("s 前有鼠标/键盘动静", "s ago there was mouse/keyboard activity"),
     ("用户还在用电脑(", ", the user is still using the computer ("), ("),停手", "), stopped"),
@@ -97,9 +155,11 @@ PHRASES = [
     ("这个窗口的截图现在不可信:", "this window's screenshot can't be trusted right now: "),
     ("它整个被别的窗口盖住了,Chrome / Electron 这类程序被盖住时不重画",
      "it is completely covered by other windows, and Chrome / Electron apps stop repainting while covered"),
+    (";这类 App 的列表里多半也读不到输入框里的字,核对不了 —— 别急着按回车 / 发送,先请用户切到那个桌面(或把窗口挪到当前桌面)再 see 确认",
+     "; this kind of app usually doesn't show the text of its input box in the list either, so it can't be checked — don't press Return / send yet; ask the user to switch to that desktop (or move the window to the current one) and see again to confirm"),
     ("它不在当前桌面上(在别的桌面、缩进了程序坞,或被隐藏了),Chrome / Electron 这类程序这时不重画",
      "it is not on the current desktop (on another desktop, minimized to the Dock, or hidden), and Chrome / Electron apps stop repainting then"),
-    ("。按截图位置操作会照着旧画面点到别的东西(实测:页面已经变了,截图 20 秒没变),SeeU 没做。",
+    ("。按截图位置操作会照着旧画面点到别的东西(页面已经变了,截图 20 秒没变),SeeU 没做。",
      ". Acting on a screenshot position would hit the old picture and land on something else (tested: the page had changed but the screenshot stayed the same for 20 seconds), so SeeU did nothing. "),
     ("改用 see 列表里的编号、菜单(menu)或快捷键(press);都不行的话,请用户",
      "Use a number from the seeu_see list, a menu (seeu_menu) or a shortcut (seeu_press) instead; if none of those works, ask the user to "),
@@ -153,7 +213,7 @@ PHRASES = [
     ("用户正在用电脑,SeeU 先不借鼠标(等用户停手再试):", "the user is using the computer, so SeeU is not borrowing the mouse right now (try again when they stop): "),
     ("没核实到字打进去,所以没按回车(先 see 看一眼,字在就单独按一次回车)",
      "the text could not be verified, so Return was not pressed (see first; if the text is there, press Return separately)"),
-    # —— 按键核对复查
+    # —— 按键核对
     ("」所在 App 的窗口(App 可能正卡着),认不出键会进哪个窗口,SeeU 没按;等几秒先 see 看一眼再试;一直这样就告诉用户这个 App 可能卡住了(别改成只写 App 名按:App 醒过来键会进当时的窗口)",
      "\u201d: its app's windows can't be read (the app may be hanging), so it's unclear which window the key would land in. SeeU didn't press; wait a few seconds, see, then try again; if it stays like this, tell the user the app may be hung (don't switch to pressing with just the app name: when the app wakes up the key lands in whatever window is focused then)"),
     ("按键前读不到「", "before pressing: \u201c"),
@@ -416,6 +476,7 @@ PATTERNS = [
     (r"(\S+) ([\d.]+) 秒没拉起来", r"\1 didn't start within \2 s"),
     (r"(\S+) ([\d.]+) 秒没回话", r"\1 got no reply within \2 s"),
     (r"(\S+) ([\d.]+) 秒没退出", r"\1 didn't quit within \2 s"),
+    (r"镜像钉不成基准尺寸 (\d+)×(\d+)\(现在 (\d+)×(\d+),", r"iPhone Mirroring couldn't be set to the base size \1×\2 (now \3×\4, "),
 ]
 _ORDER = sorted(PHRASES, key=lambda p: len(p[0]), reverse=True)
 _PUNCT = str.maketrans({"，": ", ", "。": ". ", "；": "; ", "：": ": ", "、": ", ", "（": " (", "）": ")", "「": " \"", "」": "\" ",
@@ -425,8 +486,23 @@ _CJK = re.compile(r"[一-鿿]")
 
 def to_en(text):
     """把一段结果文字里认得的中文换成英文;没有中文就原样返回。"""
-    if not isinstance(text, str) or not _CJK.search(text):
+    if not isinstance(text, str):
         return text
+    if not _CJK.search(text):                                  # 纯英文也要去掉隔离符
+        return text.replace("\u2068", "").replace("\u2069", "")
+    # ⁨…⁩ 包着的是屏幕 / 页面上的原文(act.SCREEN_SECRET 等),先挪开、最后原样放回(去掉隔离符)
+    kept = []
+
+    def _keep(m):
+        kept.append(m.group(1))
+        return f"\x00{len(kept) - 1}\x00"
+    text = re.sub("⁨(.*?)⁩", _keep, text, flags=re.S)
+    if kept:
+        return re.sub("\x00(\\d+)\x00", lambda m: kept[int(m.group(1))] if int(m.group(1)) < len(kept) else "", _to_en(text))
+    return _to_en(text)
+
+
+def _to_en(text):
     for pat, rep in PATTERNS:
         text = re.sub(pat, rep, text)
     for zh, en in _ORDER:

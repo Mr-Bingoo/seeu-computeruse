@@ -50,7 +50,7 @@ def ocr(path, box=None, langs=('zh-Hans', 'en')):
     with objc.autorelease_pool():
         req = VNRecognizeTextRequest.alloc().init()
         req.setRecognitionLevel_(0)          # 0 = accurate
-        # 元素也要转成系统字符串:只转外层,里面的 str 仍是 Python 代理(SeeU 复查查出)
+        # 元素也要转成系统字符串:只转外层,里面的 str 仍是 Python 代理
         req.setRecognitionLanguages_(NSArray.arrayWithArray_([NSString.stringWithString_(str(l)) for l in langs]))
         req.setUsesLanguageCorrection_(True)
 
