@@ -624,6 +624,13 @@ def session(h, tab=None, match=None):
 def _check(h):
     from seeu import bgclick as bg, safety
     hit = bg.CALLED_OUT.get(h.pid)
+    if not hit:          # 本进程内存没记,再查 stealth 的记录文件(跨进程、带进程号核对)
+        try:
+            from seeu import stealth
+            if stealth.called_out_pid(h.pid, h.app):
+                hit = bg.CALLED_OUT[h.pid] = (h.app, time.time())
+        except Exception:
+            pass
     if hit:
         raise CDPError(f"卡在:操作 {h.app} 原因:{h.app} 被叫到桌面上了(你可能正在看它),SeeU 已停手 "
                        f"怎么办:看完运行 {h.restart_cmd} 重开", "called_out")
@@ -739,14 +746,27 @@ def _not_terminal(h, s):
 #   _FW_WORD 要独立成词(前后不挨着字母):短词和容易撞的词(auth 撞 author、pay 撞 payload、card 撞 discard、log in 撞 blog index…);
 #   _FW_ANY  出现就算:够长、不容易撞的词和中文。
 #   地址只看主机名 + 路径:问号后面常带着本页网址(评论框、播放器的 origin=…),本页地址里有 password / pay 会把无关的框全拦了。
+# 词表调整:误拦 —— 单独的 card(推特卡片)、路径 /account/、secure. 开头的主机、allow="payment"(很多播放器都带);
+#   漏拦 —— register、PIN、passkey / WebAuthn、braintreegateway、cardinalcommerce(3DS 验证)。
+#   card 只认带上下文的(card number / cardFrame / card-element…);account 只认当主机名开头(accounts.google.com);
+#   secure 只认 securecode / secure-pay / secure login 这类;allow 里去掉 payment,留下 publickey-credentials(通行密钥)
+# 补漏 —— 3DS 验证页(secure5.arcot.com/acspage、secure.payu.com:acs / acspage / threeds / 3d-secure /
+#   challenge-frame、payu)、card-iframe / sq-card-iframe(card 后缀认 i?frames?)、只叫 card 的框(Chargebee,见 _SECRET_JS 整名比对);
+#   修误拦 —— pin 要带后缀,或单独成词且前后不挨着 /(pinterest 的 /pin/ 不算,「Enter PIN」照拦)。
 _FW_WORD = (r"log[-_ ]?[io]n|sign[-_ ]?(?:in|on|up)|auth(?:n|z|enticat\w*|oriz\w*)?|otp|sso|2fa|mfa|3ds|cvc|cvv"
-            r"|pay(?:ments?|pal|s)?|accounts?|challenge|cards?|card[-_ ]?number|bank\w*|identity")
-_FW_ANY = (r"pass(?:word|wd|code|phrase)|pwd|oauth|verif|captcha|secure|checkout|billing|credit[-_ ]?card"
+            r"|pay(?:ments?|pal|s|u)?|accounts?(?=\.)|challenge(?:[-_ ]?i?frames?)?|bank\w*|identity|regist(?:er|ration)"
+            r"|acs|acspage|threeds|three[-_ ]?d[-_ ]?secure"
+            r"|card[-_ ]?(?:numbers?|num|no|i?frames?|fields?|elements?|inputs?|forms?|details|holder|data|info|verification)"
+            r"|pin[-_ ]?(?:code|pad|entry|input|number)")
+_FW_ANY = (r"pass(?:word|wd|code|phrase|key)|pwd|oauth|verif|captcha|checkout|billing|credit[-_ ]?card"
+           r"|secure[-_ ]?(?:code|pay\w*|checkout|log[-_ ]?in|sign[-_ ]?in|auth\w*|card)|webauthn|publickey[-_ ]credentials"
+           r"|braintree|cardinalcommerce|stripe|adyen|arcot|3d[-_ ]?secure"
            r"|(?:ali|wechat|apple|google|union)[-_ ]?pay"
            # 连写的名字(ptlogin_iframe、weblogin、loginframe)原来全漏;驼峰(loginIframe、paymentFrame)在判断前先拆开
            r"|[a-z]login(?![a-z])|(?:^|[^a-z])login(?:i?frame|form|box|page|dialog|modal|popup|widget|wrap)|passport|cashier|tenpay"
            r"|密码|密碼|登录|登入|登錄|验证|驗證|认证|認證|口令|支付|付款|收银|银行|銀行|信用卡|卡号|卡號|账号|帐号|賬號|帳號")
-_FRAME_WORDS = "(?:^|[^a-z])(?:" + _FW_WORD + ")(?![a-z])|" + _FW_ANY
+# 单独的 PIN(「Enter PIN」)照拦;前后挨着 / 的不算(pinterest 的 /pin/123)
+_FRAME_WORDS = "(?:^|[^a-z])(?:" + _FW_WORD + ")(?![a-z])|(?:^|[^a-z/])pin(?![a-z/])|" + _FW_ANY
 SECRET_FRAME = "别的网站嵌进来的密码 / 支付框(里面看不清)"
 SECRET_DEEP = "嵌套太深、看不清是什么的框"
 _SECRET_JS = ("(function(){var W=/" + _FRAME_WORDS + "/i,e=document.activeElement,n=0;"
@@ -757,9 +777,10 @@ _SECRET_JS = ("(function(){var W=/" + _FRAME_WORDS + "/i,e=document.activeElemen
               "if(g==='IFRAME'||g==='FRAME'){var d=null;try{d=e.contentDocument}catch(x){}"
               "if(d&&d.activeElement){e=d.activeElement;continue;}"
               "var u='';try{var U=new URL(e.src);u=U.hostname+' '+U.pathname}catch(x){}"
-              "var s=[e.title,e.name,e.id,u,e.getAttribute('allow'),e.getAttribute('aria-label')].join(' ')"
+              "var s=[e.title,e.name,e.id,u,(e.getAttribute('allow')||'').replace(/payment[^;]*/gi,''),e.getAttribute('aria-label')].join(' ')"
               ".replace(/([a-z0-9])([A-Z])/g,'$1 $2');"
-              "return W.test(s)?'" + SECRET_FRAME + "':'';}"
+              "var c=[e.title,e.name,e.id,e.getAttribute('aria-label')].some(function(v){return /^\\s*card\\s*$/i.test(v||'')});"
+              "return (c||W.test(s))?'" + SECRET_FRAME + "':'';}"
               "break;}"
               "if(!e)return '';var t=(e.type||'').toLowerCase(),"
               "a=(e.getAttribute&&e.getAttribute('autocomplete')||'').toLowerCase();"

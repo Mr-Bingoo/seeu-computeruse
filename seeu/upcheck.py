@@ -187,10 +187,13 @@ def maybe_check():
 def how_to_update():
     """按装法说怎么更新。"""
     try:
-        from seeu.where import as_plugin
-        plugin = as_plugin()
+        from seeu.where import as_plugin, as_pip
+        plugin, pip = as_plugin(), as_pip()
     except Exception:   # noqa: BLE001
-        plugin = False
+        plugin = pip = False
+    if pip:     # PyPI 装的
+        return ("跟 AI 说「更新 SeeU」;或照装法自己更新:客户端里填 uvx seeu-computeruse@latest 的重开客户端即可,"
+                "没写 @latest 的先运行 uv cache clean seeu-computeruse 再重开;uv tool / pipx 装的运行 uv tool upgrade / pipx upgrade seeu-computeruse")
     if plugin:
         return ("跟 AI 说「更新 SeeU」;或在 Claude Code 运行 claude plugin update seeu、"
                 "Codex 运行 codex plugin marketplace upgrade seeu-computeruse,再新开一个会话")
@@ -215,6 +218,9 @@ def notice():
 def how_en(n=None):
     """英文的「怎么更新」(按装法,同 how_to_update)。"""
     how = (n or {}).get("how") or how_to_update()
+    if "uv cache clean" in how:     # PyPI 装的(英文原来只认插件版 / git 版,会叫人跑 python3 -m seeu update)
+        return ("tell the AI \"update SeeU\"; if your client runs uvx seeu-computeruse@latest just restart it, otherwise run "
+                "uv cache clean seeu-computeruse (uv tool / pipx: uv tool upgrade / pipx upgrade seeu-computeruse), then restart the AI app")
     return ("tell the AI \"update SeeU\", or run claude plugin update seeu (Claude Code) / "
             "codex plugin marketplace upgrade seeu-computeruse (Codex), then start a new session") if "plugin" in how \
         else f"tell the AI \"update SeeU\", or run {_py()} -m seeu update"

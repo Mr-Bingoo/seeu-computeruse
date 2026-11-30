@@ -1,0 +1,58 @@
+# PyPI package: `uvx seeu-computeruse` starts SeeU's MCP server.
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "seeu-computeruse"
+dynamic = ["version"]
+description = "Background computer use for your own computer: an MCP server that lets AI see app windows, click, type and scroll without taking your mouse."
+readme = "docs/README-pypi.md"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{ name = "@Mr_Bingoo" }]
+requires-python = ">=3.9"
+keywords = ["mcp", "computer-use", "automation", "accessibility", "macos", "windows"]
+classifiers = [
+    "Operating System :: MacOS",
+    "Operating System :: Microsoft :: Windows",
+    "Programming Language :: Python :: 3",
+    "Topic :: Desktop Environment",
+]
+dependencies = [
+    # macOS: the system Python 3.9 needs pyobjc < 12 (see seeu/deps.py)
+    'pyobjc-core<12; sys_platform == "darwin" and python_version < "3.10"',
+    'pyobjc-framework-Cocoa<12; sys_platform == "darwin" and python_version < "3.10"',
+    'pyobjc-framework-Quartz<12; sys_platform == "darwin" and python_version < "3.10"',
+    'pyobjc-framework-ScreenCaptureKit<12; sys_platform == "darwin" and python_version < "3.10"',
+    'pyobjc-framework-CoreMedia<12; sys_platform == "darwin" and python_version < "3.10"',
+    'pyobjc-framework-Cocoa; sys_platform == "darwin" and python_version >= "3.10"',
+    'pyobjc-framework-Quartz; sys_platform == "darwin" and python_version >= "3.10"',
+    'pyobjc-framework-ScreenCaptureKit; sys_platform == "darwin" and python_version >= "3.10"',
+    'pyobjc-framework-CoreMedia; sys_platform == "darwin" and python_version >= "3.10"',
+    'opencv-python-headless; sys_platform == "darwin"',
+    'numpy; sys_platform == "darwin"',
+    'comtypes; sys_platform == "win32"',
+]
+
+[project.urls]
+Homepage = "https://github.com/Mr-Bingoo/seeu-computeruse"
+Changelog = "https://github.com/Mr-Bingoo/seeu-computeruse/blob/main/CHANGELOG.en.md"
+Issues = "https://github.com/Mr-Bingoo/seeu-computeruse/issues"
+
+[project.scripts]
+seeu-computeruse = "seeu.entry:mcp"
+seeu = "seeu.entry:cli"
+
+[tool.setuptools.dynamic]
+version = { file = "seeu/VERSION" }
+
+[tool.setuptools.packages.find]
+include = ["seeu*", "seeu_lib*"]
+exclude = ["seeu.web.testpages*"]
+
+[tool.setuptools.package-data]
+"*" = ["**/*"]
+
+[tool.setuptools.exclude-package-data]
+"*" = ["**/__pycache__/*", "**/*.pyc", "**/.DS_Store", "SeeU.app/**", "launcher/SeeU.app/**", "testpages/**", "web/testpages/**"]

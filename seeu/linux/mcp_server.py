@@ -156,12 +156,15 @@ TOOLS = [
     _tool("seeu_allow_site", "Add a website to SeeU's allow list. Only after you asked the user in this chat and they agreed; "
           "user_said = their reply, word for word.", {"url": {"type": "string"}, "user_said": {"type": "string"}},
           ("url", "user_said")),
-    _tool("seeu_manage", "Only after asking the user in this chat (user_said = their reply): action=show_browser opens SeeU's "
+    _tool("seeu_manage", "Only after asking the user in this chat (user_said = their reply; not needed for isee_off): "
+          "action=show_browser opens SeeU's "
           "browser as a normal window so the user can sign in to a site themselves; action=hide_browser closes it and goes back "
-          "to invisible (the login is kept); action=update_check turns SeeU's automatic update check on or off (value = on / off).",
-          {"action": {"type": "string", "enum": ["show_browser", "hide_browser", "update_check"]},
-           "value": {"type": "string", "description": "For update_check: on or off"},
-           "user_said": {"type": "string"}}, ("action", "user_said")),
+          "to invisible (the login is kept); action=update_check turns SeeU's automatic update check on or off (value = on / off); "
+          "action=borrow_mouse sets borrowing the real mouse/keyboard when the background can't do a step (value = on / ask / off); "
+          "action=isee_off turns I See mode off (only the user turns it on, with the I See button on the SeeU overlay).",
+          {"action": {"type": "string", "enum": ["show_browser", "hide_browser", "update_check", "borrow_mouse", "isee_off"]},
+           "value": {"type": "string", "description": "For update_check: on or off; for borrow_mouse: on, ask or off"},
+           "user_said": {"type": "string"}}, ("action",)),
 ]
 
 # 给 AI 的原因转英文:Linux 版新写的原因(长的先换);没收录的原样留中文,再过一遍 Mac 版的 to_en
@@ -253,6 +256,20 @@ LINUX_PHRASES = [
     ("这是屏幕位置。", "that is a screen position; "), ("后台按「", "pressing \""), ("」做不到。", "\" in the background isn't possible; "),
     ("」没有能直接按的动作。", "\" has no action SeeU can trigger directly; "),
     ("这是密码框,SeeU 不往里写", "this is a password field, SeeU won't type into it"),
+    # 新加的句子
+    ("这是新密码框,SeeU 不往里写", "this is a new-password field, SeeU won't type into it"),
+    ("这是验证码框,SeeU 不往里写", "this is a verification-code field, SeeU won't type into it"),
+    ("这是银行卡框,SeeU 不往里写", "this is a bank-card field, SeeU won't type into it"),
+    ("Shift+Delete 会永久删除(不进回收站),SeeU 不按", "Shift+Delete deletes permanently (skipping the trash), SeeU won't press it"),
+    # 编辑器里拦 Shift+Delete
+    ("代码编辑器的文件树里 Shift+Delete 是永久删除(不进回收站),SeeU 在编辑器里都不按;要剪切整行请改用 Ctrl+X",
+     "in a code editor's file tree Shift+Delete deletes permanently (skipping the trash), so SeeU won't press it in editors; "
+     "to cut a line use Ctrl+X instead"),
+    ("Alt+Tab / Alt+Esc 会切换程序窗口,SeeU 不按", "Alt+Tab / Alt+Esc switches windows, SeeU won't press it"),
+    ("这一页没有能对上的编号清单(还没 see 过,或上一步动过以后清单已作废);先 see 一次再按编号操作",
+     "there's no numbered list for this page to match (it hasn't been seen yet, or the list expired after the last action); "
+     "call seeu_see first, then act by number"),
+    ("没有焦点在输入框上", "no text field has focus"), ("滚动条改了没动", "the scrollbar didn't take the new position"),
     ("」不是能写字的框", "\" is not a field you can type into"),
     ("这个输入框不让辅助功能接口写字(Chrome、Electron 这一类在 Linux 上都这样)。网页请用 SeeU 专用浏览器(第 2 段);用户自己开着的这类程序要借键盘(第 3 段)",
      "this field doesn't accept text through the accessibility interface (Chrome and Electron apps are like that on Linux). "
@@ -334,6 +351,9 @@ LINUX_PHRASES = [
      "the SeeU GNOME helper isn't installed: the user should run python3 -m seeu check --fix, then log out and back in once"),
     ("「扩展」总开关关着,SeeU 的 GNOME 小插件没启用:在「扩展」App 里打开总开关(或运行 python3 -m seeu 检查 --fix;打开后你装的其他扩展也会跟着启用)",
      "the Extensions master switch is off, so SeeU's GNOME helper isn't enabled: turn the switch on in the Extensions app (or run python3 -m seeu check --fix; your other extensions will be enabled too)"),
+    # 总开关关着、SeeU 自己也关着
+    ("另外 SeeU 自己在「扩展」App 里也是关着的,打开总开关后还要把 SeeU 打开(检查 --fix 会两样一起打开)",
+     "SeeU itself is also turned off in the Extensions app, so after turning the master switch on, turn SeeU on too (check --fix turns both on)"),
     ("SeeU 的 GNOME 小插件被关掉了:在「扩展」App 里把 SeeU 打开(或运行 python3 -m seeu 检查 --fix)",
      "the SeeU GNOME helper is turned off: turn SeeU on in the Extensions app (or run python3 -m seeu check --fix)"),
     ("SeeU 的 GNOME 小插件还没加载:装好后要注销重新登录一次;已经重新登录过的话,看「扩展」App 里它有没有报错",
@@ -580,13 +600,18 @@ def do_windows(a):
     return ["\n".join(out) or "(no windows)"], False
 
 
+SECRET_EN = {"密码框": "password field", "新密码框": "new-password field", "验证码框": "verification-code field",
+             "银行卡框": "bank-card field"}
+
+
 def _describe(items):
     """给 AI 的清单:控件类型用 AT-SPI 原本的英文名(命令行那份 act.describe 是中文的)。"""
     out = []
     for it in items:
         el = it.get("el") or {}
         role = el.get("role") or ("recognized text" if it.get("kind") == "ocr" else it.get("role", ""))
-        flag = "  [password field]" if it.get("password") else (
+        # 验证码框、新密码框、银行卡框照种类标
+        flag = f"  [{SECRET_EN.get(el.get('secret'), 'password field')}]" if it.get("password") else (
             ("  [writable]" if el.get("writable", True) else "  [field — can't write in the background]") if it.get("editable") else "")
         out.append(f"{it['id']:>3}. {role}  {it['text']}  ({it['x']:.0f},{it['y']:.0f}){flag}")
     return "\n".join(out)
@@ -760,7 +785,11 @@ def do_web_open(a):
 
 
 def do_web_tabs(a):
-    return [json.dumps(_w().tabs(), ensure_ascii=False, indent=1)], False
+    v = _w().tabs_view()         # 名单外的标签页只给个数(照 Mac / Windows)
+    out = json.dumps(v["tabs"], ensure_ascii=False, indent=1)
+    if v["hidden"]:
+        out += f"\n(+{v['hidden']} tab(s) on sites that are not on SeeU's allow list — not shown)"
+    return [out], False
 
 
 def do_web_read(a):
@@ -805,8 +834,14 @@ def do_allow_site(a):
 
 
 def do_manage(a):
-    said = _said(a)
     act_ = a.get("action")
+    if act_ == "isee_off":                          # 关 I See 只往更安全的方向改,不用先问(同 Mac 版 NO_ASK)
+        from seeu import isee
+        isee.off()
+        _log("isee_off", {}, True, 0)
+        _notice(("SeeU · I See 已关", "AI 帮你关掉了 I See 模式"), ("SeeU · I See off", "The AI turned I See mode off"))
+        return ["I See mode is off."], False
+    said = _said(a)
     if act_ == "show_browser":
         _w().show()
         _notice(("SeeU", "AI 把 SeeU 专用浏览器叫出来了,你登录完告诉 AI"), ("SeeU", "The AI showed SeeU's browser; tell the AI when you've signed in"))
@@ -829,6 +864,19 @@ def do_manage(a):
             _notice(("SeeU · 设置已改", f"AI 把「自动检查更新」改成了「{zh}」(你说的:{said[:40]})"),
                     ("SeeU · Setting changed", f"The AI turned the automatic update check {val} (you said: {said[:40]})"))
         return [f"failed: exit code {rc}" if rc else f"automatic update check is now {val} (user agreed: {said!r})"], bool(rc)
+    if act_ == "borrow_mouse":                      # 借用鼠标 开 / 问我 / 关(同 Mac 版 seeu_manage;改的是同一份设置.json)
+        val = str(a.get("value") or "").strip().lower()
+        if val not in ("on", "ask", "off"):
+            return ["failed: value must be on / ask / off"], True
+        from seeu.linux import real
+        with contextlib.redirect_stdout(io.StringIO()):
+            rc = real.settings_cmd(["borrow-mouse", val])
+        _log("borrow_mouse", {"value": val, "user_said": said}, not rc, 0)
+        if not rc:
+            zh = {"on": "开", "ask": "问我", "off": "关"}[val]
+            _notice(("SeeU · 设置已改", f"AI 把「借用鼠标」改成了「{zh}」(你说的:{said[:40]})"),
+                    ("SeeU · Setting changed", f"The AI set borrow-mouse to {val} (you said: {said[:40]})"))
+        return [f"failed: exit code {rc}" if rc else f"borrow-mouse is now {val} (user agreed: {said!r})"], bool(rc)
     return [f"unknown action: {act_}"], True
 
 
@@ -949,7 +997,9 @@ def call_tool(name, a):
             why = f"a value SeeU needed was missing ({ex}) — check this call's parameters, then call seeu_see and try again"
         else:
             why = str(ex)
-        parts, err = [f"outcome: {out}\nreason: {en(why)}" + "".join("\n" + x for x in _tell({"outcome": out, "reason": why}))], True
+        # 网页按编号没清单报的 stale 带上 code(AI 照说明「stale = 先 see」)
+        cl = "\ncode: stale" if getattr(ex, "code", None) == "stale" else ""
+        parts, err = [f"outcome: {out}{cl}\nreason: {en(why)}" + "".join("\n" + x for x in _tell({"outcome": out, "reason": why}))], True
         note = f"{type(ex).__name__}: {why}"
     else:
         note = _route_note(parts)          # 连同走的哪条路一起记

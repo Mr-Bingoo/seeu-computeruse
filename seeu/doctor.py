@@ -317,6 +317,22 @@ def main(argv=None):
         print(_t("SeeU 检查授权 · 授权对象:python3(这家客户端直接拉起 Python;SeeU 小程序不在时才会这样,建议放回 seeu/launcher/SeeU.app,授权给「SeeU」)") + "\n")
     else:
         print(_t(f"SeeU 检查授权 · 授权对象:{who or '运行这条命令的程序'}(授权给它,不是给 Python)") + "\n")
+    # PyPI(uvx)装的、客户端又是直接拉起它的(Claude 桌面版 / Code 页)→ 授权对象成了 uv / python 这种通用程序,
+    # 给它开了等于以后用它跑的什么程序都有这两项权限 → 不教用户开,改说换装法;也不替用户打开设置页
+    try:
+        from seeu.where import as_pip
+        bad_host = as_pip() and (who in ("python3", "uv", "uvx") or str(who or "").lower().startswith("python"))
+    except Exception:   # noqa: BLE001
+        bad_host = False
+    if bad_host:
+        print(("⚠️ Don't grant permissions to “{w}”: this client starts SeeU straight through uvx, so macOS would give them to "
+               "“{w}”, a general tool (anything you run with it later would get them too). In Claude (desktop app or Claude Code), "
+               "install SeeU as a plugin instead (permissions then go to Claude), or install it from GitHub as the README says. "
+               "The uvx method is meant for clients such as Raycast, Cursor and VS Code, where permissions go to the client app.\n"
+               if lang() == "en" else
+               "⚠️ 别给「{w}」开权限:这家客户端用 uvx 直接拉起 SeeU,系统会把权限记在「{w}」这个通用工具上(以后用它跑的程序都能用)。"
+               "在 Claude(桌面版、Claude Code)里请改用插件装(权限给 Claude),或照 README 从 GitHub 装;"
+               "uvx 装法适合 Raycast、Cursor、VS Code 这类客户端(权限给客户端自己)。\n").format(w=who))
     from seeu import version
     from seeu.i18n import T
     print("  " + T("ver.line", v=version.current()) + "\n")   # 报问题时一眼看出是哪版
@@ -344,6 +360,8 @@ def main(argv=None):
     if bad:
         print("\n" + _t("还缺标 ❌ 的,照那一行说的办。"))
     if not todo:
+        return 1
+    if bad_host:            # 上面已经说了别开、换装法:不列开法、不打开设置页
         return 1
     print("\n" + _t("缺的,照这样开:"))
     seen, en = set(), lang() == "en"

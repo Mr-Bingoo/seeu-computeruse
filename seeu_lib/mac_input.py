@@ -25,6 +25,16 @@ import time
 
 PARK_XY = (60, 60)            # 点完把光标甩到这里
 TRIGGER_SYNC_MAX_ROUNDS = 8   # 硬上限
+OSA_TIMEOUT_S = 5             # 每次 osascript 的硬上限(原来没有,目标 App / System Events 卡住就一直等)
+KEY_FRONT_WAIT_S = 1.5        # key_cmd 激活后等前台真变成 owner 的上限
+
+
+def _osa(script, timeout=OSA_TIMEOUT_S):
+    """跑一段 AppleScript,带超时。超时 / 起不来返回 None(不抛),调用方按"没成功"处理。"""
+    try:
+        return subprocess.run(["osascript", "-e", script], capture_output=True, text=True, timeout=timeout)
+    except (subprocess.TimeoutExpired, OSError):
+        return None
 
 
 # ---------------------------------------------------------------- 窗口
@@ -113,11 +123,10 @@ def frontmost_name():
 
 
 def frontmost_name_osa():
-    """走 System Events 查前台应用名(慢,约 0.1~0.3s,但不受上面的缓存问题影响)。"""
-    return subprocess.run(
-        ["osascript", "-e",
-         'tell application "System Events" to get name of first application process whose frontmost is true'],
-        capture_output=True, text=True).stdout.strip()
+    """走 System Events 查前台应用名(慢,约 0.1~0.3s,但不受上面的缓存问题影响)。
+    加超时,查不到返回空字符串(跟原来查不到时一样)。"""
+    r = _osa('tell application "System Events" to get name of first application process whose frontmost is true')
+    return (r.stdout or "").strip() if r is not None else ""
 
 
 def activate(owner, wait_front_s=0):
@@ -126,7 +135,7 @@ def activate(owner, wait_front_s=0):
     (用户点过别的窗口后只发 activate 不核实,第一下点击只把窗口叫到前台,没传进手机)。"""
     if same_app(frontmost_name(), owner):
         return True
-    subprocess.run(["osascript", "-e", f'tell application "{owner}" to activate'], capture_output=True)
+    _osa(f'tell application "{owner}" to activate')     # 带超时(原 subprocess.run 不限时)
     time.sleep(0.35)                 # 原 random.uniform(0.25, 0.45),SeeU 换固定值(不加随机,取中间值)
     if not wait_front_s:
         return None
@@ -139,12 +148,27 @@ def activate(owner, wait_front_s=0):
     return same_app(frontmost_name(), owner)
 
 
-def key_cmd(owner, key):
-    """先激活 owner,再按 ⌘+key(走 System Events keystroke)。"""
-    activate(owner)
-    subprocess.run(["osascript", "-e",
-                    f'tell application "System Events" to keystroke "{key}" using command down'],
-                   capture_output=True)
+def key_cmd(owner, key, front_wait_s=KEY_FRONT_WAIT_S, strict=False):
+    """先激活 owner,再按 ⌘+key(走 System Events keystroke)。
+    原来激活完不核对就按,激活没成功时 ⌘+key 落到别的程序(如 ⌘0 / ⌘+ 打进用户正在用的 App)。
+    现在激活后等前台真是 owner(最多 front_wait_s 秒),按之前再查一次;不是就不按。osascript 也加了超时。
+    返回 True = 按出去了;False = 没按(前台不是 owner / osascript 失败或超时)。
+    原来没有返回值、调用方都不看,所以默认只返回 False 不抛;strict=True 时改成抛 RuntimeError。"""
+    def fail(why):
+        if strict:
+            raise RuntimeError(f"⌘{key} 没按:{why}")
+        return False
+    if not activate(owner, wait_front_s=max(front_wait_s or 0, 0.2)):     # 传 0 时 activate 回 None,至少等 0.2 秒核一次
+        return fail(f"前台没切到「{owner}」(现在是「{frontmost_name()}」)")
+    front = frontmost_name()
+    if not same_app(front, owner):     # 等到之后、按之前再核一次(中间可能被别的程序抢走)
+        return fail(f"前台是「{front}」,不是「{owner}」")
+    r = _osa(f'tell application "System Events" to keystroke "{key}" using command down')
+    if r is None:
+        return fail("osascript 超时")
+    if r.returncode != 0:
+        return fail(f"osascript 出错:{(r.stderr or '').strip()[:200]}")
+    return True
 
 
 def trigger_paste_sync(owner, away="Finder"):
@@ -154,9 +178,9 @@ def trigger_paste_sync(owner, away="Finder"):
     ok_rounds = 0
     for i in range(TRIGGER_SYNC_MAX_ROUNDS):
         slow = i >= 4   # 前几轮抢输就放宽等待,不是无限加长
-        subprocess.run(["osascript", "-e", f'tell application "{away}" to activate'], capture_output=True)
+        _osa(f'tell application "{away}" to activate')      # 带超时
         time.sleep(1.5 if slow else 1.0)
-        subprocess.run(["osascript", "-e", f'tell application "{owner}" to activate'], capture_output=True)
+        _osa(f'tell application "{owner}" to activate')
         time.sleep(2.7 if slow else 1.8)
         if same_app(frontmost_name_osa(), owner):
             ok_rounds += 1

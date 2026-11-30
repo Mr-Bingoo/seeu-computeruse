@@ -181,9 +181,30 @@ def _launch(browser, url, wait_s, restore=False):
         before = ig.frontmost_app()
     except Exception:
         pass
-    h = _launch0(browser, url, wait_s, restore)
-    _give_front_back(before, t_start, getattr(h, "pid", None))
+    h = None
+    try:
+        h = _launch0(browser, url, wait_s, restore)
+    finally:            # 拉起到一半抛错也把前台还回去(原来只在成功时还)
+        _give_front_back(before, t_start, getattr(h, "pid", None))
     return h
+
+
+def _cleanup_failed(browser):
+    """拉起到一半失败(找不到窗口、网址被拒…)→ 把这次拉起的那份关掉,别留一个没人管的隐藏浏览器。
+    Safari 只在它还藏着(= 我们拉起的那份,开始前已确认 Safari 没在跑)时退;Chrome 只退专用配置那份。出错不再往外抛。"""
+    try:
+        if browser == "Safari":
+            if _running("Safari") and is_hidden("Safari"):
+                _osa('tell application "Safari" to quit')
+        else:
+            _quit_chrome()
+            try:
+                from seeu import cdp
+                cdp.unregister("Google Chrome")
+            except Exception:
+                pass
+    except Exception:
+        pass
 
 
 def _launch0(browser, url, wait_s, restore=False):
@@ -201,54 +222,74 @@ def _launch0(browser, url, wait_s, restore=False):
     if browser in ("Safari",):
         if _running("Safari"):
             raise StealthBusy("Safari 已经开着(多半是你在用),隐身 Safari 只给 SeeU 用,不碰它。先退出 Safari,或改用 Chrome 隐身")
-        _osa('tell application "Safari" to count windows')       # 拉起但不开窗口
-        time.sleep(2)
-        hide("Safari")
-        tab = None
-        if url:
-            from seeu import web
-            tab = web.open("Safari", url, ask=not restore)
-            if isinstance(tab, dict) and tab.get("outcome") == "refused":    # 名单外的网站现在是「先问再开」
-                raise RuntimeError(tab.get("reason") or "这个网址没打开")
-            hide("Safari")
-            # 隐身拉起的 Safari 当前标签是 Start Page,web.open 开的标签不是当前标签 → 切过去(踩过)
-            _osa(f'tell application "Safari" to set current tab of front window to (last tab of front window)')
-        mw = bg.main_window("Safari")
-        if not mw:
-            raise RuntimeError("隐身 Safari 拉起后找不到窗口(没开页面?给个 url)")
-        return Handle("Safari", mw["pid"], mw["id"], tab)
+        try:
+            return _launch_safari(url, restore)
+        except BaseException:
+            _cleanup_failed("Safari")
+            raise
     if browser in ("Chrome", "Google Chrome"):
         if _running("Google Chrome") and _chrome_pid() is None:
             raise StealthBusy("Chrome 已经开着(你自己的),SeeU 用专用配置另起一份会和它混在一起;先退出你的 Chrome")
-        os.makedirs(CHROME_PROFILE, exist_ok=True)
-        from seeu import cdp                              # 隐身 Chrome 带调试端口(随机端口、只绑本机),读写页面不用再开 Apple 事件开关
-        port = cdp._free_port()
-        args = ["open", "-n", "-j", "-g", "-a", "Google Chrome", "--args", f"--user-data-dir={CHROME_PROFILE}",
-                "--no-first-run", "--no-default-browser-check",
-                f"--remote-debugging-port={port}", "--remote-debugging-address=127.0.0.1"] + ([url] if url else [])
-        subprocess.Popen(args)
-        t0 = time.time(); pid = None
-        while time.time() - t0 < wait_s:                  # 窗口一出现就藏
-            pid = pid or _chrome_pid()
-            if pid and _has_window(pid):
-                hide("Google Chrome", tries=1, pid=pid)
-                break
-            time.sleep(0.05)
-        if pid is None:
-            raise RuntimeError("Chrome 没拉起来")
-        hide("Google Chrome")
-        t0 = time.time()
-        while not cdp._port_ok(port) and time.time() - t0 < 10:
-            time.sleep(0.3)
-        if cdp._port_ok(port):
-            cdp.register("Google Chrome", pid, port, CHROME_PROFILE)
-        else:
-            print("[SeeU] 隐身 Chrome 调试端口没开,读页面退回 Apple 事件开关那条路", file=sys.stderr)
-        mw = bg.main_window("Google Chrome")
-        if not mw:
-            raise RuntimeError("隐身 Chrome 拉起后找不到窗口(没开页面?给个 url)")
-        return Handle("Google Chrome", pid, mw["id"])
+        try:
+            return _launch_chrome(url, wait_s)
+        except BaseException:
+            _cleanup_failed("Google Chrome")
+            raise
     raise ValueError(f"不认识的浏览器 {browser}(Safari / Chrome)")
+
+
+def _launch_safari(url, restore):
+    """从 _launch0 拆出来,失败时外面统一收尾。"""
+    from seeu import bgclick as bg
+    _osa('tell application "Safari" to count windows')       # 拉起但不开窗口
+    time.sleep(2)
+    hide("Safari")
+    tab = None
+    if url:
+        from seeu import web
+        tab = web.open("Safari", url, ask=not restore)
+        if isinstance(tab, dict) and tab.get("outcome") == "refused":    # 名单外的网站现在是「先问再开」
+            raise RuntimeError(tab.get("reason") or "这个网址没打开")
+        hide("Safari")
+        # 隐身拉起的 Safari 当前标签是 Start Page,web.open 开的标签不是当前标签 → 切过去(踩过)
+        _osa(f'tell application "Safari" to set current tab of front window to (last tab of front window)')
+    mw = bg.main_window("Safari")
+    if not mw:
+        raise RuntimeError("隐身 Safari 拉起后找不到窗口(没开页面?给个 url)")
+    return Handle("Safari", mw["pid"], mw["id"], tab)
+
+
+def _launch_chrome(url, wait_s):
+    """从 _launch0 拆出来,失败时外面统一收尾。"""
+    from seeu import bgclick as bg
+    os.makedirs(CHROME_PROFILE, exist_ok=True)
+    from seeu import cdp                              # 隐身 Chrome 带调试端口(随机端口、只绑本机),读写页面不用再开 Apple 事件开关
+    port = cdp._free_port()
+    args = ["open", "-n", "-j", "-g", "-a", "Google Chrome", "--args", f"--user-data-dir={CHROME_PROFILE}",
+            "--no-first-run", "--no-default-browser-check",
+            f"--remote-debugging-port={port}", "--remote-debugging-address=127.0.0.1"] + ([url] if url else [])
+    subprocess.Popen(args)
+    t0 = time.time(); pid = None
+    while time.time() - t0 < wait_s:                  # 窗口一出现就藏
+        pid = pid or _chrome_pid()
+        if pid and _has_window(pid):
+            hide("Google Chrome", tries=1, pid=pid)
+            break
+        time.sleep(0.05)
+    if pid is None:
+        raise RuntimeError("Chrome 没拉起来")
+    hide("Google Chrome")
+    t0 = time.time()
+    while not cdp._port_ok(port) and time.time() - t0 < 10:
+        time.sleep(0.3)
+    if cdp._port_ok(port):
+        cdp.register("Google Chrome", pid, port, CHROME_PROFILE)
+    else:
+        print("[SeeU] 隐身 Chrome 调试端口没开,读页面退回 Apple 事件开关那条路", file=sys.stderr)
+    mw = bg.main_window("Google Chrome")
+    if not mw:
+        raise RuntimeError("隐身 Chrome 拉起后找不到窗口(没开页面?给个 url)")
+    return Handle("Google Chrome", pid, mw["id"])
 
 
 def _has_window(pid):
@@ -262,7 +303,7 @@ def precheck(h):
     问不到焦点(开关没开等)不拦,note 里记下。结果也写进 last_check。"""
     global last_check
     from seeu import bgclick as bg
-    if h.pid in bg.CALLED_OUT:
+    if h.pid in bg.CALLED_OUT or called_out_pid(h.pid, h.app):      # 跨进程的记录也认
         last_check = dict(ok=False, reason="called_out", note=f"{h.app} 被叫出来过,藏回去也会抢键盘,要重开")
         return False, "called_out"
     if _front() == h.app:
@@ -408,6 +449,33 @@ def was_called_out(app, hours=24):
     if not t or time.time() - t >= hours * 3600:
         return False
     return not pid or _same_proc(pid, app)
+
+
+def called_out_pid(pid, app=None, hours=24):
+    """这个进程是不是记过「被叫出来」(读记录文件,跨进程有效;原来 bgclick / cdp 只看本进程内存 bg.CALLED_OUT,
+    MCP 重启后就忘了)。返回 App 名或 None。只认记下的进程号对得上、还活着的;给了 app 且是没存进程号的旧记录,按 was_called_out 只看时间。"""
+    try:
+        d = json.load(open(CALLED_FILE, encoding="utf-8"))
+    except Exception:
+        return None
+    if not isinstance(d, dict):
+        return None
+    for name, v in d.items():
+        if app is not None and name != app:
+            continue
+        rp = v.get("pid") if isinstance(v, dict) else None
+        if rp is None:
+            if app is not None and was_called_out(name, hours):
+                return name
+            continue
+        try:
+            if int(rp) != int(pid):
+                continue
+        except (TypeError, ValueError):
+            continue
+        if was_called_out(name, hours):
+            return name
+    return None
 
 
 def _same_proc(pid, app):

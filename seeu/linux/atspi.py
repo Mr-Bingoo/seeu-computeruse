@@ -199,6 +199,23 @@ def is_password(acc, role=None):
     return False
 
 
+def secret_of(acc, role, name, pw=False):
+    """这个框是不是 SeeU 不碰的框(密码 / 新密码 / 验证码 / 银行卡),是就返回种类(中文),不是返回 None。
+    读控件属性(autocomplete、placeholder-text)和说明交给 safety.secret_kind;读不到的项当空。"""
+    from seeu.linux import safety
+    try:
+        attrs = acc.get_attributes() or {}
+    except Exception:   # noqa: BLE001
+        attrs = {}
+    try:
+        desc = acc.get_description() or ""
+    except Exception:   # noqa: BLE001
+        desc = ""
+    ac = " ".join(str(attrs.get(k) or "") for k in ("autocomplete", "autocomplete-hint", "html-autocomplete"))
+    hint = " ".join(str(attrs.get(k) or "") for k in ("placeholder-text", "placeholder", "html-id", "id", "name"))
+    return safety.secret_kind(role, pw, ac, name, desc, hint)
+
+
 def _xterm_like(acc, name):
     """可写的框是不是内嵌的 xterm.js 终端:读控件属性里的 class、名字、描述交给 safety.looks_terminal。读不到的项当空。"""
     from seeu.linux import safety
@@ -248,9 +265,15 @@ def elements(frame, origin, budget=WALK_BUDGET):
             if want and role not in SKIP_ROLES:
                 r = rect(acc, origin, thin=editable)
                 if r is not None:
+                    pw = is_password(acc, role)
+                    # 验证码框、新密码框、银行卡框也不碰(照 Mac ax.secret_kind),按名字 / 说明 / 占位字 / autocomplete 认;
+                    # 认出来的一律当密码框处理(下面打字、按键、粘贴的拦截都看 password),值不读
+                    sk = secret_of(acc, role, name, pw) if (editable or pw) and role != "terminal" else None
+                    if sk:
+                        val = "•••"
                     out.append(dict(role=role, name=name, value=val, actions=acts, editable=editable,
                                     writable=editable and "EditableText" in ifaces(acc),
-                                    password=is_password(acc, role), focused=_has(st, Atspi.StateType.FOCUSED),
+                                    password=bool(pw or sk), secret=sk, focused=_has(st, Atspi.StateType.FOCUSED),
                                     enabled=_has(st, Atspi.StateType.ENABLED) or _has(st, Atspi.StateType.SENSITIVE),
                                     rect=r, acc=acc, path=path))
             # 文字类控件下面通常只剩一堆字块,不往下走(网页段落里的链接例外)

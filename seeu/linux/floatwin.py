@@ -56,9 +56,18 @@ def _running():
         s.close()
 
 
+_serve_fail = [0.0]
+SERVE_COOLDOWN_S = 60
+
+
 def ensure_serve():
     """显示进程没起就拉起(跟调用方脱钩);SEEU_NO_WATCH=1 时不起(测试用)。小插件不在(没装 / 锁屏)也照样起,它会等。"""
-    if _off() or _running():
+    if _off():
+        return
+    if _running():
+        _serve_fail[0] = 0.0              # 起来了(哪怕是上次「没等到」的那个后来起来了)→ 放下冷却
+        return
+    if time.time() < _serve_fail[0]:      # 刚拉过没起来 → 60 秒内不再试,免得每个动作白等 4 秒(同 win/cursor.py _serve_fail)
         return
     env = dict(os.environ)
     lib = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
@@ -67,11 +76,13 @@ def ensure_serve():
         subprocess.Popen([sys.executable, "-m", "seeu.linux.floatwin", "serve"], env=env, start_new_session=True,
                          stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, close_fds=True)
     except OSError:
+        _serve_fail[0] = time.time() + SERVE_COOLDOWN_S
         return
     for _ in range(40):          # 最多等 4 秒
         if _running():
             return
         time.sleep(0.1)
+    _serve_fail[0] = time.time() + SERVE_COOLDOWN_S
 
 
 def browser(app, step="", who=None, note="", web=False, wid=0):
@@ -304,12 +315,31 @@ def serve():
         pt["cw"] = max(w_logical, pt["cw"])
         pt["ph"] = max(int(h_logical), pt["ph"])
 
+    own = {"t": 0.0}
+
+    def _sent(b, res):
+        try:
+            b.call_finish(res)
+        except Exception as ex:   # noqa: BLE001
+            # 只有「名字没了」这类才清(gnome-shell 重启换了名字等);小插件自己回的错照旧,别让每帧都重核
+            if any(k in str(ex) for k in ("ServiceUnknown", "NameHasNoOwner", "UnknownObject", "NoReply", "Disconnected")):
+                shell._OWNER[0] = None
+
     def dbus(method, sig, args):
         try:
-            bus.call(shell.NAME, shell.PATH, shell.IFACE, method, GLib.Variant(sig, args), None,
-                     Gio.DBusCallFlags.NO_AUTO_START, 1000, None, None, None)
+            # 发给核对过是 gnome-shell 的那个(同 shell._call),不直接发公共名 —— 小插件不在时别的程序占了名字也收不到任务名;
+            # 记下的名字每 5 秒重核一次,发失败就清掉
+            now = time.time()
+            if now - own["t"] > 5.0:
+                shell._OWNER[0] = None
+            dest = shell._OWNER[0]
+            if not dest:
+                dest = shell._OWNER[0] = shell._shell_owner(Gio, bus)
+                own["t"] = now
+            bus.call(dest, shell.PATH, shell.IFACE, method, GLib.Variant(sig, args), None,
+                     Gio.DBusCallFlags.NO_AUTO_START, 1000, None, _sent)
         except Exception:   # noqa: BLE001
-            pass
+            shell._OWNER[0] = None
 
     def paint(sc):
         T = F.THEMES[st["theme_now"]]
@@ -621,6 +651,8 @@ def serve():
             st["theme"], st["theme_t"] = m[1], 0.0
         elif m[0] == "quit":
             loop.quit()
+        elif m[0] == "quit_if_idle":       # 更新后换新代码 —— 按空闲自退的规矩退(显示着 / 借鼠标 / I See 开着就不退)
+            st["quit_pending"] = True       # 记一个标记(不是改时间:后面来的普通消息会把时间冲掉)
 
     # ───── 鼠标(小插件报上来的,屏幕逻辑像素)─────
     def edge_now(x, y):
@@ -789,7 +821,7 @@ def serve():
         if st["borrow"] and now > st["borrow_until"]:
             borrow_end()
         if not st["shown"]:
-            if now - st["any_msg"] > IDLE_QUIT_S and not st["borrow"] and not st["isee"]:
+            if (now - st["any_msg"] > IDLE_QUIT_S or st.get("quit_pending")) and not st["borrow"] and not st["isee"]:
                 # 空闲太久:退出(finally 里照常发隐藏、关光圈)。先再收一遍:刚好来了消息就照常处理、这次不退;
                 # 没有就马上关 socket 再退循环 —— 端口一放开,ensure_serve 就知道要重新拉起,
                 # 不会在退出收尾那一小段里把消息发给一个已经不收的进程、丢掉

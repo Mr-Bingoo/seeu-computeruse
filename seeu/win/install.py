@@ -20,12 +20,14 @@
   ② Skill 复制到 .codex\\skills\\seeu(带记号文件,移除只删带记号的)。
   ③ 试连一次。Codex 开着的话要退出再开才读得到。
 """
+import contextlib
 import json
 import os
 import re
 import shutil
 import subprocess
 import sys
+import threading
 import time
 
 from seeu_lib import home
@@ -187,13 +189,270 @@ def _save(st):
         json.dump(st, f, ensure_ascii=False, indent=1)
 
 
+# 接入状态读改写不加锁,两个窗口同时接入 / 移除会互相盖掉记录 → 整个接入 / 移除过程拿一把锁(锁文件,最多等 15 秒;
+# 超过 2 分钟没动的锁当成上次崩掉留下的,清掉)
+LOCK = STATE + ".lock"
+LOCK_WAIT_S = 15
+LOCK_STALE_S = 120
+
+
+class LockBusy(RuntimeError):
+    pass
+
+
+LOCK_HARD_S = 600       # 锁里的进程号还活着(也可能是号被别的程序重用了)也最多认 10 分钟
+
+
+def _pid_alive(pid):
+    """这个进程号还活不活:True / False,问不出 None。只读(Windows 上不用 os.kill,那会真把进程杀掉)。"""
+    try:
+        pid = int(pid)
+    except (TypeError, ValueError):
+        return None
+    if pid <= 0:
+        return None
+    if sys.platform == "win32":
+        try:
+            import ctypes
+            k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+            k32.OpenProcess.restype = ctypes.c_void_p
+            h = k32.OpenProcess(0x1000, False, pid)          # PROCESS_QUERY_LIMITED_INFORMATION
+            if not h:
+                err = ctypes.get_last_error()
+                return False if err == 87 else (True if err == 5 else None)     # 87 = 没这个进程;5 = 拒绝访问(活着)
+            try:
+                code = ctypes.c_ulong(0)
+                if not k32.GetExitCodeProcess(ctypes.c_void_p(h), ctypes.byref(code)):
+                    return None
+                return code.value == 259                    # STILL_ACTIVE
+            finally:
+                k32.CloseHandle(ctypes.c_void_p(h))
+        except Exception:   # noqa: BLE001
+            return None
+    try:
+        os.kill(pid, 0)
+        return True
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    except OSError:
+        return None
+
+
+LOCK_YOUNG_S = 12      # 进程号查无此人、但锁才建了不到这么久 → 先不清(见 _lock_stale)
+
+
+def _lock_snap(lock):
+    """锁文件此刻的样子(内容, 改动时间),读不出 None。删之前拿它比,免得删掉别人刚建的新锁。"""
+    try:
+        st = os.stat(lock)
+        with open(lock, encoding="utf-8") as f:
+            return f.read(), st.st_mtime_ns
+    except (OSError, ValueError):
+        return None
+
+
+def _lock_stale(lock, snap=None):
+    """锁文件该不该清:里面的进程号已经没了 → 清;过了 LOCK_STALE_S 而进程号问不出 / 读不出 → 清;
+    进程号还活着 → 到 LOCK_HARD_S 才清。
+    Linux 上 Flatpak 这类在别的进程号空间里跑的安装,这边查它的进程号会是「没这个进程」,
+    锁其实还活着 → 非 Windows 上进程号查无此人、锁又不到 LOCK_YOUNG_S 秒,先不清(真崩掉的过一会儿照样清)。
+    snap = _lock_snap 读到的(内容, 改动时间),不给就现读。"""
+    snap = snap or _lock_snap(lock)
+    if snap is None:
+        raise FileNotFoundError(lock)
+    text, mtime_ns = snap
+    age = time.time() - mtime_ns / 1e9
+    parts = text.split()
+    alive = _pid_alive(parts[0]) if parts else None
+    if alive is False:
+        return sys.platform == "win32" or age > LOCK_YOUNG_S
+    if alive is True:
+        # 拿着锁时心跳一直刷改动时间 → 用锁里记的开始时间算(老格式没有就照旧用改动时间)
+        try:
+            started = float(parts[2]) if len(parts) > 2 else None
+        except ValueError:
+            started = None
+        return (time.time() - started if started else age) > LOCK_HARD_S
+    return age > LOCK_STALE_S
+
+
+def _drop_stale(lock, snap):
+    """清掉判定过期的锁,只清判定时看到的那一把。原来直接删:两个等锁的同时判定过期,前一个删了旧锁、
+    建好自己的新锁,后一个跟着把这把新锁也删了,两边就都进去了。现在:删前再读一次,跟判定时一样才动手;
+    先改名成自己独有的临时名(改名是原子的,只有一个人能挪走),挪走后再核对一次,挪错了(挪成了别人的新锁)就放回去。
+    返回 True = 清掉了。"""
+    if _lock_snap(lock) != snap:
+        return False
+    tmp = f"{lock}.stale.{os.getpid()}.{os.urandom(4).hex()}"
+    try:
+        os.rename(lock, tmp)
+    except OSError:
+        return False
+    if _lock_snap(tmp) == snap:
+        try:
+            os.remove(tmp)
+        except OSError:
+            pass
+        return True
+    try:                                # 挪成了别人刚建的锁 → 放回原名(那边已经有新锁了就不放,不覆盖)
+        os.link(tmp, lock)
+    except FileExistsError:
+        pass
+    except OSError:
+        try:
+            if sys.platform == "win32":     # Windows 上改名遇到同名文件会报错,不会覆盖
+                os.rename(tmp, lock)
+                tmp = None
+        except OSError:
+            pass
+    if tmp:
+        try:
+            os.remove(tmp)
+        except OSError:
+            pass
+    return False
+
+
+GUARD_WAIT_S = 3.0      # 守门锁最多等这么久,等不到就照没有守门锁的老办法走(不卡住)
+LOCK_BEAT_S = 4.0       # 拿着锁时每隔这么久刷新一次锁文件的时间(< LOCK_YOUNG_S)
+
+
+@contextlib.contextmanager
+def _guard(lock):
+    """系统级的守门锁(Mac / Linux flock,Windows msvcrt),「查锁过期 → 清旧锁 → 建新锁」这几步同一时间只让一个人做
+    (原来两三个等锁的同时清旧锁,可能把别人刚建的新锁也清掉、两边都进去)。进程退出系统自动放;拿不到 / 不支持就不守(老办法)。"""
+    fd, held = None, False
+    try:
+        fd = os.open(lock + ".guard", os.O_CREAT | os.O_RDWR)
+        t0 = time.time()
+        while time.time() - t0 < GUARD_WAIT_S:
+            try:
+                if sys.platform == "win32":
+                    import msvcrt
+                    os.lseek(fd, 0, 0)
+                    msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)
+                else:
+                    import fcntl
+                    fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                held = True
+                break
+            except (OSError, ImportError):
+                time.sleep(0.05)
+    except OSError:
+        fd = None
+    try:
+        yield held
+    finally:
+        if fd is not None:
+            try:
+                if held:
+                    if sys.platform == "win32":
+                        import msvcrt
+                        os.lseek(fd, 0, 0)
+                        msvcrt.locking(fd, msvcrt.LK_UNLCK, 1)
+                    else:
+                        import fcntl
+                        fcntl.flock(fd, fcntl.LOCK_UN)
+            except (OSError, ImportError):
+                pass
+            os.close(fd)
+
+
+@contextlib.contextmanager
+def _state_lock(wait=LOCK_WAIT_S):
+    t0 = time.time()
+    lock = STATE + ".lock"      # 现算(Linux 版把 STATE 换成了自己的名字,原来锁文件还用 Windows 的名字)
+    os.makedirs(os.path.dirname(lock), exist_ok=True)
+    # 锁里写「进程号 独有记号」;放锁时只删内容还是自己写的那把(万一自己的锁被当过期清了、别人建了新的,不误删)
+    mine = f"{os.getpid()} {os.urandom(6).hex()} {time.time():.0f}"      # 第 3 项 = 开始时间(LOCK_HARD_S 用)
+    while True:
+        with _guard(lock):
+            try:
+                fd = os.open(lock, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+                try:
+                    os.write(fd, mine.encode())
+                finally:
+                    os.close(fd)
+                break
+            except FileExistsError:
+                try:
+                    snap = _lock_snap(lock)
+                    if snap is not None and _lock_stale(lock, snap) and _drop_stale(lock, snap):
+                        continue
+                except OSError:
+                    pass
+        if time.time() - t0 > wait:
+            raise LockBusy(lock)
+        time.sleep(0.2)
+    # 拿着锁时定时刷新锁文件时间。Linux 上 Flatpak 这类看不到对方进程号的,靠「锁文件一直是新的」认出它还活着
+    stop = threading.Event()
+
+    def beat():
+        while not stop.wait(LOCK_BEAT_S):
+            try:
+                if (_lock_snap(lock) or (None,))[0] != mine:
+                    return
+                os.utime(lock, None)
+            except OSError:
+                return
+    th = threading.Thread(target=beat, daemon=True)
+    th.start()
+    try:
+        yield
+    finally:
+        stop.set()
+        th.join(1)                  # 等心跳停下再删(Windows 上它正开着文件时删会报被占用)
+        with _guard(lock):
+            snap = _lock_snap(lock)
+            if snap is not None and snap[0] == mine:
+                try:
+                    os.remove(lock)
+                except OSError:
+                    pass
+
+
+def _oserr(ex, what_zh, what_en):
+    """文件操作出错(被占用、没权限、被安全软件拦)只说一句人话,不出英文 traceback。"""
+    where = getattr(ex, "filename", None) or ""
+    why = getattr(ex, "strerror", None) or type(ex).__name__
+    _pl(f"· {what_zh}没成功({why}){':' + str(where) if where else ''}。文件可能正被别的程序占着、没有权限或被安全软件拦了;关掉相关程序后再运行一次",
+        f"· {what_en} failed ({why}){': ' + str(where) if where else ''}. The file may be in use, read-only, or blocked by security "
+        "software; close the related program and run this again")
+
+
 def _backup(path, tag):
+    """备份设置。备份不了就抛 OSError(调用方在改设置之前调,抛出来 = 什么都没改;main 里统一说人话)。"""
     if not os.path.exists(path):
         return None
     os.makedirs(BAK, exist_ok=True)
     b = os.path.join(BAK, f"{tag}-{time.strftime('%m%d-%H%M%S')}.json")
     shutil.copy2(path, b)
     return b
+
+
+def _rmtree(path):
+    """删 Skill 文件夹;删不掉说一句人话、返回 False(原来出英文 traceback、整个接入 / 移除停在半路)。"""
+    try:
+        shutil.rmtree(path)
+        return True
+    except OSError as ex:
+        _oserr(ex, "删除文件夹 " + str(path), "Removing the folder " + str(path))
+        return False
+
+
+def _put_skill(sk):
+    """装 Skill(先删旧的再拷);出错说人话、返回 False。"""
+    try:
+        if os.path.exists(sk) and not _rmtree(sk):
+            return False
+        shutil.copytree(SKILL, sk)
+        open(os.path.join(sk, MARK), "w").close()
+        return True
+    except OSError as ex:
+        _oserr(ex, "装 Skill", "Installing the skill")
+        return False
 
 
 def _json_read(path):
@@ -204,8 +463,19 @@ def _json_read(path):
     return json.loads(txt) if txt else {}
 
 
+def _real(path):
+    """设置文件是软链接(用户把设置放在同步盘里再链过来)时,写到它指着的那个文件 ——
+    os.replace 直接换链接本身,会把链接变成一个普通文件、跟同步盘断开。"""
+    try:
+        return os.path.realpath(path) if os.path.islink(path) else path
+    except OSError:
+        return path
+
+
 def _json_write(path, d):
-    """先写临时文件再替换。写不进(只读、被占用、被安全软件拦)→ 删掉临时文件、打印一句人话、返回 False;原文件不动。"""
+    """先写临时文件再替换。写不进(只读、被占用、被安全软件拦)→ 删掉临时文件、打印一句人话、返回 False;原文件不动。
+    软链接写到它指着的文件(见 _real)。"""
+    path = _real(path)
     tmp = path + ".seeu_tmp"
     try:
         with open(tmp, "w", encoding="utf-8") as f:
@@ -255,22 +525,27 @@ def status():
         _p(f"Codex:{'没接' if not sec else ('已接 ✅' if sec[0] >= 0 and _mine_codex(sec[2]) else '已有一条叫 seeu 的,不是这份 SeeU 接的')}  ({_codex_cfg()})")
     for key in JSON_KEYS:
         c = _json_clients()[key]
-        app, cfg = _json_app(key)
-        if not app:
+        apps = _json_apps(key)             # Trae 两种都装着时两种都列
+        if not apps:
             _pl(f"{c['label']}:没装", f"{c['label']}: not installed")
             continue
-        d = _json_read_safe(cfg)
-        ent = ((d or {}).get(c["root"]) or {}).get(NAME) if isinstance((d or {}).get(c["root"]), dict) else None
-        if d is None:
-            _pl(f"{c['label']}:设置文件读不懂  ({cfg})", f"{c['label']}: can't parse the config  ({cfg})")
-        elif not ent:
-            _pl(f"{c['label']}:没接  ({cfg})", f"{c['label']}: not connected  ({cfg})")
-        elif _json_mine(st.get(key), ent):
-            _pl(f"{c['label']}:已接 ✅  ({cfg})", f"{c['label']}: connected ✅  ({cfg})")
-        else:
-            _pl(f"{c['label']}:已有一条叫 seeu 的,不是这份 SeeU 接的  ({cfg})", f"{c['label']}: has an entry named seeu that this copy didn't add  ({cfg})")
+        for app, cfg in apps:
+            _status_json(key, c, cfg, _rec_for(_recs(st, key), cfg))
     _p("接入:python -m seeu 接入 claude|codex|cursor|trae|vscode|kilo    移除:python -m seeu 移除 claude|codex|cursor|trae|vscode|kilo")
     return 0
+
+
+def _status_json(key, c, cfg, rec):
+    d = _json_read_safe(cfg)
+    ent = ((d or {}).get(c["root"]) or {}).get(NAME) if isinstance((d or {}).get(c["root"]), dict) else None
+    if d is None:
+        _pl(f"{c['label']}:设置文件读不懂  ({cfg})", f"{c['label']}: can't parse the config  ({cfg})")
+    elif not ent:
+        _pl(f"{c['label']}:没接  ({cfg})", f"{c['label']}: not connected  ({cfg})")
+    elif _json_mine(rec, ent):
+        _pl(f"{c['label']}:已接 ✅  ({cfg})", f"{c['label']}: connected ✅  ({cfg})")
+    else:
+        _pl(f"{c['label']}:已有一条叫 seeu 的,不是这份 SeeU 接的  ({cfg})", f"{c['label']}: has an entry named seeu that this copy didn't add  ({cfg})")
 
 
 def install_claude():
@@ -298,7 +573,7 @@ def install_claude():
                 d["mcpServers"] = {}
             d["mcpServers"][NAME] = _entry()
             if _json_write(cfg, d):
-                st["claude_desktop"] = dict(time=time.strftime("%m-%d %H:%M"), backup=b, config=cfg)
+                st["claude_desktop"] = dict(time=time.strftime("%m-%d %H:%M"), backup=b, config=cfg, entry=_entry())
                 _p(f"① Claude 桌面版:已接上 ✅(改了 {cfg}" + (f",备份 {b})" if b else ")"))
                 _p("   Claude 开着的话:托盘图标右键退出(要完全退出),再打开。")
                 done = True
@@ -329,11 +604,7 @@ def install_claude():
     sk = _skills_dir()
     if os.path.exists(sk) and not os.path.exists(os.path.join(sk, MARK)):
         _p(f"③ Skill 那个位置已经有别的东西,没动:{sk}")
-    else:
-        if os.path.exists(sk):
-            shutil.rmtree(sk)
-        shutil.copytree(SKILL, sk)
-        open(os.path.join(sk, MARK), "w").close()
+    elif _put_skill(sk):                 # 删 / 拷出错说人话,接着往下走
         st["skill"] = sk
         _p(f"③ Skill 已装 → {sk}")
     _save(st)
@@ -393,8 +664,10 @@ def uninstall_claude():
         st.pop("claude_code", None)
     sk = st.pop("skill", None) or _skills_dir()
     if os.path.exists(os.path.join(sk, MARK)):
-        shutil.rmtree(sk)
-        _p(f"· Skill 已拿掉 → {sk}")
+        if _rmtree(sk):
+            _p(f"· Skill 已拿掉 → {sk}")
+        else:
+            st["skill"], bad = sk, True
     _save(st)
     if bad:
         _p("其余都拆了,上面说没成功的那一条请照提示手动处理。")
@@ -529,6 +802,7 @@ def _toml_ok(text):
 
 
 def _write_text(path, text):
+    path = _real(path)               # 软链接写到它指着的文件
     tmp = path + ".seeu_tmp"
     with open(tmp, "w", encoding="utf-8", newline="") as f:
         f.write(text)
@@ -572,11 +846,7 @@ def install_codex():
     sk = _codex_skill_dir()
     if os.path.exists(sk) and not os.path.exists(os.path.join(sk, MARK)):
         _p(f"③ Skill 那个位置已经有别的东西,没动:{sk}")
-    else:
-        if os.path.exists(sk):
-            shutil.rmtree(sk)
-        shutil.copytree(SKILL, sk)
-        open(os.path.join(sk, MARK), "w").close()
+    elif _put_skill(sk):                 # 删 / 拷出错说人话,接着往下走
         st.setdefault("codex", {})["skill"] = sk
         _p(f"③ Skill 已装 → {sk}")
     _save(st)
@@ -621,7 +891,10 @@ def uninstall_codex():
                 _p(f"· MCP 已拿掉(只删了 seeu 那一节,别的没动)→ {cfg}")
     sk = rec.get("skill") or _codex_skill_dir()
     if os.path.exists(os.path.join(sk, MARK)):
-        shutil.rmtree(sk)
+        if not _rmtree(sk):              # Skill 删不掉 → 说人话(_rmtree 里说了)、记录留着下次再拆
+            st["codex"] = dict(skill=sk, config=cfg)
+            _save(st)
+            return 1
         _p(f"· Skill 已拿掉 → {sk}")
     st.pop("codex", None)
     _save(st)
@@ -717,8 +990,10 @@ def _json_entry(key):
 
 
 def _json_mine(rec, entry):
-    """设置里这条叫 seeu 的是不是这份 SeeU 接的:有接入记录,或内容里指着这份的 mcp_server.py。"""
-    if rec:
+    """设置里这条叫 seeu 的是不是这份 SeeU 接的:内容里指着这份的 mcp_server.py,或跟接入记录里存的那条(entry)一模一样。
+    原来只要有接入记录就算(记录可能是老文件夹接的,用户后来手写了一条别的 seeu,移除时会被删掉);
+    老记录里没存 entry 的,只按「指着这份」认。"""
+    if isinstance(rec, dict) and rec.get("entry") is not None and rec.get("entry") == entry:
         return True
     try:
         cmd = entry.get("command")
@@ -773,6 +1048,8 @@ def _stop_running(procs):
             if name in procs:
                 hit = True
                 break
+            if name in ("kilo.exe", "kilo"):     # Kilo 拉起的(上面才是 VS Code),移除 VS Code 时别把它也停了
+                break
         if hit:
             try:
                 subprocess.run([_sys32("taskkill.exe"), "/PID", pid.strip(), "/F"], capture_output=True, timeout=10, creationflags=0x08000000)
@@ -782,102 +1059,179 @@ def _stop_running(procs):
     return n
 
 
-def install_json(key):
-    c = _json_clients()[key]
-    lb = c["label"]
-    _pl(f"SeeU 接入 {lb}(Windows)\n", f"Connecting SeeU to {lb} (Windows)\n")
+def _json_apps(key):
+    """装了的每一种(Trae 国内版、国际版可能都装着,原来只接第一个):[(显示名, 设置文件)]。
+    一个都没装,照 _json_app 的老规矩(命令在就用第一种的位置);还是没有返回 []。"""
+    if key != "kilo":
+        c = _json_clients()[key]
+        found = [(name, cfg) for name, cfg, marks in c["variants"] if any(os.path.exists(m) for m in marks)]
+        if found:
+            return found
     app, cfg = _json_app(key)
-    if not app:
-        _pl(f"① 没找到 {lb}。先装:{c['get']},装好打开一次,再运行这条。",
-            f"① {lb} not found. Install it first: {c['get']}, open it once, then run this again.")
-        return 1
-    _pl(f"① 找到 {app} ✅", f"① Found {app} ✅")
+    return [(app, cfg)] if app else []
+
+
+def _recs(st, key):
+    """接入记录:一种一条。老格式是一条 dict;装了好几种时第一条下面挂 more。"""
+    rec = st.get(key) or {}
+    if not isinstance(rec, dict) or not rec:
+        return []
+    more = rec.get("more") if isinstance(rec.get("more"), list) else []
+    return [{k: v for k, v in rec.items() if k != "more"}] + [r for r in more if isinstance(r, dict)]
+
+
+def _set_recs(st, key, recs):
+    recs = [r for r in recs if r]
+    if not recs:
+        st.pop(key, None)
+    elif len(recs) == 1:
+        st[key] = recs[0]
+    else:
+        st[key] = dict(recs[0], more=recs[1:])
+
+
+def _rec_for(recs, cfg):
+    k = os.path.normcase(os.path.normpath(str(cfg or "")))
+    return next((r for r in recs if os.path.normcase(os.path.normpath(str(r.get("config") or ""))) == k), None)
+
+
+def _install_json_one(key, c, app, cfg, tag=""):
+    """接一种。返回 ("new", 记录) / ("already", None) / ("fail", None)。tag = 好几种时每行前面写是哪一种。"""
     d = _json_read_safe(cfg)
     if d is None:
-        _pl(f"② 设置文件读不懂(可能带注释),没动:{cfg}\n   请手动在「{c['root']}」里加一条 seeu:把 python -m seeu mcp 当成本机 MCP 服务",
-            f"② Can't parse the config (it may contain comments), left untouched: {cfg}\n"
-            f"   Add an entry named seeu under \"{c['root']}\" by hand: python -m seeu mcp as a local MCP server")
-        return 1
+        snip = json.dumps({c["root"]: {NAME: _json_entry(key)}}, ensure_ascii=False)     # 给能直接抄的那段(Kilo 写法跟别家不同)
+        _pl(f"② {tag}设置文件读不懂(可能带注释),没动:{cfg}\n   请手动在「{c['root']}」里加上 seeu 这一条(别的不动):\n   {snip}",
+            f"② {tag}Can't parse the config (it may have comments), left it alone: {cfg}\n"
+            f"   Add the seeu entry under \"{c['root']}\" by hand (leave the rest alone):\n   {snip}")
+        return "fail", None
     servers = d.get(c["root"])
     if servers is not None and not isinstance(servers, dict):
-        _pl(f"② 设置文件里「{c['root']}」不是一组键值,没动:{cfg}", f"② \"{c['root']}\" in the config is not an object, left untouched: {cfg}")
-        return 1
+        _pl(f"② {tag}设置文件里「{c['root']}」不是一组键值,没动:{cfg}", f"② {tag}\"{c['root']}\" in the config is not an object, left untouched: {cfg}")
+        return "fail", None
     if NAME in (servers or {}):
         if not _json_mine(None, servers[NAME]):     # 叫 seeu 但不指着这份(文件夹挪过、别人手写的)→ 别说「接过了」
-            _pl(f"② {cfg} 里已经有一条叫 seeu 的,但不指着这份 SeeU,没动。\n   打开这个文件,手动删掉「{c['root']}」里的 seeu,再运行一次接入",
-                f"② {cfg} already has an entry named seeu, but it doesn't point at this copy of SeeU; left untouched.\n"
+            _pl(f"② {tag}{cfg} 里已经有一条叫 seeu 的,但不指着这份 SeeU,没动。\n   打开这个文件,手动删掉「{c['root']}」里的 seeu,再运行一次接入",
+                f"② {tag}{cfg} already has an entry named seeu, but it doesn't point at this copy of SeeU; left untouched.\n"
                 f"   Open that file, delete seeu from \"{c['root']}\" by hand, then run the install again")
-            return 1
-        _pl(f"已经接过了。要重接先运行:python -m seeu 移除 {key}", f"Already connected. To reconnect, first run: python -m seeu uninstall {key}")
-        return 0
-    rec = dict(time=time.strftime("%m-%d %H:%M"), config=cfg, created=not os.path.exists(cfg), backup=None)
+            return "fail", None
+        _pl(f"{tag}已经接过了。要重接先运行:python -m seeu 移除 {key}", f"{tag}Already connected. To reconnect, first run: python -m seeu uninstall {key}")
+        return "already", None
+    # 记下写进去的那条(entry),以后只有内容跟它一样(或指着这份)才算这份接的
+    rec = dict(time=time.strftime("%m-%d %H:%M"), config=cfg, created=not os.path.exists(cfg), backup=None, entry=_json_entry(key))
     if rec["created"]:
-        _pl("② 还没有设置文件,新建一个", "② No config file yet, creating one")
+        _pl(f"② {tag}还没有设置文件,新建一个", f"② {tag}No config file yet, creating one")
         os.makedirs(os.path.dirname(cfg), exist_ok=True)
     else:
         rec["backup"] = _backup(cfg, key)
-        _pl(f"② 已备份设置 → {rec['backup']}", f"② Config backed up → {rec['backup']}")
+        _pl(f"② {tag}已备份设置 → {rec['backup']}", f"② {tag}Config backed up → {rec['backup']}")
     if not isinstance(d.get(c["root"]), dict):      # 没有这一项,或写着 null
         d[c["root"]] = {}
     d[c["root"]][NAME] = _json_entry(key)
     if not _json_write(cfg, d):
+        return "fail", None
+    _pl(f"③ {tag}MCP 已接上 ✅ → {cfg}", f"③ {tag}MCP connected ✅ → {cfg}")
+    return "new", rec
+
+
+def install_json(key):
+    c = _json_clients()[key]
+    lb = c["label"]
+    _pl(f"SeeU 接入 {lb}(Windows)\n", f"Connecting SeeU to {lb} (Windows)\n")
+    apps = _json_apps(key)
+    if not apps:
+        _pl(f"① 没找到 {lb}。先装:{c['get']},装好打开一次,再运行这条。",
+            f"① {lb} not found. Install it first: {c['get']}, open it once, then run this again.")
         return 1
-    _pl(f"③ MCP 已接上 ✅ → {cfg}", f"③ MCP connected ✅ → {cfg}")
-    st = _load()
-    st[key] = rec
-    _save(st)
+    _pl(f"① 找到 {'、'.join(a for a, _ in apps)} ✅", f"① Found {', '.join(a for a, _ in apps)} ✅")
+    new, bad = 0, False
+    for app, cfg in apps:
+        tag = f"[{app}] " if len(apps) > 1 else ""
+        res, rec = _install_json_one(key, c, app, cfg, tag)
+        if res == "fail":
+            bad = True
+        elif res == "new":
+            st = _load()                             # 每一种写完马上记(后面那种出错,前面接上的也有记录可移除)
+            recs = [r for r in _recs(st, key) if _rec_for([r], cfg) is None] + [rec]
+            _set_recs(st, key, recs)
+            _save(st)
+            new += 1
+    if not new:
+        return 1 if bad else 0
     n = probe()
     _pl(f"④ 试连一次 {'✅ 能连上,' + str(n) + ' 个工具' if n else '❌ 连不上(运行 python -m seeu mcp 看报错)'}",
         f"④ Test connection {'✅ OK, ' + str(n) + ' tools' if n else '❌ failed (run python -m seeu mcp to see the error)'}")
     _pl(f"\n好了。{c['hint'][0]}\n然后说一句「用 SeeU 看一下记事本」试试。\n不想用了:python -m seeu 移除 {key}",
         f"\nDone. {c['hint'][1]}\nThen try saying \"use SeeU to look at Notepad\".\nTo remove: python -m seeu uninstall {key}")
-    return 0 if n else 1
+    return 0 if (n and not bad) else 1
+
+
+def _uninstall_json_one(key, c, cfg, rec, tag=""):
+    """移除一种。返回 "removed"(删了)/ "absent"(本来就没有)/ "notmine"(不是这份接的,不动)/ "fail"(设置读不懂、写不进)。"""
+    d = _json_read_safe(cfg)
+    if d is None:
+        _pl(f"· {tag}设置文件读不懂,没动:{cfg}。请手动删掉「{c['root']}」里的 seeu",
+            f"· {tag}Can't parse the config, left untouched: {cfg}. Remove seeu from \"{c['root']}\" by hand")
+        return "fail"
+    servers = d.get(c["root"])
+    servers = servers if isinstance(servers, dict) else {}
+    if NAME not in servers:
+        _pl(f"· {tag}设置里本来就没有 SeeU", f"· {tag}SeeU wasn't in the config to begin with")
+        return "absent"
+    if not _json_mine(rec, servers[NAME]):
+        _pl(f"· {tag}设置里有一条叫 seeu 的,但不是这份 SeeU 接的(没有接入记录,也没指着 {SERVER}),没动。\n  真要删:打开 {cfg},手动删掉「{c['root']}」里的 seeu\n\n没有要移除的。",
+            f"· {tag}There is an entry named seeu, but this copy of SeeU didn't add it (no install record, and it doesn't point at {SERVER}); left untouched.\n"
+            f"  To remove it anyway: open {cfg} and delete seeu from \"{c['root']}\"\n\nNothing to remove.")
+        return "notmine"
+    bak = _backup(cfg, key + "-before-remove")      # 移除也先备份(会整份重写)
+    if bak:
+        _pl(f"· {tag}已备份设置 → {bak}", f"· {tag}Config backed up → {bak}")
+    servers.pop(NAME)
+    if not servers:
+        d.pop(c["root"], None)
+    if (rec or {}).get("created") and not d:
+        os.remove(cfg)
+        _pl(f"· {tag}MCP 已拿掉,设置文件是接入时新建的,已删掉 ✅", f"· {tag}MCP removed; the config file was created by the install, so it was deleted ✅")
+    else:
+        if not _json_write(cfg, d):
+            return "fail"
+        _pl(f"· {tag}MCP 已拿掉(只删了 seeu 这一条,别的没动)✅", f"· {tag}MCP removed (only the seeu entry, nothing else was touched) ✅")
+    return "removed"
 
 
 def uninstall_json(key):
     c = _json_clients()[key]
     lb = c["label"]
     st = _load()
-    rec = st.get(key) or {}
+    recs = _recs(st, key)
     _pl(f"SeeU 移除 {lb}\n", f"Removing SeeU from {lb}\n")
-    app, cfg = _json_app(key)
-    cfg = rec.get("config") or cfg
-    if not cfg:
+    # 装了的每一种都看(Trae 两种都装着时原来只拆第一种),记录里接过的也算上(装法换了位置也能拆)
+    cfgs = [cfg for _, cfg in _json_apps(key)]
+    for r in recs:
+        if r.get("config") and _rec_for([{"config": x} for x in cfgs], r["config"]) is None:
+            cfgs.append(r["config"])
+    if not cfgs:
         _pl(f"没装 {lb},不用移除", f"{lb} isn't installed, nothing to remove")
         return 0
-    d = _json_read_safe(cfg)
-    if d is None:
-        _pl(f"· 设置文件读不懂,没动:{cfg}。请手动删掉「{c['root']}」里的 seeu",
-            f"· Can't parse the config, left untouched: {cfg}. Remove seeu from \"{c['root']}\" by hand")
-        return 1
-    servers = d.get(c["root"])
-    servers = servers if isinstance(servers, dict) else {}
-    if NAME not in servers:
-        _pl("· 设置里本来就没有 SeeU", "· SeeU wasn't in the config to begin with")
-    elif not _json_mine(rec, servers[NAME]):
-        _pl(f"· 设置里有一条叫 seeu 的,但不是这份 SeeU 接的(没有接入记录,也没指着 {SERVER}),没动。\n  真要删:打开 {cfg},手动删掉「{c['root']}」里的 seeu\n\n没有要移除的。",
-            f"· There is an entry named seeu, but this copy of SeeU didn't add it (no install record, and it doesn't point at {SERVER}); left untouched.\n"
-            f"  To remove it anyway: open {cfg} and delete seeu from \"{c['root']}\"\n\nNothing to remove.")
-        return 0
-    else:
-        bak = _backup(cfg, key + "-before-remove")      # 移除也先备份(会整份重写)
-        if bak:
-            _pl(f"· 已备份设置 → {bak}", f"· Config backed up → {bak}")
-        servers.pop(NAME)
-        if not servers:
-            d.pop(c["root"], None)
-        if rec.get("created") and not d:
-            os.remove(cfg)
-            _pl("· MCP 已拿掉,设置文件是接入时新建的,已删掉 ✅", "· MCP removed; the config file was created by the install, so it was deleted ✅")
-        else:
-            if not _json_write(cfg, d):
-                return 1
-            _pl("· MCP 已拿掉(只删了 seeu 这一条,别的没动)✅", "· MCP removed (only the seeu entry, nothing else was touched) ✅")
+    left, bad, outs = [], False, []
+    for cfg in cfgs:
+        tag = f"[{cfg}] " if len(cfgs) > 1 else ""
+        rec = _rec_for(recs, cfg)
+        res = _uninstall_json_one(key, c, cfg, rec, tag)
+        outs.append(res)
+        if res == "fail":
+            bad = True
+            if rec:
+                left.append(rec)                    # 没拆成的记录留着
+    if not bad and outs and all(o == "notmine" for o in outs):
+        return 0                                    # 只有别人接的 seeu:什么都没动(同原来)
     k = _stop_running(c["procs"])
     if k:
         _pl(f"· 停掉了 {lb} 拉起的 SeeU({k} 个)", f"· Stopped the SeeU server(s) started by {lb} ({k})")
-    st.pop(key, None)
+    st = _load()
+    _set_recs(st, key, left)
     _save(st)
+    if bad:
+        return 1
     _pl(f"\n移除好了。{lb} 开着的话退出再开。", f"\nRemoved. If {lb} is open, quit and reopen it.")
     return 0
 
@@ -912,6 +1266,17 @@ def _auto():
 
 def main(cmd, args):
     which = (args[0] if args else "").lower()
+    if which == "raycast":      # Raycast 接法只在 Mac 上测过;Windows 版 Raycast 照标准配置在它自己的 MCP 设置里加
+        if cmd in ("接入", "install"):
+            write_pointer()
+        # Raycast 官方说明「Install MCP Servers」标着 Mac 和 Windows 都能用;Windows 上还没
+        _p("Windows 版 Raycast 也能接(要 Raycast Pro):唤出 Raycast → 搜「Install MCP Server」→ 名称 SeeU、Transport 选 Standard Input/Output、"
+           "Command 填 npx、Arguments 填 -y seeu-computeruse → 安装(要先装 Node.js)。删的话在「Manage MCP Servers」里删掉 SeeU。"
+           "这套接法目前只在 Mac 上测试过。\n"
+           "Raycast for Windows can connect too (needs Raycast Pro): open Raycast → Install MCP Server → Name SeeU, Transport Standard "
+           "Input/Output, Command npx, Arguments -y seeu-computeruse → install (Node.js required). To remove it, delete SeeU in "
+           "Manage MCP Servers. This setup has only been tested on the Mac so far.")
+        return 0
     if which in ("千问", "qianwen", "qwen"):
         if cmd in ("接入", "install"):
             write_pointer()
@@ -927,21 +1292,23 @@ def main(cmd, args):
             _p("认不出是在哪家 AI 里运行的,请写明:python -m seeu 接入 claude|codex|cursor|trae|vscode|kilo")
             _other_client_hint()
             return 2
-    if cmd in ("接入", "install"):
-        if not args:
-            return status()
-        if which == "claude":
-            return install_claude()
-        if which == "codex":
-            return install_codex()
-        if which in JSON_KEYS:
-            return install_json(which)
-    else:
-        if which == "claude":
-            return uninstall_claude()
-        if which == "codex":
-            return uninstall_codex()
-        if which in JSON_KEYS:
-            return uninstall_json(which)
+    if cmd in ("接入", "install") and not args:
+        return status()
+    inst = cmd in ("接入", "install")
+    fn = {"claude": (install_claude, uninstall_claude), "codex": (install_codex, uninstall_codex)}.get(which)
+    fn = fn[0 if inst else 1] if fn else ((lambda: (install_json if inst else uninstall_json)(which)) if which in JSON_KEYS else None)
+    if fn is not None:
+        # 整个接入 / 移除拿一把锁(两个窗口同时跑会互相盖掉接入记录);
+        # 文件操作出错(备份不了、被占用、没权限)说一句人话,不出英文 traceback
+        try:
+            with _state_lock():
+                return fn()
+        except LockBusy:
+            _pl("· 另一个窗口正在接入 / 移除 SeeU,等它跑完再运行这条(等了 15 秒还没完)",
+                "· Another window is connecting / removing SeeU right now; run this again when it finishes (waited 15 s)")
+            return 1
+        except OSError as ex:
+            _oserr(ex, "接入 / 移除", "Connecting / removing")
+            return 1
     _p("Windows 预览版现在支持接 Claude、Codex、Cursor、Trae、VS Code、Kilo Code:python -m seeu 接入 claude|codex|cursor|trae|vscode|kilo    移除:python -m seeu 移除 claude|codex|cursor|trae|vscode|kilo")
     return 2

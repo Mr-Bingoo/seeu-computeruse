@@ -7,6 +7,7 @@
     python3 -m seeu 接入 claude [--本项目]   # 默认所有项目;--本项目 只给当前文件夹
     python3 -m seeu 接入 cursor|trae|vscode|kilo
     python3 -m seeu 移除 codex|claude|cursor|trae|vscode|kilo
+    python3 -m seeu 接入 千问|raycast     # 这两家只能在它们界面上加:留「SeeU 装在这儿」的纸条 + 打印怎么加
 加 Kilo Code:VS Code 插件 / 命令行都读 ~/.config/kilo/kilo.jsonc 的「mcp」(格式跟别家不同,见 _entry)。
 
 做的事:找到那家的命令 → 备份设置 → 用那家自带的命令接 MCP → 装 Skill(没装过才装)→ 试连 → 查授权、说清授给谁。
@@ -36,7 +37,7 @@ CLIENTS = {
     "claude": dict(label="Claude", cmd="claude", app="Claude", config="~/.claude.json", skills="~/.claude/skills",
                    get="https://claude.com/claude-code(装好后终端里能运行 claude)"),
 }
-# 改 mcp.json 接入的三家(Cursor / Trae / VS Code,逐个接通过):没有命令行,接入 = 往 mcp.json 里加一条。root = 放服务的键(VS Code 叫 servers,别家 mcpServers)。
+# 改 mcp.json 接入的几家(Cursor / Trae / VS Code,逐个接通过;加 Kilo):没有命令行,接入 = 往 mcp.json 里加一条。root = 放服务的键(VS Code 叫 servers,别家 mcpServers)。
 # apps = 认 App 用的 .app 名(按顺序找第一个装了的);config 跟着 App 走。授权对象 = 系统设置里显示的名字。
 JSON_CLIENTS = {
     "cursor": dict(label="Cursor", apps={"Cursor": "~/.cursor/mcp.json"}, root="mcpServers",
@@ -154,9 +155,20 @@ def _save(st):
         json.dump(st, f, ensure_ascii=False, indent=1)
 
 
+RUN_TIMEOUT_CODE = 124
+
+
 def _run(args, timeout=60, cwd=None):
-    r = subprocess.run(args, capture_output=True, text=True, timeout=timeout, cwd=cwd)
-    return r.returncode, (r.stdout + r.stderr).strip()
+    """超时 / 起不来(命令没了、cwd 没了)不再抛 traceback,返回 (非 0, 一句话原因)。"""
+    if cwd and not os.path.isdir(cwd):
+        cwd = None
+    try:
+        r = subprocess.run(args, capture_output=True, text=True, timeout=timeout, cwd=cwd)
+    except subprocess.TimeoutExpired:
+        return RUN_TIMEOUT_CODE, f"{os.path.basename(str(args[0]))} {timeout} 秒没回话(超时)"
+    except OSError as ex:
+        return 127, f"{os.path.basename(str(args[0]))} 运行不了({type(ex).__name__}: {ex})"
+    return r.returncode, ((r.stdout or "") + (r.stderr or "")).strip()
 
 
 def host_chain():
@@ -221,7 +233,7 @@ def status():
         if not app:
             _p(f"  {c['label']:<8} —  没装")
             continue
-        has = NAME in (_json_read(cfg) or {}).get(c["root"], {})
+        has = NAME in (_servers(_json_read(cfg) or {}, c["root"]) or {})
         rec = st.get(key)
         _p(f"  {c['label']:<8} ✅ 已接({rec['time']})" if rec and has else
            f"  {c['label']:<8} ✅ 已接(不是这条命令接的)" if has else f"  {c['label']:<8} —  没接")
@@ -396,16 +408,41 @@ def _json_read(path):
     try:
         with open(path, encoding="utf-8") as f:
             txt = f.read()
-        return json.loads(txt) if txt.strip() else {}
+        d = json.loads(txt) if txt.strip() else {}
     except (OSError, ValueError):
         return None
+    return d if isinstance(d, dict) else None       # 整份不是 {…}(写成了数组等)也当读不懂
+
+
+def _servers(d, root):
+    """设置里放服务的那一栏。没有 / 写成 null → {};写成了别的类型(数组、字符串)→ None(当读不懂,不动)。"""
+    v = d.get(root)
+    if v is None:
+        return {}
+    return v if isinstance(v, dict) else None
 
 
 def _json_write(path, d):
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    with open(path, "w", encoding="utf-8") as f:
-        json.dump(d, f, ensure_ascii=False, indent=2)
-        f.write("\n")
+    """原子写(先写同目录临时文件再 os.replace),写到一半出错不会留下半个设置文件;
+    设置文件是软链接(dotfiles 管理)时写到它指向的真文件,链接本身保留。"""
+    real = os.path.realpath(path)
+    os.makedirs(os.path.dirname(real), exist_ok=True)
+    tmp = f"{real}.{os.getpid()}.seeu.tmp"
+    try:
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(d, f, ensure_ascii=False, indent=2)
+            f.write("\n")
+        try:
+            shutil.copymode(real, tmp)          # 保留原文件权限
+        except OSError:
+            pass
+        os.replace(tmp, real)
+    except BaseException:
+        try:
+            os.remove(tmp)
+        except OSError:
+            pass
+        raise
 
 
 def _entry(key):
@@ -473,12 +510,14 @@ def install_json(key):
         return 1
     _p(f"① 找到 {app} ✅")
     d = _json_read(cfg)
+    if d is not None and _servers(d, c["root"]) is None:
+        d = None                                    # 「mcpServers」写成了别的类型:不动它,请用户手改
     if d is None:
         snip = json.dumps({c["root"]: {NAME: _entry(key)}}, ensure_ascii=False)
         _p(f"② 设置文件读不懂(可能带注释):{cfg}\n   请手动在「{c['root']}」里加一条 seeu,写法 :\n   {snip}")
         return 1
     st = _load()
-    if NAME in d.get(c["root"], {}):
+    if NAME in _servers(d, c["root"]):
         _p(f"已经接过了。要重接先运行:python3 -m seeu 移除 {key}")
         return 0
     rec = dict(time=time.strftime("%m-%d %H:%M"), config=cfg, created=not os.path.exists(cfg), backup=None)
@@ -489,7 +528,9 @@ def install_json(key):
         rec["backup"] = os.path.join(BAK, f"{key}-{time.strftime('%m%d-%H%M%S')}.json")
         shutil.copy2(cfg, rec["backup"])
         _p(f"② 已备份设置 → {rec['backup']}")
-    d.setdefault(c["root"], {})[NAME] = _entry(key)
+    if not isinstance(d.get(c["root"]), dict):      # 「mcpServers": null 时原来这里崩
+        d[c["root"]] = {}
+    d[c["root"]][NAME] = _entry(key)
     _json_write(cfg, d)
     _p(f"③ MCP 已接上 ✅ → {cfg}")
     st[key] = rec
@@ -535,7 +576,10 @@ def uninstall_json(key):
     if d is None:
         _p(f"· 设置文件读不懂,没动:{cfg}。请手动删掉「{c['root']}」里的 seeu")
         return 1
-    servers = d.get(c["root"], {})
+    servers = _servers(d, c["root"])
+    if servers is None:
+        _p(f"· 设置文件里「{c['root']}」那一栏格式不对,没动:{cfg}。请手动删掉里面的 seeu")
+        return 1
     if NAME not in servers:
         _p("· 设置里本来就没有 SeeU")
     elif not _mine(rec, json.dumps(servers[NAME], ensure_ascii=False)):
@@ -618,6 +662,9 @@ def uninstall(key):
         # 补充:①记录里没写范围(老记录)也先问一次 get;②删完再问一次,别的范围里还有一条也指着这份 SeeU 就接着删
         #   (最多三个范围),不是这份的不碰;③删失败而且不是「本来就没有」→ 明说没拿掉、返回 1、接入记录留着。
         cwd = rec.get("cwd") or None
+        if cwd and not os.path.isdir(cwd):         # 记的项目文件夹没了,原来这里崩(cwd 不存在)
+            _p(f"· 接入时记的项目文件夹已经不在了({cwd}),改在当前位置删")
+            cwd = None
 
         def ask():
             try:
@@ -632,6 +679,9 @@ def uninstall(key):
         done = False
         for _ in range(0 if none_there else 3):
             code, out = _run(["claude", "mcp", "remove"] + (["-s", scope] if scope else []) + [NAME], cwd=cwd)
+            if code == RUN_TIMEOUT_CODE:            # 超时 ≠ 本来就没有,明说没拿掉、记录留着
+                _p(f"· 没拿掉({out})。稍后再试,或手动:claude mcp remove {NAME} -s user(或 local / project)")
+                return 1
             if code != 0:
                 # 带范围删时 claude 的说法是「No user-scoped MCP server found …」这类,各版本还不一样;
                 # 认不出说法时不猜,再问一次:设置里已经没有指着这份 SeeU 的那条了,就当「本来就没有」照旧走完
@@ -660,6 +710,21 @@ QIANWEN_HOW = ("千问(5.2 起)的设置不在文件里,要在它界面上加一
                "  左上切到「工作」→ 左栏「连接」→ 右上「+ 添加」→「手动填写配置」\n"
                "  服务器名称:seeu    命令:npx -y seeu-computeruse\n"
                "  (要先装 Node.js:https://nodejs.org;千问只认 npx 启动的工具,这个小启动包会找到本机的 SeeU)")
+
+
+RAYCAST_HOW = (
+    "Raycast 的 MCP 设置不在文件里,要在它界面上加一次(要 Raycast Pro,有 7 天试用):\n"
+    "  按 Option+空格 唤出 Raycast → 搜「Install MCP Server」→ 名称 SeeU、Transport 选 Standard Input/Output、\n"
+    "  Command 填 npx、Arguments 填 -y seeu-computeruse → ⌘回车 安装\n"
+    "  (要先装 Node.js:https://nodejs.org;这个小启动包会找到本机的 SeeU)\n"
+    "  再给「Raycast」打开辅助功能和屏幕与系统录音(系统问「绕过窗口选择器」时点允许),然后退出 Raycast 再打开。\n"
+    "  用法:在 Raycast AI 里输入 @SeeU 再说要做什么;第一次说 SeeU 调不了的话,新开一个对话。\n"
+    "Raycast keeps MCP servers in its own UI (needs Raycast Pro; 7-day trial): open Raycast → Install MCP Server →\n"
+    "  Name SeeU, Transport Standard Input/Output, Command npx, Arguments -y seeu-computeruse → Cmd+Return.\n"
+    "  Needs Node.js (https://nodejs.org). Then give Raycast Accessibility and Screen & System Audio Recording\n"
+    "  (allow the screen-picker bypass prompt), quit and reopen Raycast, and type @SeeU in Raycast AI.")
+RAYCAST_REMOVE = ("Raycast 里删:唤出 Raycast → 搜「Manage MCP Servers」→ 选 SeeU → ⌘K →「Uninstall」。\n"
+                  "In Raycast: Manage MCP Servers → select SeeU → Cmd+K → Uninstall.")
 
 
 def write_pointer():
@@ -697,6 +762,9 @@ def main(cmd, args):
     if names and names[0] in ("千问", "qianwen", "qwen"):
         _p(QIANWEN_HOW if cmd not in ("移除", "uninstall", "remove") else
            "千问的连接在它自己的界面里删:左上「工作」→ 左栏「连接」→ seeu 那张卡片的「…」→「删除」。")
+        return 0
+    if names and names[0] in ("raycast", "Raycast"):   # Raycast 也只能在界面上加,走 npm 启动包(同千问)
+        _p(RAYCAST_HOW if cmd not in ("移除", "uninstall", "remove") else RAYCAST_REMOVE)
         return 0
     local = any(a in ("--本项目", "--local", "--project") for a in args)
     if cmd in ("移除", "uninstall", "remove"):

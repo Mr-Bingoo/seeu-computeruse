@@ -304,11 +304,12 @@ def watch_step(app, step, wid=None):
 def watch_pid(pid, step):
     """bgkey 用:按进程号找 App 名,是浏览器就写卡片步骤。"""
     try:
-        if pid not in _W["owner_pid"]:
+        hit = _W["owner_pid"].get(pid)
+        if not hit or time.time() - hit[0] > 30:        # 进程号会被重用,名字只记 30 秒
             from AppKit import NSRunningApplication
             a = NSRunningApplication.runningApplicationWithProcessIdentifier_(int(pid))
-            _W["owner_pid"][pid] = (a.localizedName() or "") if a else ""
-        app = _W["owner_pid"][pid]
+            hit = _W["owner_pid"][pid] = (time.time(), (a.localizedName() or "") if a else "")
+        app = hit[1]
         wid = None
         if app in BROWSERS:      # 后台打字也知道是哪个窗口(打字前 tap 过的那个 = 主窗口)
             try:
@@ -464,6 +465,14 @@ def _safety(pid):
 
 def check_called_out(pid):
     hit = CALLED_OUT.get(pid)
+    if not hit:          # 本进程没记,再查记录文件(MCP 重启过也认;带进程号核对,不误伤用户自己开的那份)
+        try:
+            from seeu import stealth
+            name = stealth.called_out_pid(pid)
+        except Exception:
+            name = None
+        if name:
+            hit = CALLED_OUT[pid] = (name, time.time())
     if hit:
         b = "Chrome" if "Chrome" in hit[0] else hit[0]
         raise CalledOut(f"卡在:往 {hit[0]} 点击/按键 原因:{hit[0]} 被叫出来过(藏回去也会抢键盘),SeeU 已停手 "
@@ -487,8 +496,10 @@ def click(pid, wid, win_xy, sx, sy, auth=False, focus=False, hold=0.05):
     _post(MOVED, pid, wid, sx, sy, wx, wy, 0, group, auth)
     time.sleep(0.02)
     _post(LDOWN, pid, wid, sx, sy, wx, wy, 1, group, auth)
-    time.sleep(hold)
-    _post(LUP, pid, wid, sx, sy, wx, wy, 1, group, auth)
+    try:
+        time.sleep(hold)
+    finally:            # 按下之后出什么事都补发抬起(别让目标 App 以为鼠标一直按着)
+        _post(LUP, pid, wid, sx, sy, wx, wy, 1, group, auth)
 
 
 class TapNoEffect(RuntimeError):
@@ -816,25 +827,27 @@ def drag(app_name, pts, hold_ms=0, step_ms=280, prime=None):
     P(MOVED, x0, y0, 0)
     time.sleep(0.2)
     P(LDOWN, x0, y0)
-    if hold_ms:
-        time.sleep(hold_ms / 1000.0)
-        for _ in range(3):
-            P(LDRAG, x0, y0)
-            time.sleep(0.05)
     cx, cy = x0, y0
-    for nx, ny in pts[1:]:
-        frames = max(6, int(max(abs(nx - cx), abs(ny - cy), 1) / 12))
-        for i in range(1, frames + 1):
-            t = i / frames
-            P(LDRAG, cx + (nx - cx) * t, cy + (ny - cy) * t)
-            time.sleep((step_ms / 1000.0) / frames)
+    try:
         if hold_ms:
-            for _ in range(2):
-                P(LDRAG, nx, ny)
-                time.sleep(0.06)
-        cx, cy = nx, ny
-    time.sleep(0.08)
-    P(LUP, cx, cy)
+            time.sleep(hold_ms / 1000.0)
+            for _ in range(3):
+                P(LDRAG, x0, y0)
+                time.sleep(0.05)
+        for nx, ny in pts[1:]:
+            frames = max(6, int(max(abs(nx - cx), abs(ny - cy), 1) / 12))
+            for i in range(1, frames + 1):
+                t = i / frames
+                P(LDRAG, cx + (nx - cx) * t, cy + (ny - cy) * t)
+                time.sleep((step_ms / 1000.0) / frames)
+            if hold_ms:
+                for _ in range(2):
+                    P(LDRAG, nx, ny)
+                    time.sleep(0.06)
+            cx, cy = nx, ny
+        time.sleep(0.08)
+    finally:            # 按下之后出什么事都补发抬起(抬在最后到过的位置)
+        P(LUP, last[0], last[1])
     if split_target(app_name)[0] in PRIME_APPS:
         _drift_mark(wid, "拖完")
     return pid, wid
@@ -909,11 +922,22 @@ SCROLL_SNAP_DIR = home("seeu_scroll")   # 点过后第一次滚的前后对比�
 SCROLL_SNAP_KEEP = 10
 
 
+def _wheel_steps(dy, dx, steps):
+    """每一下滚多少。原来 int(dy / steps) 小距离时每下都取整成 0,等于没滚。
+    现在按累计值取整(总量一点不丢),而且步数不超过总像素数(主方向每一下至少 ±1)。返回 [(dy_i, dx_i), …]。"""
+    ty, tx = int(round(dy or 0)), int(round(dx or 0))
+    n = max(1, min(int(steps or 1), max(abs(ty), abs(tx)) or 1))
+    out = []
+    for i in range(n):
+        out.append((round(ty * (i + 1) / n) - round(ty * i / n), round(tx * (i + 1) / n) - round(tx * i / n)))
+    return out
+
+
 def _wheel(pid, wid, xy, sx, sy, dy, dx, steps):
     import Quartz
-    for _ in range(steps):
+    for sy_i, sx_i in _wheel_steps(dy, dx, steps):
         ev = Quartz.CGEventCreateScrollWheelEvent(None, Quartz.kCGScrollEventUnitPixel, 2,
-                                                  int(dy / steps), int(dx / steps))
+                                                  int(sy_i), int(sx_i))
         Quartz.CGEventSetLocation(ev, (sx, sy))
         p = ev.__c_void_p__().value
         CGEventSetWindowLocation(p, CGPoint(sx - xy[0], sy - xy[1]))

@@ -254,8 +254,9 @@ def open(url, browser="chrome"):
     d = _load(browser)
     if not (d and d.get("visible")):
         d = start(browser)
+    # 新标签页开在后台(同 Mac / Windows),用户正看着叫出来的窗口登录时不切走他那页;无界面时带着也没影响
     with cdp.Session(cdp._http(d["port"], "/json/version")["webSocketDebuggerUrl"]) as s:
-        tid = s.call("Target.createTarget", {"url": u})["targetId"]
+        tid = s.call("Target.createTarget", {"url": u, "background": True})["targetId"]
     _wait_loaded(d, tid)
     # 第一次开会留着 about:blank 那页,关掉它,省得 tabs 里多一页
     for p in _pages(d):
@@ -272,6 +273,14 @@ def tabs(browser="chrome"):
     if not d:
         return []
     return [dict(id=p["id"], title=p.get("title", ""), url=p.get("url", "")) for p in _pages(d)]
+
+
+def tabs_view(browser="chrome"):
+    """给 AI 看的标签页清单(照 Mac web.tabs / Windows tabs_view):没进 SeeU 允许名单的网站只给个数(I See 下全给);
+    空白页照给。返回 dict(tabs=[…], hidden=几个没给)。tabs() 照旧给全部(命令行、老调用方用)。"""
+    allt = tabs(browser)
+    shown = [t for t in allt if not str(t.get("url") or "").lower().startswith(("http://", "https://")) or _allowed(t["url"])]
+    return dict(tabs=shown, hidden=len(allt) - len(shown))
 
 
 _last = {}
@@ -301,11 +310,21 @@ def read(tab=None, browser="chrome"):
 
 
 def _pick(tab, target, browser):
-    cur = _last.get(tab) if tab else None
-    if cur is None or not (isinstance(target, int) or str(target).isdigit()):
+    num = isinstance(target, int) or str(target).isdigit()
+    if num:
+        # 按编号但没有这一页上次 see 的清单 → 不悄悄重 see 再按新清单里同一个编号点(编号可能对到别的东西上),
+        # 报 stale 请 AI 先 see(同 Mac M2)。没给 tab 时按默认那页(第一页)找它的清单
+        tid = tab
+        if not tid:
+            d = _load(browser)
+            tid = _page(d, None)["id"] if d else None
+        cur = _last.get(tid) if tid else None
+        if cur is None:
+            raise WebError("这一页没有能对上的编号清单(还没 see 过,或上一步动过以后清单已作废);先 see 一次再按编号操作", "stale")
+    else:
         cur = see(tab, browser)
     items = cur["items"]
-    if isinstance(target, int) or str(target).isdigit():
+    if num:
         it = next((i for i in items if i["id"] == int(target)), None)
         if not it:
             raise WebError(f"没有编号 {target},先 see 一次", "not_found")
@@ -353,13 +372,21 @@ def tap(target, tab=None, browser="chrome"):
 def type(target, text, tab=None, browser="chrome", mode="replace", enter=False):
     """往输入框写字(replace 清空再写 / append 接在后面)。enter=True 写完核对对了再按回车。"""
     try:
-        safety.check_text(text)
+        safety.check_text(text, cmd=False)     # sudo 那条等找到框再看它能不能执行命令
     except safety.Refused as ex:
         return _res("refused", str(ex))
     d = _load(browser) or start(browser)
     cur, it = _pick(tab, target, browser)
     if it.get("secret"):
         return _res("refused", f"{_mweb._secret_name(it)},SeeU 不碰")
+    try:
+        # 网页里的命令框(网页终端「Terminal input」、名字带 command / shell / 命令…)照旧拦 sudo
+        # 标签页标题 / 网址也看(SeeU 浏览器里开着的 Jupyter / Colab,框名常认不出)
+        tb = cur.get("tab") or {}
+        safety.check_text(text, cmd=safety.cmd_input(dict(title=f"{tb.get('title') or ''} {tb.get('url') or ''}"),
+                                                     it.get("text") or "", it.get("hint") or "", it.get("role") or ""))
+    except safety.Refused as ex:
+        return _res("refused", str(ex))
     st = _act(d, cur, it, "type", str(text), mode)
     _last.pop(cur["tab"]["id"], None)
     ok = _mweb._typed_ok(st, text)
@@ -376,7 +403,7 @@ def type(target, text, tab=None, browser="chrome", mode="replace", enter=False):
 def key(name, *mods, tab=None, browser="chrome"):
     """往页面发一个键(调试端口原生的按键事件,Ctrl 组合也认)。焦点在密码框里时改内容的键不按。"""
     m = [safety.MOD_ALIAS.get(str(x).lower(), str(x).lower()) for x in mods]
-    safety.check_keys(name, m)
+    safety.check_keys(name, m, dict(comm=str(browser)))     # 网页不是文件管理器,Shift+Delete 不拦
     d = _load(browser) or start(browser)
     k, code, vk, text = cdp._key_spec(safety.norm_key(name))
     flag = sum({"alt": 1, "ctrl": 2, "shift": 8}.get(x, 0) for x in m)

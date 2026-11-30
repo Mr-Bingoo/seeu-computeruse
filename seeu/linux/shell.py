@@ -453,6 +453,9 @@ def uninstall():
         shutil.rmtree(dest_dir())
 
 
+SELF_OFF_NOTE = "另外 SeeU 自己在「扩展」App 里也是关着的,打开总开关后还要把 SeeU 打开(检查 --fix 会两样一起打开)"
+
+
 def why_missing():
     if not is_gnome():
         return ("现在的桌面不是 GNOME;SeeU Linux 版第一版只支持 GNOME(Ubuntu 默认桌面),"
@@ -464,8 +467,16 @@ def why_missing():
         return "SeeU 的 GNOME 小插件还没装:运行 python3 -m seeu 检查 --fix 装上,然后注销重新登录一次"
     if not enabled():
         if _all_off():
-            return ("「扩展」总开关关着,SeeU 的 GNOME 小插件没启用:在「扩展」App 里打开总开关(或运行 python3 -m seeu 检查 --fix;"
-                    "打开后你装的其他扩展也会跟着启用)")
+            msg = ("「扩展」总开关关着,SeeU 的 GNOME 小插件没启用:在「扩展」App 里打开总开关(或运行 python3 -m seeu 检查 --fix;"
+                   "打开后你装的其他扩展也会跟着启用)")
+            # 原来只提总开关;SeeU 自己也被关了(在停用名单里 / 不在启用名单里)时,打开总开关它也起不来 → 一起说
+            try:
+                self_off = UUID in (_disabled_list() or []) or UUID not in _enabled_list()
+            except Exception:   # noqa: BLE001
+                self_off = False
+            if self_off:
+                msg += ";" + SELF_OFF_NOTE
+            return msg
         return "SeeU 的 GNOME 小插件被关掉了:在「扩展」App 里把 SeeU 打开(或运行 python3 -m seeu 检查 --fix)"
     if _logind_locked():
         return "屏幕锁着(锁屏时 GNOME 会停用小插件)"

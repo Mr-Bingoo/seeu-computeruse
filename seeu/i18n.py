@@ -100,6 +100,27 @@ TEXT = {
                     "This copy of SeeU was installed as a plugin, and installing the plugin already connected it (no need to "
                     "connect it again; doing so would add a second copy of the same tools). To use SeeU in another AI client, "
                     "git clone a copy, or install the SeeU plugin in that client."),
+    # 从 PyPI(pip / uv / pipx)装的
+    "upd.pip": ("这份 SeeU 是从 PyPI 装的,请照装法更新:AI 客户端里填的是 uvx seeu-computeruse@latest 的,重开客户端就是新版;"
+                "填的是 uvx seeu-computeruse(没写 @latest)的,先运行一次 uv cache clean seeu-computeruse 再重开客户端;"
+                "用 uv tool / pipx 装的,运行 uv tool upgrade seeu-computeruse 或 pipx upgrade seeu-computeruse。",
+                "This copy of SeeU was installed from PyPI. If your AI client runs uvx seeu-computeruse@latest, just restart the client; "
+                "if it runs uvx seeu-computeruse (no @latest), run uv cache clean seeu-computeruse once, then restart it; "
+                "if you installed it with uv tool or pipx, run uv tool upgrade seeu-computeruse or pipx upgrade seeu-computeruse."),
+    "inst.pip": ("这份 SeeU 是从 PyPI 装的,不用 install 命令:在 AI 客户端的 MCP 设置里加一个本机(STDIO)服务,命令填 uvx、参数填 seeu-computeruse@latest"
+                 "(要先装 uv:https://docs.astral.sh/uv/;桌面客户端说找不到 uvx 时,命令改填 which uvx 打出来的完整路径)。\n"
+                 "  Codex:codex mcp add seeu -- uvx seeu-computeruse@latest\n"
+                 "  Mac 上的 Claude(桌面版、Claude Code)请改用插件装:用 uvx 的话权限会记在「uv」这个通用工具上。\n"
+                 "  其他客户端:{\"command\": \"uvx\", \"args\": [\"seeu-computeruse@latest\"]}\n"
+                 "  只支持 Mac / Windows(Linux 请照 README 用 git clone 装)。Mac 上接好后,在那家客户端里让 AI 调一次 seeu_check,它会说要给哪个程序打开辅助功能和屏幕与系统录音。",
+                 "This copy of SeeU was installed from PyPI, so there is no install command: add a local (STDIO) server in your AI client's "
+                 "MCP settings with command uvx and argument seeu-computeruse@latest (install uv first: https://docs.astral.sh/uv/; if a desktop "
+                 "client can't find uvx, use the full path that which uvx prints).\n"
+                 "  Codex: codex mcp add seeu -- uvx seeu-computeruse@latest\n"
+                 "  On a Mac, install SeeU as a plugin for Claude (desktop app and Claude Code) instead: with uvx the permissions would be recorded on “uv”, a general tool.\n"
+                 "  Other clients: {\"command\": \"uvx\", \"args\": [\"seeu-computeruse@latest\"]}\n"
+                 "  Mac and Windows only (on Linux, install with git clone, see README). On a Mac, ask the AI in that client to run seeu_check: "
+                 "it says which app needs Accessibility and Screen & System Audio Recording."),
     "upd.plugin_claude": ("这份 SeeU 是在 Claude Code 里从插件市场装的,更新请在终端里运行:claude plugin update seeu(或在 Claude Code 里输 /plugin 打开插件管理更新),"
                           "装完新开一个会话。你的设置(借用鼠标、语言等)存在用户文件夹里,更新不会丢。",
                           "This copy of SeeU was installed as a Claude Code plugin. To update, run claude plugin update seeu in a terminal "

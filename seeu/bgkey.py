@@ -36,6 +36,14 @@ FLAG = {"cmd": Quartz.kCGEventFlagMaskCommand, "shift": Quartz.kCGEventFlagMaskS
 GAP = 0.012
 
 
+def available():
+    """私有投递接口(SLEventPostToPid)能不能用。act._front_type 拿它决定走私有接口还是系统键盘事件。"""
+    try:
+        return bool(getattr(bg, "SLEventPostToPid", None))
+    except Exception:
+        return False
+
+
 def _send(pid, ev, auth):
     p = ev.__c_void_p__().value
     if auth:
@@ -49,7 +57,8 @@ def _key(pid, code, down, flags=0, auth=True, text=None, flags_changed=False):
     if flags_changed:
         Quartz.CGEventSetType(ev, Quartz.kCGEventFlagsChanged)
     if text is not None:
-        Quartz.CGEventKeyboardSetUnicodeString(ev, len(text), text)
+        # 长度按 UTF-16 单位数(emoji、生僻字一个字占 2 个单位,原来按 len 只发了前一半)
+        Quartz.CGEventKeyboardSetUnicodeString(ev, len(text.encode("utf-16-le")) // 2, text)
     Quartz.CGEventSetFlags(ev, flags)  # 一律覆盖,别继承用户真按着的修饰键
     _send(pid, ev, auth)
 
@@ -69,7 +78,7 @@ def _safety(pid, key=None, mods=(), text=None):
     if key is not None:
         safety.check_keys(key, mods)
     if text is not None:
-        safety.check_text(text)
+        safety.check_text(text, pid=pid)     # sudo 那条按目标 App 能不能执行命令判断
 
 
 def _called_out(pid):

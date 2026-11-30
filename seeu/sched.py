@@ -13,6 +13,7 @@
 """
 import contextlib
 import json
+import re
 import os
 import sys
 import threading
@@ -309,14 +310,39 @@ def _flock():
         yield
 
 
+LOAD_TRIES = 3
+
+
 def _load():
-    try:
-        with open(_state_path(), encoding="utf-8") as f:
-            st = json.load(f)
+    """读不出来时不再返回空状态(调用方接着 _save 会把别人的占用全抹掉):
+    没有文件 = 空状态;一时读不了(Windows 上别人正开着、权限)→ 隔一下再读,最多 LOAD_TRIES 次,还不行抛 Congested(不写回);
+    文件内容坏了(写入是先写临时文件再整份替换,一般不会坏)→ 挪到 state.json.bad 留底,再从空状态开始(不然调度永远起不来)。"""
+    p = _state_path()
+    for i in range(LOAD_TRIES):
+        try:
+            with open(p, encoding="utf-8") as f:
+                st = json.load(f)
+        except FileNotFoundError:
+            return {"apps": {}, "queue": {}, "recent": {}}
+        except OSError:
+            if i + 1 < LOAD_TRIES:
+                time.sleep(0.05)
+                continue
+            raise Congested("调度状态文件读不出来")
+        except ValueError:
+            if i + 1 < LOAD_TRIES:
+                time.sleep(0.05)
+                continue
+            st = None
         if isinstance(st, dict):
             return _sane(st)
-    except Exception:
-        pass
+        if i + 1 < LOAD_TRIES:
+            time.sleep(0.05)
+            continue
+        try:
+            os.replace(p, p + ".bad")
+        except OSError:
+            raise Congested("调度状态文件坏了,也挪不开")
     return {"apps": {}, "queue": {}, "recent": {}}
 
 
@@ -783,8 +809,39 @@ def device_busy(app):
     # 或者拿锁的进程是自己的上级
     if _own_lock(cur):
         return None
+    # 分设备。原来锁被谁占着都算「这台设备忙」:镜像那边的自动化占着锁,点 BlueStacks 也报忙、还说成在用 BlueStacks。
+    # 锁上看得出是哪台设备(device 字段,或项目名 / 标签里带设备字样)→ 只拦那台;看不出 → 照旧拦(往严的方向错),但不再咬定是 {app}
+    dev = next((d for d in DEVICE_APPS if k == d or k.startswith(d)), k)
+    held = _lock_device(cur)
+    if held and held != dev:
+        return None
     proj = cur.get("project") or "?"
-    return (DEVICE_WHY.format(proj=proj, app=k, ts=cur.get("ts") or "?", label=cur.get("label") or ""))
+    why = DEVICE_WHY if held else DEVICE_WHY_ANY
+    return (why.format(proj=proj, app=k, ts=cur.get("ts") or "?", label=cur.get("label") or ""))
+
+
+DEVICE_HINTS = {"iPhone Mirroring": re.compile(r"镜像|鏡像|iphone|mirror", re.I),
+                "BlueStacks": re.compile(r"bluestacks|模拟器|模擬器|emulator|安卓|android", re.I)}
+
+
+def _lock_device(cur):
+    """桌面锁是为哪台设备拿的:锁里的 device 字段优先,其次项目名 / 标签里的设备字样;只认出一台才算,认不出返回 None。
+    锁里写了 device 就只按它精确认(seeu_lib.desktop_lock 新加的可选字段):是镜像 / 模拟器之一就返回那台,
+    写的设备认不出就返回 None(宁可严,调用方当两台都可能在用),不再拿项目名 / 标签去猜。
+    没写 device 的老锁照旧按字样猜。"""
+    d = str(cur.get("device") or "").strip()
+    if d:
+        for name in DEVICE_APPS:
+            if d == name or d.startswith(name):
+                return name
+        alt = [name for name, rx in DEVICE_HINTS.items() if rx.search(d)]    # 「iPhone镜像」这类本地名 / 写法不同
+        if len(alt) == 1:
+            return alt[0]
+        # 写的设备认不出(「手机」这类):宁可严,当认不出(调用方按老规矩两台都算忙),不当成「锁的别的设备」
+        return None
+    text = " ".join(str(cur.get(f) or "") for f in ("project", "label", "agent"))
+    hits = [name for name, rx in DEVICE_HINTS.items() if rx.search(text)]
+    return hits[0] if len(hits) == 1 else None
 
 
 def _own_lock(cur):
@@ -816,6 +873,9 @@ def _ancestors(limit=12):
     return out
 
 
+DEVICE_WHY_ANY = ("「{proj}」正在借用这台电脑的鼠标键盘(从 {ts} 起,{label};锁上没写是哪台设备,可能在用 {app}),"
+                  "这期间 SeeU 不去点它,免得两边的点击插在一起。"
+                  "这可能要好一阵(自动化程序跑一轮常要很久):先告诉用户,或先做别的事,别反复重试")
 DEVICE_WHY = ("「{proj}」正在用 {app}(从 {ts} 起,{label}),这期间 SeeU 不去点它,免得两边的点击插在一起。"
               "这可能要好一阵(自动化程序跑一轮常要很久):先告诉用户,或先做别的事,别反复重试")
 FOCUS_WHY = ("在你上一步之后,别的任务(「{who}」)动过这个 App 的焦点,不带输入框直接{what}可能打进它点开的地方,这次没做。"

@@ -981,6 +981,12 @@ def main():
         _inst.write_pointer()
     except Exception:   # noqa: BLE001
         pass
+    try:                                # 客户端直接发 SIGTERM / SIGHUP 关服务时也走正常退出(atexit 里会关回替编辑器打开的开关)
+        import signal
+        for _sig in (signal.SIGTERM, signal.SIGHUP):
+            signal.signal(_sig, lambda *_a: sys.exit(0))
+    except Exception:   # noqa: BLE001
+        pass
     for line in sys.stdin:
         line = line.strip()
         if not line:

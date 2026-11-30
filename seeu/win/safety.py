@@ -8,7 +8,7 @@
      注册表编辑器、管理控制台、任务管理器,和「设置」里的隐私 / 安全 / 账户 / 登录页:不看、不点、不打字。
   4. 存密码的程序(1Password、Bitwarden、KeePass…):不看、不点、不打字。
   5. 正在运行 SeeU 的程序本身(往上找父进程;跟 Mac 版一样只拦这一个):防 AI 自己批准自己。
-  6. 资源管理器里 Shift+Delete(不进回收站直接删)。
+  6. 资源管理器、文件对话框、代码编辑器里 Shift+Delete(不进回收站直接删)。
   7. 名字是「清空回收站 / 关机 / 注销 / 重启 / 永久删除…」的按钮、菜单项:不点(check_menu)。
   8. 锁屏(或屏保 / 系统授权框占着屏幕)时什么都不做(check_unlocked)。
   另:密码框里不打字、不按会改内容的键(key_enters,跟 Mac 版同一条规则)。
@@ -18,6 +18,7 @@ import ctypes
 import ctypes.wintypes as wt
 import os
 import re
+import sys
 
 
 class Refused(Exception):
@@ -87,13 +88,88 @@ def is_file_dialog(win):
     return win.get("class") == "#32770" and bool(FILE_DIALOG_TITLE.search(win.get("title") or ""))
 
 
+# 代码编辑器(VS Code 一家、JetBrains 一家、Zed、Sublime…)左边的文件树里 Shift+Delete 也是永久删除(不进回收站)。
+# 看不出焦点在文件树还是编辑区,整个程序都拦;代价:编辑区里 Shift+Delete(剪切整行)也按不了,改用 Ctrl+X
+EDITOR_EXES = {"code.exe", "code - insiders.exe", "code-insiders.exe", "code - oss.exe", "code-oss.exe", "codium.exe",
+               "vscodium.exe", "cursor.exe", "trae.exe", "trae cn.exe", "trae-cn.exe", "windsurf.exe", "kiro.exe", "zed.exe",
+               "sublime_text.exe", "fleet.exe", "positron.exe", "void.exe", "qoder.exe", "codebuddy.exe", "antigravity.exe"}
+_JETBRAINS_EXE = re.compile(r"^(idea|pycharm|webstorm|goland|clion|rider|phpstorm|rubymine|datagrip|dataspell|rustrover|aqua|"
+                            r"writerside|studio|appcode|mps|gateway|jetbrains[-_ ]?client)(64)?\.exe$", re.I)
+
+
+def is_editor(exe):
+    e = str(exe or "").lower()
+    return e in EDITOR_EXES or bool(_JETBRAINS_EXE.match(e))
+
+
 def check_keys(key, mods=(), exe="", win=None):
     """win = 目标窗口(window.info),给了就顺带认「打开文件」对话框。"""
     k, m = norm_key(key), set(norm_mods(mods))
     if "win" in m:
         raise Refused("带 Windows 键的组合 SeeU 不按(这一步请你自己来)")
-    if k == "forwarddelete" and m == {"shift"} and (exe.lower() == "explorer.exe" or is_file_dialog(win)):
+    # 原来按 m == {"shift"} 全等,Ctrl+Shift+Delete 绕过去了 → 只要带着 Shift 就拦
+    if k == "forwarddelete" and "shift" in m and (exe.lower() == "explorer.exe" or is_file_dialog(win)):
         raise Refused("「不进回收站直接删除」SeeU 不按(这一步请你自己来)")
+    if k == "forwarddelete" and "shift" in m and is_editor(exe):
+        raise Refused(EDITOR_SHIFT_DEL)
+
+
+# 编辑器里拦 Shift+Delete 的说明(英文对照在 mcp_server.WIN_PHRASES)
+EDITOR_SHIFT_DEL = ("代码编辑器的文件树里 Shift+Delete 是永久删除(不进回收站),SeeU 在编辑器里都不按;"
+                    "要剪切整行请改用 Ctrl+X(这一步请你自己来)")
+
+
+# ---------------------------------------------------------------- 不碰的输入框(密码 / 新密码 / 验证码 / 银行卡)
+# 原来 Windows 只认 UIA 标了「是密码」的框;验证码框、新密码框、卡号框(网页、程序里多是普通输入框)认不出。
+# 词表照 Mac ax.SECRET_WORDS(顺序有讲究:先新密码、再验证码(含「动态密码」)、再银行卡、最后普通密码);
+# 银行卡那条照网页插件 secretKind 的「银行卡框」。看控件名字、自动化编号(AutomationId)、说明文字(HelpText)。
+SECRET_WORDS = [
+    ("新密码框", r"新密码|确认密码|重复密码|再次输入密码|new[ _-]?pass(word)?|confirm[ _-]?pass(word)?|re-?type[ _-]?pass(word)?|repeat[ _-]?pass(word)?"),
+    ("验证码框", r"验证码|校验码|动态码|动态密码|短信码|一次性密码|captcha|verif(y|ication)[ _-]?code|sms[ _-]?code|"
+                r"one[ _-]?time[ _-]?(code|pass)|(?-i:(?<![A-Za-z])otp(?![a-z])|Otp(?![a-z])|(?<![A-Z])OTP(?![A-Z]))|security[ _-]?code|auth(entication)?[ _-]?code|\b2fa\b|two[ _-]?factor|vcode|checkcode"),
+    # 去掉光秃秃的「卡号」(会员卡号、借书卡号误拦),留银行卡号 / 信用卡号
+    ("银行卡框", r"银行卡号?|信用卡号?|持卡人|安全码|card[ _-]?(number|num|no)\b|credit[ _-]?card|cc[ _-]?(num|number)\b|"
+                r"\bcvv2?\b|\bcvc2?\b|\bcsc\b|card[ _-]?(expir|security)"),
+    # pin 要带 code / 码(光秃秃的 pin 会误拦「Pin to taskbar」这类);pwd 加词边界(同 otp 认驼峰:txtPwd、user_pwd、PWD)
+    ("密码框", r"密码|口令|pass(word|code|phrase)|(?-i:(?<![A-Za-z])pwd(?![a-z])|Pwd(?![a-z])|(?<![A-Z])PWD(?![A-Z]))|"
+              r"\bpin[ _-]?(code|码)|pin码"),
+]
+_SECRET_RES = [(k, re.compile(w, re.I)) for k, w in SECRET_WORDS]
+SECRET_FIELD_TYPES = {50004, 50003}     # 输入框、下拉框(可输入的)才看词;按钮、文字上写着「密码」不算
+
+
+def secret_kind(name="", autoid="", help="", password=False, ftype=None):  # noqa: A002
+    """这个输入框是不是 SeeU 不碰的框:返回「密码框 / 新密码框 / 验证码框 / 银行卡框」,不是返回 None。
+    UIA 标了「是密码」的一定是(词里带新密码就叫新密码框);别的只看输入框 / 下拉框(ftype 不知道时也看)。"""
+    t = " ".join(str(x) for x in (name, autoid, help) if x)
+    if password:
+        return "新密码框" if _SECRET_RES[0][1].search(t) else "密码框"
+    if ftype is not None and ftype not in SECRET_FIELD_TYPES:
+        return None
+    for k, rx in _SECRET_RES:
+        if rx.search(t):
+            return k
+    return None
+
+
+def field_secret(f):
+    """f = uia 控件 dict(清单里的 uia、focused_in 的结果)。"""
+    if not f:
+        return None
+    return secret_kind(f.get("name"), f.get("autoid"), f.get("help"), f.get("password"), f.get("type"))
+
+
+SECRET_TYPE = "光标在{kind}里,SeeU 不往里打字(这一步请你自己来)"
+SECRET_KEY = "光标在{kind}里,这个键会改里面的内容,SeeU 不按(这一步请你自己来)"
+SECRET_PASTE = "光标在{kind}里,SeeU 不往里粘贴(这一步请你自己来)"
+SECRET_KINDS = ("密码框", "新密码框", "验证码框", "银行卡框")
+# 菜单 / 按钮里的「粘贴」(右键菜单、编辑菜单):光标在不碰的框里时不点
+# 「粘贴为纯文本」「粘贴并前往」「Paste and go」「Paste as plain text」「选择性粘贴」也算;「粘贴板历史」不算
+PASTE_NAME = re.compile(r"^\s*&?(粘贴(?!板)|粘貼(?!板)|貼上|paste\b)|选择性粘贴|(以|作为|按)纯文本.{0,4}粘贴", re.I)
+
+
+def is_paste_name(name):
+    return bool(PASTE_NAME.search(str(name or "")))
 
 
 # ---------------------------------------------------------------- 打字内容
@@ -322,6 +398,47 @@ def _input_desktop():
         u.CloseDesktop(h)
 
 
+def _wts_locked():
+    """问系统这个会话是不是锁着(WTSQuerySessionInformation 的 SessionFlags;Win10 起 0 = 锁着、1 = 没锁)。
+    返回 True / False,问不出来 None。只读。"""
+    try:
+        w = ctypes.WinDLL("wtsapi32")
+        w.WTSQuerySessionInformationW.argtypes = [wt.HANDLE, wt.DWORD, ctypes.c_int, ctypes.POINTER(ctypes.c_void_p), ctypes.POINTER(wt.DWORD)]
+        w.WTSQuerySessionInformationW.restype = wt.BOOL
+        w.WTSFreeMemory.argtypes = [ctypes.c_void_p]
+        buf, n = ctypes.c_void_p(), wt.DWORD(0)
+        if not w.WTSQuerySessionInformationW(None, 0xFFFFFFFF, 25, ctypes.byref(buf), ctypes.byref(n)) or not buf.value:   # 25 = WTSSessionInfoEx
+            return None
+        try:
+            if n.value < 20:
+                return None
+            v = ctypes.cast(buf, ctypes.POINTER(ctypes.c_long))
+            if v[0] != 1:                       # Level 1 才是这个格式
+                return None
+            # 复核:Level 后面那段结构里有 LARGE_INTEGER,按 8 字节对齐 → 从第 8 字节开始:
+            # v[2] = SessionId、v[3] = SessionState、v[4] = SessionFlags(原来读 v[3] 读成了 SessionState,0 = 在用被当成「锁着」)
+            return {0: True, 1: False}.get(v[4])
+        finally:
+            w.WTSFreeMemory(buf)
+    except Exception:   # noqa: BLE001
+        return None
+
+
+def _uac_up():
+    """管理员授权框(consent.exe)这会儿开着没有。问不出来 False。"""
+    try:
+        return any(str(n).lower() == "consent.exe" for _, n in _process_table().values())
+    except Exception:   # noqa: BLE001
+        return False
+
+
+def judge_denied(wts, uac):
+    """打不开输入桌面(拒绝访问)时怎么算:受限身份(沙箱、低权限令牌)下没锁也是拒绝访问,
+    原来一律当锁屏 → 什么都拒。改成另找证据:系统说会话锁着,或管理员授权框开着,才算。
+    「拒绝访问 + 系统也问不出(wts 是 None)」原来算没锁 = 放宽了 → 回到保守,算锁着;只有系统明说没锁才放行。"""
+    return wts is not False or bool(uac)
+
+
 def locked():
     """屏幕是不是锁着(或屏保 / 系统授权框占着屏幕)。问不出来 = False。"""
     try:
@@ -329,7 +446,9 @@ def locked():
     except Exception:   # noqa: BLE001
         return False
     if name is None:
-        return err == ERROR_ACCESS_DENIED
+        if err != ERROR_ACCESS_DENIED:
+            return False
+        return judge_denied(_wts_locked(), _uac_up())
     return bool(name) and name.lower() != "default"
 
 
@@ -362,9 +481,25 @@ def folder_ok(text):
     if not t or any(c in t for c in "\r\n\t|&<>^"):
         return False
     t = os.path.expandvars(t)
-    if "%" in t:
+    if "%" in t or is_network_path(t):
         return False
     return os.path.isabs(t) and os.path.isdir(t)
+
+
+def is_network_path(t):
+    r"""\\server\share 这类网络路径(含 \\?\UNC\、//server/share)和映射的网络盘(Z: 指着共享)不算本机文件夹 ——
+    查它在不在(isdir)就会去连 SMB,打进地址栏回车也会去连。先按写法认,再问系统这个盘是不是网络盘(问不出来按不是)。不碰文件系统。"""
+    t = str(t or "").strip().strip('"')
+    if t[:2] in ("\\\\", "//", "\\/", "/\\"):
+        return True
+    if len(t) >= 2 and t[1] == ":" and t[0].isalpha() and sys.platform == "win32":
+        try:
+            k = ctypes.WinDLL("kernel32")
+            k.GetDriveTypeW.argtypes = [wt.LPCWSTR]
+            return k.GetDriveTypeW(t[0] + ":\\") == 4         # DRIVE_REMOTE
+        except Exception:   # noqa: BLE001
+            return False
+    return False
 
 
 def check_address_text(text):

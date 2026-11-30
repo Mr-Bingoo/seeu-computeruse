@@ -231,7 +231,7 @@ def _borrow(top, act, kind):
     wait_idle()
     rebase()
     _tell_float(top, kind)
-    fg0, c0 = W.foreground(), W.cursor()
+    fg0, c0 = (W.foreground() or inputs._front_before(top)), W.cursor()    # 前台一时读成 0 也找个能还的
     t0 = time.time()
     try:
         _bring(top)
@@ -307,7 +307,7 @@ def _secret_now(top):
         from seeu.win import act as A
         return A._secret_focus(top, inputs.type_target(top))
     except Exception:   # noqa: BLE001
-        return False
+        return None
 
 
 def type_text(top, text):
@@ -320,8 +320,9 @@ def type_text(top, text):
 
     def act():
         # 后台查焦点时可能还是旧的(比如回车跳页后到了密码框),真到前台后再查一次
-        if _secret_now(top):
-            raise safety.Refused(SECRET)
+        kind = _secret_now(top)
+        if kind:        # 验证码 / 新密码 / 银行卡框也拦,说清是哪种框
+            raise safety.Refused(safety.SECRET_TYPE.format(kind=kind if isinstance(kind, str) else "密码框"))
         done = 0
         for items, n in _batches(groups):
             # 每批前核对前台还是目标窗口(原来不看,用户中途切走时后面的字会打进用户正在用的程序)
@@ -341,6 +342,25 @@ def type_text(top, text):
     r = borrow(top, act, "keyboard")
     if state.get("stopped"):
         r["stopped"] = state["stopped"]
+    return r
+
+
+def key_return(top):
+    """借真键盘打完字后的回车也用真键盘按(原来回车还走后台键,有的程序后台键收不到 / 打到别处)。
+    跟 type_text 一样:借到前台后先查光标是不是在不碰的框里、前台是不是还是目标窗口,不是就不按。返回 borrow 的结果,带 sent=True / False。"""
+    state = {}
+
+    def act():
+        kind = _secret_now(top)
+        if kind:
+            raise safety.Refused(safety.SECRET_KEY.format(kind=kind if isinstance(kind, str) else "密码框"))
+        if W.foreground() != int(top):
+            state["sent"] = False
+            return
+        _send(_key(0x0D), _key(0x0D, flags=KEYUP))
+        state["sent"] = True
+    r = borrow(top, act, "keyboard")
+    r["sent"] = bool(state.get("sent"))
     return r
 
 

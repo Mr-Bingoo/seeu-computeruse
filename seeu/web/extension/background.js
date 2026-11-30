@@ -283,10 +283,24 @@ function pageSnapshot(max, textMax) {
     if (seen.has(el)) continue;
     seen.add(el);
     if (el.tagName === "INPUT" && el.type === "hidden") continue;
-    const r = el.getBoundingClientRect();
-    if (r.width < 1 || r.height < 1) continue;
+    let tgt = el;
+    let r = el.getBoundingClientRect();
     const cs = getComputedStyle(el);
-    if (cs.visibility === "hidden" || cs.display === "none" || +cs.opacity === 0) continue;
+    // 组件库的勾选框 / 单选框(Ant Design 这类)真 input 透明,看得见的是外层 label → 用外层代表它(点外层 = 点它)
+    if (el.tagName === "INPUT" && /^(checkbox|radio)$/.test(el.type) && (+cs.opacity === 0 || r.width < 1 || r.height < 1)) {
+      // 没有 label 包着时退用父元素,但父元素里只许有它这一个勾选 / 单选框(几个共用一个父元素时代表不了)
+      const lab = el.closest("label");
+      const par = el.parentElement;
+      const host = lab || (par && par.querySelectorAll("input[type=checkbox],input[type=radio]").length === 1 ? par : null);
+      if (host && host !== document.body && !seen.has(host)) {
+        const hr = host.getBoundingClientRect(), hs = getComputedStyle(host);
+        if (hr.width >= 1 && hr.height >= 1 && hs.visibility !== "hidden" && hs.display !== "none" && +hs.opacity !== 0) {
+          tgt = host; r = hr; seen.add(host); host.__seeuInput = el;
+        }
+      }
+    }
+    if (r.width < 1 || r.height < 1) continue;
+    if (tgt === el && (cs.visibility === "hidden" || cs.display === "none" || +cs.opacity === 0)) continue;
     const role = el.getAttribute("role") || (el.tagName === "INPUT" ? "input:" + el.type : el.tagName.toLowerCase());
     const it = { i: els.length, role, name: labelOf(el), disabled: !!el.disabled || el.getAttribute("aria-disabled") === "true",
       rect: [Math.round(r.x), Math.round(r.y), Math.round(r.width), Math.round(r.height)],
@@ -303,34 +317,46 @@ function pageSnapshot(max, textMax) {
     if (ph) it.hint = clean(ph);
     if (el.tagName === "SELECT") it.options = [...el.options].slice(0, 50).map(o => clean(o.text));
     if (el.tagName === "A") it.href = el.href;
-    els.push(el);
+    els.push(tgt);
     items.push(it);
   }
   // 没有控件角色、但看得出能点的字(手型光标 / onclick,如魔搭设置页的「Edit」span)原来不在清单里、
-  // 按文字也点不到。补一轮,排在后面(原有编号不变),role 写 clickable。只收手型那一段最外层、字短(≤ 80)、不大过半屏、
-  // 不在已收的控件里面也不包着控件;最多看 4000 个元素。
+  // 按文字也点不到。补一轮,排在后面(原有编号不变),role 写 clickable。收手型那一段的最外层(外层字太长 / 大过半屏 / 包着控件时,
+  // 往里找第一层合格的;html / body 整页设手型的不往里找,免得满页小字都进清单)和里面带 onclick 的字;字短(≤ 80)、不大过半屏、
+  // 不在已收的控件里面。原来最多看 4000 个元素、后面静默漏 → 改成限时(先扫 4000 个,超过 150 毫秒才停,停了告诉 AI)。
   // 单独限 80 项、先收看得见的(日历 / 表情这类满屏小格不把清单撑满);「包着控件」改用 querySelector(原来每个候选拷一遍 seen)。
   const inPicked = el => { for (let p = el; p; p = p.parentElement) if (seen.has(p)) return true; return false; };
-  const all = document.body ? document.body.getElementsByTagName("*") : [];
+  const room = Math.min(80, max - els.length);
+  const all = room > 0 && document.body ? document.body.getElementsByTagName("*") : [];   // 已收满就不白扫
   const cand = [];
-  for (let k = 0; k < all.length && k < 4000; k++) {
+  const tooBig = new Set();                 // 手型外层不合格(字太长 / 大过半屏 / 包着控件):里面的另算一层
+  const t0 = performance.now();
+  let cut = false;
+  for (let k = 0; k < all.length; k++) {
+    if (k >= 4000 && performance.now() - t0 > 150) { cut = true; break; }
     const el = all[k];
     if (seen.has(el)) continue;
     const pointer = el.hasAttribute("onclick") || getComputedStyle(el).cursor === "pointer";
     if (!pointer) continue;
     const par = el.parentElement;
-    if (par && !el.hasAttribute("onclick") && getComputedStyle(par).cursor === "pointer") continue;  // 手型是从上面继承的
+    if (par && !el.hasAttribute("onclick") && !tooBig.has(par) && getComputedStyle(par).cursor === "pointer") continue;  // 手型是从上面继承的
     if (inPicked(el)) continue;
-    const t = clean(el.innerText || el.textContent);
-    if (!t || t.length > 80) continue;
     const r = el.getBoundingClientRect();
-    if (r.width < 1 || r.height < 1 || r.width * r.height > vw * vh / 2) continue;
+    if (r.width < 1 || r.height < 1) continue;
     const cs = getComputedStyle(el);
     if (cs.visibility === "hidden" || cs.display === "none" || +cs.opacity === 0) continue;
-    if (el.querySelector(SEL)) continue;
+    // 大块嵌套(子孙很多、字很长)不算 innerText(一层层重算很贵),直接当「外层不合格」往里找;小的照常算
+    const big = (el.textContent || "").length > 400 && el.getElementsByTagName("*").length > 200;
+    const t = big ? "" : clean(el.innerText || el.textContent);
+    if (big || t.length > 80 || r.width * r.height > vw * vh / 2 || el.querySelector(SEL)) {
+      // 把整个可视区都盖住的容器(#app、#root 这类整页手型)跟 html / body 一样不往里找,免得满页小字刷满清单;
+      // 只是很长(信息流、长列表)的不算,照常往里找
+      if (!(r.left <= 0 && r.top <= 0 && r.right >= vw && r.bottom >= vh)) tooBig.add(el);
+      continue;
+    }
+    if (!t) continue;
     cand.push({ el, r, inView: r.bottom > 0 && r.right > 0 && r.top < vh && r.left < vw });
   }
-  const room = Math.min(80, max - els.length);
   const keep = cand.filter(c => c.inView).concat(cand.filter(c => !c.inView)).slice(0, Math.max(0, room));
   const kept = new Set(keep);
   for (const c of cand) {                                    // 按页面顺序编号;手型外层和里面带 onclick 的字都收(两处各有各的动作)
@@ -345,7 +371,8 @@ function pageSnapshot(max, textMax) {
     url: location.href, title: document.title, items,
     text: (document.body ? document.body.innerText : "").slice(0, textMax),
     view: { w: vw, h: vh, sx: screenX, sy: screenY, ow: outerWidth, oh: outerHeight, dpr: devicePixelRatio,
-            scrollY: Math.round(scrollY), docH: document.documentElement.scrollHeight }
+            scrollY: Math.round(scrollY), docH: document.documentElement.scrollHeight },
+    clickableCut: cut || undefined
   };
 }
 
@@ -379,6 +406,7 @@ function pageAct(i, action, value, mode) {
   };
   const kind = secretKind(el);
   if (kind) return err("refused", kind + ",SeeU 不碰(这一步请你自己来)");
+  const box = (el.__seeuInput && el.__seeuInput.isConnected) ? el.__seeuInput : el;   // 透明勾选框:清单里是外层 label,状态看里面的 input
   el.scrollIntoView({ block: "center", inline: "center" });
   const r = el.getBoundingClientRect();
   const cx = r.x + r.width / 2, cy = r.y + r.height / 2;
@@ -386,7 +414,7 @@ function pageAct(i, action, value, mode) {
   const full = () => "value" in el ? String(el.value) : (el.isContentEditable ? el.innerText : undefined);
   const state = () => ({ value: full() === undefined ? undefined : full().slice(0, 200),
     has: (action === "type" && typeof value === "string" && full() !== undefined) ? full().includes(value) : undefined,
-    checked: (el.type === "checkbox" || el.type === "radio") ? el.checked : undefined, url: location.href,
+    checked: (box.type === "checkbox" || box.type === "radio") ? box.checked : undefined, url: location.href,
     rect: [Math.round(r.x), Math.round(r.y), Math.round(r.width), Math.round(r.height)] });
   const fire = (type, Ctor) => el.dispatchEvent(new Ctor(type, { bubbles: true, cancelable: true, composed: true,
     clientX: cx, clientY: cy, button: 0, buttons: type.endsWith("down") ? 1 : 0, pointerType: "mouse", isPrimary: true }));
@@ -401,8 +429,13 @@ function pageAct(i, action, value, mode) {
   if (action === "focus") { el.focus(); return state(); }
   if (action === "check") {           // value = true/false:想要的勾选状态,已经是就不动
     const want = value !== false && value !== "false";
-    const cur = (el.type === "checkbox" || el.type === "radio") ? el.checked : el.getAttribute("aria-checked") === "true";
-    if (cur !== want) click();
+    const cur = (box.type === "checkbox" || box.type === "radio") ? box.checked : el.getAttribute("aria-checked") === "true";
+    if (cur !== want) {
+      // 透明勾选框用外层代表:外层是 label 就点外层(浏览器会切里面的框);不是 label 就直接点里面的框
+      // (点击照样冒泡给外层的处理;不先点外层再补,免得异步更新的框架切两次)
+      if (box !== el && el.tagName !== "LABEL") box.click();
+      else click();
+    }
     return state();
   }
   if (action === "select") {          // value = 选项文字或值

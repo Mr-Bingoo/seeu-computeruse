@@ -58,9 +58,54 @@ def key_enters(key, mods=()):
 KNOWN_MODS = {"ctrl", "alt", "shift", "super"}
 
 
-def check_keys(key, mods=()):
+# Shift+Delete 只在文件管理器 / 选文件对话框 / 代码编辑器里拦(同 Windows 口径:资源管理器 + 文件对话框 + 编辑器)。
+# 名字(进程名、程序路径、wm_class、app_id)里带这些就算文件管理器
+FILE_MANAGERS = ("nautilus", "nemo", "dolphin", "thunar", "caja", "pcmanfm", "spacefm", "krusader", "doublecmd", "konqueror",
+                 "peony", "dde-file-manager", "deepin-file-manager", "files", "index-fm", "polo", "xfe", "rox-filer")
+_FILE_DIALOG = re.compile(r"打开|保存|另存|选择文件|选择文件夹|\b(open|save|select|choose)\b.*\b(file|folder|directory)s?\b|^save as\b", re.I)
+
+
+def is_file_manager(win):
+    """win = window.info()。没给窗口 / 窗口没名字(不知道是谁)→ True(保守:照旧拦)。"""
+    if not isinstance(win, dict):
+        return True
+    names = [str(n).lower() for n in [win.get("comm") or "", os.path.basename(win.get("exe") or ""), win.get("wm_class") or "",
+                                       win.get("app_id") or ""] + list(win.get("names") or []) if n]
+    if not names:
+        return True
+    if any(f in n for n in names for f in FILE_MANAGERS):
+        return True
+    return bool(_FILE_DIALOG.search(str(win.get("title") or "")))
+
+
+# 代码编辑器(VS Code 一家、JetBrains 一家、Zed、Sublime…)左边的文件树里 Shift+Delete 也是永久删除(不进回收站)。
+# 看不出焦点在文件树还是编辑区,整个程序都拦;代价:编辑区里 Shift+Delete(剪切整行)也按不了,改用 Ctrl+X。
+# 名字(进程名、程序文件名、wm_class、app_id、桌面文件名)整个对上这些,或对上下面的样子
+EDITORS = {"code", "code-oss", "code-insiders", "codium", "vscodium", "cursor", "trae", "windsurf", "kiro", "zed", "zeditor",
+           "zed-editor", "sublime_text", "sublime-text", "subl", "fleet", "positron", "void", "qoder", "codebuddy", "antigravity",
+           "visual studio code", "code - oss", "vscodium", "sublime text", "com.visualstudio.code", "com.visualstudio.code-oss",
+           "com.vscodium.codium", "dev.zed.zed", "com.sublimetext.three", "com.sublimetext.sublimetext"}
+_EDITOR_RX = re.compile(r"^(jetbrains-|com\.jetbrains\.|com\.google\.androidstudio)|"
+                        r"^(idea|pycharm|webstorm|goland|clion|rider|phpstorm|rubymine|datagrip|dataspell|rustrover|aqua|writerside|"
+                        r"android-studio|studio)(64)?(\.sh)?$|^(intellij idea|pycharm|webstorm|goland|clion|rider|phpstorm|rubymine|"
+                        r"datagrip|rustrover|android studio)\b", re.I)
+EDITOR_SHIFT_DEL = ("代码编辑器的文件树里 Shift+Delete 是永久删除(不进回收站),SeeU 在编辑器里都不按;"
+                    "要剪切整行请改用 Ctrl+X(这一步请你自己来)")
+
+
+def is_editor(win):
+    """win = window.info()。是不是代码编辑器(VS Code、JetBrains、Zed、Sublime…)。"""
+    if not isinstance(win, dict):
+        return False
+    names = [str(n).strip().lower() for n in [win.get("comm") or "", os.path.basename(win.get("exe") or ""),
+                                              win.get("wm_class") or "", win.get("app_id") or ""] + list(win.get("names") or []) if n]
+    return any(n in EDITORS or _EDITOR_RX.search(n) for n in names)
+
+
+def check_keys(key, mods=(), win=None):
     """原来按「修饰键集合正好等于」判,多写一个就绕过(ctrl+alt+shift+delete;ctrl+alt+fn+delete 里
-    不认识的 fn 真按时被丢掉,按出去就是 Ctrl+Alt+Delete)。改成:不认识的修饰键直接拒;危险组合按「包含」判。"""
+    不认识的 fn 真按时被丢掉,按出去就是 Ctrl+Alt+Delete)。改成:不认识的修饰键直接拒;危险组合按「包含」判。
+    win = window.info():Shift+Delete 只在文件管理器里拦(不给窗口照旧拦)。"""
     k, m = norm_key(key), set(norm_mods(mods))
     unknown = sorted(m - KNOWN_MODS)
     if unknown:
@@ -71,6 +116,14 @@ def check_keys(key, mods=()):
         raise Refused("这是注销 / 锁屏 / 开终端一类的系统快捷键,SeeU 不按(这一步请你自己来)")
     if "alt" in m and k in ("f2",):
         raise Refused("Alt+F2 是「运行命令」框,SeeU 不按(这一步请你自己来)")
+    # Shift+Delete 在文件管理器里是「永久删除」(不进回收站),带别的修饰键也算;
+    # Alt+Tab / Alt+Esc 是切换程序 / 窗口(会把用户正在用的窗口换走),跟 Mac / Windows 一样拦
+    if "shift" in m and k in ("forwarddelete",) and is_file_manager(win):
+        raise Refused("Shift+Delete 会永久删除(不进回收站),SeeU 不按(这一步请你自己来)")
+    if "shift" in m and k in ("forwarddelete",) and is_editor(win):
+        raise Refused(EDITOR_SHIFT_DEL)
+    if "alt" in m and k in ("tab", "escape"):
+        raise Refused("Alt+Tab / Alt+Esc 会切换程序窗口,SeeU 不按(这一步请你自己来)")
     # Ctrl+Alt+F1~F12 切到文字控制台(那里是登录 / 命令行),跟开终端一样拦
     if {"ctrl", "alt"} <= m and re.fullmatch(r"f([1-9]|1[0-2])", k):
         raise Refused("Ctrl+Alt+F1~F12 会切到文字控制台(命令行登录界面),SeeU 不按(这一步请你自己来)")
@@ -80,7 +133,9 @@ def check_keys(key, mods=()):
 BLOCKED_TEXT = [
     ("下载后直接运行", r"\b(curl|wget)\b[^\n|]*\|\s*(sudo\s+)?(ba|z|da|k|fi)?sh\b"),
     ("下载后直接运行", r"\b(ba|z)?sh\s+(-c\s+)?[\"']?\$\(\s*(curl|wget)\b"),
-    ("用管理员权限运行", r"(^|[\s;&|`(])(sudo|pkexec|doas)\s+[-a-zA-Z/.~$]"),
+    # 前面可以是 !(Jupyter / IPython 单元格里「!sudo …」= 交给 shell 执行)
+    # 前面也可以是引号(Jupyter 里 os.system('sudo …')、subprocess.run(["sudo", …]));这条只在命令框里拦
+    ("用管理员权限运行", r"(^|[\s;&|`(!'\"\[])(sudo|pkexec|doas)(\s+[-a-zA-Z/.~$]|['\"],)"),
     ("删整个硬盘 / 家目录", r"\brm\s+(-[a-zA-Z]*[rf][a-zA-Z]*\s+)+(--no-preserve-root\s+)?(/|~/?|\$\{?HOME\}?/?|/\*|~/\*|\$\{?HOME\}?/\*|/home/?\S*)(\s|$)"),
     ("抹盘", r"\bdd\b[^\n]*\bof=/dev/"),
     ("格式化磁盘", r"\bmkfs(\.\w+)?\s+/dev/"),
@@ -88,13 +143,82 @@ BLOCKED_TEXT = [
     ("fork 炸弹", r":\s*\(\s*\)\s*\{\s*:\s*\|\s*:\s*&\s*\}\s*;\s*:"),
 ]
 _TEXT_RES = [(n, re.compile(p, re.I)) for n, p in BLOCKED_TEXT]
+# sudo / pkexec / doas 这条只在能执行命令的地方拦(命令输入框、启动器);文档、聊天里写「sudo apt install …」放行。
+# 终端(整个程序和内嵌终端)本来就整个不碰;别的危险命令(下载后运行、删盘、抹盘…)照旧哪里都拦
+CMD_ONLY = {"用管理员权限运行"}
+# 能执行命令的输入框:名字 / 说明里带这些词(「命令」「运行」「Command」「Shell」「Run」…)
+# Jupyter / notebook / cell / Colab / IPython / REPL 这类也算命令输入(单元格里 !sudo 会真执行)
+_CMD_FIELD = re.compile(r"命令|指令|终端|控制台|运行|执行|笔记本|单元格|\b(command|cmd|shell|console|terminal|run|exec(ute)?|bash|zsh|sh|"
+                        r"jupyter(lab)?|notebooks?|cells?|colab(oratory)?|ipython|ipynb|repl|kernel)\b", re.I)
+# 窗口标题里带这些(浏览器里开着 Jupyter / Colab)也算
+_CMD_TITLE = re.compile(r"\b(jupyter(lab)?|colab(oratory)?|ipynb|ipython)\b|\.ipynb", re.I)
+# 启动器 / 运行框类程序(在里面回车就是执行)
+CMD_APPS = {"krunner", "ulauncher", "albert", "rofi", "wofi", "fuzzel", "synapse", "kupfer", "cerebro", "dmenu", "bemenu",
+            "tofi", "walker", "anyrun", "gmrun", "xfce4-appfinder", "lxqt-runner", "gnome-shell"}
 
 
-def check_text(text):
+def cmd_input(win=None, name="", desc="", cls=""):
+    """这个输入框能不能执行命令(给 sudo 那条用)。win = window.info();name / desc / cls = 框的名字、说明、属性 class。"""
+    if looks_terminal(cls, name, desc):
+        return True
+    if any(_CMD_FIELD.search(str(s)) for s in (name, desc) if s):
+        return True
+    if win:
+        names = {str(n).lower() for n in [win.get("comm") or "", os.path.basename(win.get("exe") or ""),
+                                          win.get("wm_class") or "", win.get("app_id") or ""] + list(win.get("names") or []) if n}
+        if names & CMD_APPS or why_not(win):
+            return True
+        if _CMD_TITLE.search(str(win.get("title") or "")) or any("jupyter" in n for n in names) \
+                or re.search(r"colab\.research\.google\.com|/(lab|notebooks|tree)(/|\b)", str(win.get("title") or "")):
+            return True
+    return False
+
+
+def check_text(text, cmd=True):
+    """cmd=False:目标框确定不能执行命令(普通文档、聊天框),sudo 那条不拦;拿不准的调用方别传,照旧全拦。"""
     t = str(text or "")
     for name, rx in _TEXT_RES:
+        if not cmd and name in CMD_ONLY:
+            continue
         if rx.search(t):
             raise Refused(f"要打的字里有危险命令(「{name}」),SeeU 不打(这一步请你自己来)")
+
+
+# ---------------------------------------------------------------- 不碰的框(照 Mac ax.SECRET_WORDS + 网页插件 secretKind)
+# 顺序有讲究:先新密码、再验证码(含「动态密码」)、再银行卡、最后普通密码。改这里时对一下 seeu/ax.py 和 web/extension/background.js
+SECRET_WORDS = [
+    ("新密码框", r"新密码|确认密码|重复密码|再次输入密码|new[ _-]?pass(word)?|confirm[ _-]?pass(word)?|re-?type[ _-]?pass(word)?|repeat[ _-]?pass(word)?"),
+    ("验证码框", r"验证码|校验码|动态码|动态密码|短信码|一次性密码|captcha|verif(y|ication)[ _-]?code|sms[ _-]?code|"
+                r"one[ _-]?time[ _-]?(code|pass)|\botp\b|security[ _-]?code|auth(entication)?[ _-]?code|\b2fa\b|two[ _-]?factor|vcode|checkcode"),
+    ("银行卡框", r"银行卡|信用卡|储蓄卡|卡号|card[ _-]?number|credit[ _-]?card|debit[ _-]?card|\bcvv2?\b|\bcvc2?\b"),
+    ("密码框", r"密码|口令|pass(word|code)|\bpwd\b"),
+]
+_SECRET_RES = [(k, re.compile(w, re.I)) for k, w in SECRET_WORDS]
+_SECRET_ROLES = {"text", "entry", "password text", "combo box", "spin button"}     # 单行框才认词(文档正文里写「密码」不算)
+
+
+def secret_kind(role, password=False, autocomplete="", *texts):
+    """SeeU 不碰的框:返回「密码框 / 新密码框 / 验证码框 / 银行卡框」,不是返回 None。
+    password = 系统报的密码框(password text 角色 / input-type=password);autocomplete = 网页框的 autocomplete 属性;
+    texts = 名字、说明、占位字。"""
+    t = " ".join(str(x) for x in texts if x)
+    ac = str(autocomplete or "").lower()
+    if password:
+        return "新密码框" if ("new-password" in ac or _SECRET_RES[0][1].search(t)) else "密码框"
+    if re.search(r"(^|\s)cc-", ac):
+        return "银行卡框"
+    if "new-password" in ac:
+        return "新密码框"
+    if "one-time-code" in ac:
+        return "验证码框"
+    if "current-password" in ac:
+        return "密码框"
+    if role not in _SECRET_ROLES:
+        return None
+    for k, rx in _SECRET_RES:
+        if rx.search(t):
+            return k
+    return None
 
 
 # ---------------------------------------------------------------- 目标程序(按 /proc/pid/comm、程序文件名、窗口类,小写比)
@@ -246,6 +370,8 @@ BLOCKED_MENU = re.compile(r"清[空倒]废纸篓|[清倒]空?垃圾桶|清空回
 # 「Restart Kernel」「Restart Language Server」「重启服务」这类程序自己的按钮不算;英文词加词边界(「Design Outline」里的 sign out 不算)
 BLOCKED_RESTART = re.compile(r"^\s*(重新启动|重新開機|重启|Restart|Reboot)(\s*(Now|Computer|电脑|计算机|系统))?\s*(\(&?[A-Za-z]\))?\s*(\.{3}|…)?\s*$|"
                              r"\bUpdate and restart\b|更新并重启", re.I)
+# 睡眠 / 待机只认整个名字(系统菜单里的「睡眠」「Sleep」);「睡眠模式设置」「Sleep Timer」这类程序自己的项不算(同 Windows)
+BLOCKED_SLEEP = re.compile(r"^\s*(睡眠|进入睡眠|待机|Sleep|Sleep Now|Standby)\s*(\(&?[A-Za-z]\))?\s*(\.{3}|…)?\s*$", re.I)
 RUN_MENU = re.compile(r"^\s*(run|execute|运行|執行|执行)\b", re.I)
 
 
@@ -253,7 +379,7 @@ def check_menu(path, run=True):
     """run=False:只查危险词、不查「运行」(列表项里叫 run.sh 的文件会被误伤)。"""
     for p in path:
         t = str(p)
-        if BLOCKED_MENU.search(t) or BLOCKED_RESTART.search(t):
+        if BLOCKED_MENU.search(t) or BLOCKED_RESTART.search(t) or BLOCKED_SLEEP.search(t):
             raise Refused(f"菜单「{p}」是危险操作,SeeU 不点(这一步请你自己来)")
         if run and RUN_MENU.search(t):
             raise Refused(f"菜单「{p}」会把文件当程序运行,SeeU 不点(这一步请你自己来)")

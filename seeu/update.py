@@ -132,7 +132,7 @@ def _settings_restore(raw, mine):
 
 def _recover_side():
     """上次更新在「收起设置 → 写回」中间被杀(关终端窗口、被上层超时杀掉、断电,这些接不到异常):旁路备份还在。
-    设置文件现在跟装着的这版原样一样(= 还没写回)→ 按旁路备份写回;已经不一样(用户后来又改过)→ 以现在的为准。然后删掉旁路备份。"""
+    设置文件现在跟装着的这版原样一样(= 还没写回)→ 按旁路备份写回;已经不一样(用户后来又改过)→ 逐项合(见 _merge_side)。然后删掉旁路备份。"""
     side = _settings_path() + SIDE_SUFFIX
     if not os.path.exists(side):
         return
@@ -149,7 +149,69 @@ def _recover_side():
             return
         if d["mine"]:
             print(T("upd.recovered", items="、".join(f"{k} = {v}" for k, v in d["mine"].items())))
+    elif isinstance(d, dict) and isinstance(d.get("mine"), dict) and d["mine"]:
+        # 用户后来又改过设置 → 用户没再动过的键照旧放回,用户又改过的以用户为准,并说清丢了哪几项
+        if _merge_side(d["mine"]) is None:
+            print(_side_kept(side))     # 留着要说一声(设置文件读不出来时会一直留着)
+            return                      # 写不成(磁盘满、只读…)/ 读不出来:旁路备份留着下次再试
     _rm(side)
+
+
+def _merge_side(mine):
+    """旁路备份里的用户设置项,合进用户后来又改过的设置文件。
+    逐项看:现在的值跟装着的这版原样一样(= 用户没再动过这一项)→ 放回旁路备份里的值;已经是备份里的值 → 不用动;
+    跟两边都不一样(= 用户后来又改过这一项)→ 以现在的为准,记成「没放回」。设置文件读不出来时一项都不放、旁路备份留着。
+    返回 (放回的项, 没放回的项);写文件失败 / 装着的这版或设置文件读不出来返回 None(旁路备份留着)。"""
+    path = _settings_path()
+    try:
+        with open(path, encoding="utf-8") as f:
+            cur = json.load(f)
+    except (OSError, ValueError):
+        cur = None
+    try:
+        base = json.loads(_git("show", "HEAD:" + SETTINGS_REL))
+    except (_Stop, subprocess.TimeoutExpired, ValueError):
+        return None                     # 装着的这版这次看不清:分不出哪些是用户又改的,旁路备份留着下次再合
+    if not isinstance(cur, dict) or not isinstance(base, dict):
+        return None                     # 设置文件读不出来(改坏了 / 删了):不往里写、也不删旁路备份,下次再合
+    put, lost = {}, {}
+    for k, v in mine.items():
+        if cur.get(k, _MISSING) == v:
+            continue
+        elif cur.get(k, _MISSING) == base.get(k, _MISSING):
+            put[k] = v
+        else:
+            lost[k] = v
+    if put:
+        new = dict(cur)
+        new.update(put)
+        try:
+            _write(path, (json.dumps(new, ensure_ascii=False, indent=2) + "\n").encode("utf-8"))
+        except OSError:
+            return None
+        print(T("upd.recovered", items="、".join(f"{k} = {v}" for k, v in put.items())))
+    if lost:
+        print(_side_dropped("、".join(f"{k} = {v}" for k, v in lost.items())))
+    return put, lost
+
+
+_MISSING = object()
+
+
+def _side_kept(side):
+    """旁路备份这次没合回去、还留着(设置文件读不出来 / 写不进去)。"""
+    if lang() == "en":
+        return (f"Settings from before the interrupted update are still kept in {side}; they could not be merged back this time "
+                "(the settings file may be broken or read-only). SeeU will try again on the next update.")
+    return f"上次更新被打断前的设置还留在 {side},这次没能合回去(设置文件可能改坏了或写不进去),下次更新时再试。"
+
+
+def _side_dropped(items):
+    """旁路备份里没放回的设置项(i18n.py 不归这边改,中英两句先写在这;以后可挪进 i18n.TEXT)。"""
+    if lang() == "en":
+        return ("The last update was interrupted, and after that you changed these settings yourself, so your current values were kept. "
+                f"Their values from before the update were NOT put back (set them again if you still want them): {items}")
+    return f"上次更新中途被打断,之后你又改过这几项设置,以你现在的为准;它们更新前的值没有放回(还要的话再改一次):{items}"
 
 
 def _rebuild_launcher():
@@ -179,7 +241,10 @@ def _linux_ext():
 
 def main(args=()):
     check_only = "--check" in args
-    from seeu.where import as_plugin            # 插件版由 Claude Code / Codex 自己的插件管理更新,没有 git
+    from seeu.where import as_plugin, as_pip   # 插件版由 Claude Code / Codex 自己的插件管理更新,没有 git
+    if as_pip(ROOT):                            # PyPI 装的由 uv / pipx / pip 更新
+        print(T("upd.pip"))
+        return 1
     if as_plugin(ROOT):
         print(T("upd.plugin_codex" if "/.codex/" in ROOT.replace(os.sep, "/").lower() else "upd.plugin_claude"))
         return 1
@@ -274,6 +339,18 @@ def main(args=()):
         _rebuild_launcher()
     if sys.platform.startswith("linux") and any(p.startswith("seeu/linux/ext/seeu@seeu-computeruse/") for p in changed):
         _linux_ext()                                        # 小插件变了 → 装上新版,提醒注销重登
+    if sys.platform.startswith("linux") and any(p.startswith("seeu/linux/") for p in changed):
+        try:                                                # 老的悬浮窗显示进程还跑着旧代码 → 让它退,下次用到时拉起新的
+            from seeu.linux import floatwin as _lfw
+            _lfw.send("quit_if_idle")        # 显示着 / 借着鼠标 / I See 开着就不退,等空闲了再退(老进程不认这条就照旧 10 分钟后自退)
+        except Exception:   # noqa: BLE001
+            pass
+    if sys.platform == "win32" and any(p.startswith("seeu/win/") for p in changed):
+        try:                                                # Windows 同 Linux 那段,让旧的浮标显示进程空闲时退
+            from seeu.win import floatwin as _wfw
+            _wfw.send("quit_if_idle")
+        except Exception:   # noqa: BLE001
+            pass
     print(T("upd.restart"))
     print("\n" + T("upd.check_win" if sys.platform in ("win32",) or sys.platform.startswith("linux") else "upd.check"))
     # 新版检查另起一个进程跑(这个进程里 i18n / version / where 还是更新前的旧代码,新版检查要是用到新名字会报错)
@@ -304,6 +381,9 @@ def main(args=()):
                 sys.stderr.write(ex.stderr.decode("utf-8", errors="replace") if isinstance(ex.stderr, bytes) else str(ex.stderr))
         except Exception:   # noqa: BLE001
             pass
+        # 超时原来一句不说,用户以为检查过了
+        print("\n⚠️ 更新已完成,但更新后的检查超时没跑完。可以再运行一次 seeu check。\n"
+              "Updated, but the post-update check timed out. You can run seeu check again.")
         return 0                                            # 检查太慢,不算更新失败,也别再跑一遍
     except Exception:   # noqa: BLE001   子进程都起不来才退回在本进程里检查
         pass

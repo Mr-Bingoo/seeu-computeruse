@@ -112,6 +112,31 @@ codex plugin add seeu@seeu-computeruse
 
 装好后新开一个会话就能用，不用再下载、接入。第一次用时 SeeU 会自己在后台装好它要的 Python 库(Mac / Windows，一般一两分钟)，Mac 还要照下面「3. 检查和授权」打开授权；Linux 上缺的系统软件和 GNOME 小插件，AI 会照「自己动手」里的办法带你装好。目前测过 : Mac 上的 Claude Code 和 Codex，Windows 上的 Claude Code 和 Codex，Linux 上的 Codex；Linux 上的 Claude Code 还没测过。
 
+### 也很省事 : 用 uvx 装(Mac / Windows)
+
+先装好 [uv](https://docs.astral.sh/uv/getting-started/installation/)，再在 AI 客户端的 MCP 设置里加一个本机(STDIO)服务就行，不用下载 SeeU，也不用跑接入命令 :
+
+```json
+{
+  "mcpServers": {
+    "seeu": {
+      "command": "uvx",
+      "args": ["seeu-computeruse@latest"]
+    }
+  }
+}
+```
+
+Codex 在终端里一条命令 :
+
+```bash
+codex mcp add seeu -- uvx seeu-computeruse@latest
+```
+
+**Mac 上的 Claude(桌面版、Claude Code)请用上面的插件装**，别用 uvx : 它们会让 Mac 把权限记在「uv」这个通用工具上(以后用 uv 跑的程序都能用)，SeeU 检查时也会提醒你别开。uvx 装法适合 Raycast、Cursor、VS Code 这类客户端，权限给客户端自己。
+
+第一次启动要下载约 60 MB 的依赖，客户端可能等不及，建议先在终端运行一次 `uvx --from seeu-computeruse@latest seeu version`。桌面客户端说找不到 `uvx` 时，把 `command` 改成 `which uvx` 打出来的完整路径。Mac 还要照下面「3. 检查和授权」打开授权(在客户端里让 AI 检查一次 SeeU，它会告诉你要给哪个程序)。Linux 用不了这种装法，请用「自己动手」。
+
 ### 自己动手
 
 以下命令文档主要按 Mac/Linux 编写，Windows 则需要把 `python3` 写成 `python`。Mac 上装了 Homebrew、pyenv、conda 这类别的 Python 的，把 `python3` 写成 `/usr/bin/python3`(SeeU 在 Mac 上用的是系统自带的那个，用错了检查时会提醒你)。
@@ -180,6 +205,7 @@ Linux 需要运行 `python3 -m seeu check --fix`，它会装上 SeeU 的 GNOME �
 | Kilo Code(VS Code 插件) | 一条命令 : `install kilo`；接完在 VS Code 里按 ⌘⇧P(Windows / Linux 是 Ctrl+Shift+P)，运行「Kilo Code: Reload Config and Skills」 | Mac / Windows / Linux |
 | WorkBuddy、豆包 | 在它的界面里新建自定义连接器(本机 / STDIO)，填 `python3 -m seeu mcp` | Mac / Windows |
 | 千问 | 步骤多一些，见下面「千问」一段 | Mac / Windows |
+| Raycast(要 Pro，有 7 天试用) | 运行一次 `python3 -m seeu install raycast`，照它打印的步骤在 Raycast 的「Install MCP Server」里填好(要先装 [Node.js](https://nodejs.org))，再给 Raycast 打开辅助功能和屏幕与系统录音 | 仅 Mac |
 | DeepSeek、Kimi Code、智谱 ZCode，以及其他支持 MCP 的 | 把「最省事」那句发给它，它会把 SeeU 加进自己的 MCP 设置；也可以自己在它的 MCP 设置里加一个本机(STDIO)服务，填 `python3 -m seeu mcp` | Mac / Windows(Kimi Code 只测了 Mac)；Linux 上也能这样加(还没测过) |
 
 - **仅 Windows** : Claude 桌面版能一键接入，还没测过；豆包现阶段(2026 年 11 月)请装 x64 版，ARM 版暂时接不了。
@@ -212,7 +238,7 @@ Linux 需要运行 `python3 -m seeu check --fix`，它会装上 SeeU 的 GNOME �
 
 ## 更新和移除
 
-- **更新** : 跟 AI 说「更新 SeeU」就行；自己动手就运行 `python3 -m seeu update`(Windows 上要先装 [Git for Windows](https://git-scm.com))，用 `npx skills` 装的运行 `npx skills update seeu`。用插件装的 : Claude Code 运行 `claude plugin update seeu`，Codex 运行 `codex plugin marketplace upgrade seeu-computeruse`，再新开一个会话；你改过的设置会保留。Linux 上新版要是改了 GNOME 小插件，会自动装上并提醒你注销重新登录一次。每版改了什么见[更新说明](CHANGELOG.md)。
+- **更新** : 跟 AI 说「更新 SeeU」就行；自己动手就运行 `python3 -m seeu update`(Windows 上要先装 [Git for Windows](https://git-scm.com))，用 `npx skills` 装的运行 `npx skills update seeu`；用 uvx 装的，客户端里写了 `@latest` 就重开客户端，没写的先运行 `uv cache clean seeu-computeruse` 再重开。用插件装的 : Claude Code 运行 `claude plugin update seeu`，Codex 运行 `codex plugin marketplace upgrade seeu-computeruse`，再新开一个会话；你改过的设置会保留。Linux 上新版要是改了 GNOME 小插件，会自动装上并提醒你注销重新登录一次。每版改了什么见[更新说明](CHANGELOG.md)。
 - **新版提醒** : SeeU 会低频率(约每天一次)去 GitHub 查看是否有新版，只问最新的版本号，不带你的任何信息。有新版时 AI 会转告你；悬浮标会向你显示版本更新信息。该设置可以关闭(不建议关闭，可能会错过修复 Bug 的版本) : 跟 AI 说「自动检查更新改成关」，或自己运行 `python3 -m seeu 设置 自动检查更新 关`。
 - **看版本** : 问 AI，或运行 `python3 -m seeu version`。
 - **移除** : `python3 -m seeu uninstall <客户端>`；用插件装的，在 Claude Code 里运行 `claude plugin uninstall seeu`，Codex 运行 `codex plugin remove seeu@seeu-computeruse`。Linux 上已经没有客户端接入 SeeU 时，会同时删掉 GNOME 小插件。

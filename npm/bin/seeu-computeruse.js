@@ -53,8 +53,10 @@ if (!d) {
   process.stderr.write(
     "SeeU is not installed on this computer yet (or has never been set up).\n" +
     "Install it first: https://github.com/Mr-Bingoo/seeu-computeruse/blob/main/README.en.md#install\n" +
-    "then run once:  python3 -m seeu install qianwen   (on Windows: python -m seeu install qianwen)\n" +
-    "还没装 SeeU(或还没接入过)。先按上面的链接安装，再运行一次 python3 -m seeu install qianwen。\n");
+    "then set it up once for your AI app:  python3 -m seeu install <app>   (on Windows: python -m seeu install <app>;\n" +
+    "the app names are listed in the README)\n" +
+    "还没装 SeeU(或还没接入过)。先按上面的链接安装，再给你用的 AI 客户端接入一次:python3 -m seeu install <客户端名>\n" +
+    "(Windows 用 python -m seeu install <客户端名>;客户端名见 README)。\n");
   process.exit(1);
 }
 

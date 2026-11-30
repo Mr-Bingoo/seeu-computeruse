@@ -37,7 +37,7 @@ _BLOCK = [
 ]
 _BROWSER = re.compile(r"(firefox|chromium|chrome|brave|vivaldi|opera|epiphany|org\.gnome\.epiphany|^web$|microsoft-edge|msedge|"
                       r"librewolf|waterfox|floorp|zen-browser|app\.zen_browser|^zen(-bin|-alpha|-beta|-twilight)?$|"
-                      r"tor[- ]?browser)", re.I)
+                      r"tor[- ]?browser|falkon|midori|qutebrowser|konqueror|mullvad[- ]?browser)", re.I)   # 补 falkon、midori、qutebrowser、konqueror、mullvad
 
 
 def enabled():

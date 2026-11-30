@@ -1,3 +1,4 @@
+<!-- mcp-name: io.github.Mr-Bingoo/seeu-computeruse -->
 <div align="center">
 
 # SeeU
@@ -98,6 +99,31 @@ codex plugin add seeu@seeu-computeruse
 
 Then start a new session and it's ready: no separate download or connecting. The first time you use it, SeeU installs the Python libraries it needs in the background (Mac / Windows, usually a minute or two). On a Mac you still turn on the permissions as in "3. Check and grant permissions" below; on Linux the AI walks you through the system packages and the GNOME extension as described under "By hand". Tested so far: Claude Code and Codex on Mac, Claude Code and Codex on Windows, Codex on Linux; Claude Code on Linux hasn't been tested yet.
 
+### Also easy: run it with uvx (Mac / Windows)
+
+Install [uv](https://docs.astral.sh/uv/getting-started/installation/), then add a local (STDIO) server in your AI client's MCP settings. No download and no install command needed:
+
+```json
+{
+  "mcpServers": {
+    "seeu": {
+      "command": "uvx",
+      "args": ["seeu-computeruse@latest"]
+    }
+  }
+}
+```
+
+Codex takes one command in Terminal:
+
+```bash
+codex mcp add seeu -- uvx seeu-computeruse@latest
+```
+
+**On a Mac, use the plugin above for Claude (desktop app and Claude Code)**, not uvx: there macOS would record the permissions on “uv”, a general tool (anything you run with uv later would get them), and SeeU's check warns you not to grant them. The uvx method suits clients such as Raycast, Cursor and VS Code, where the permissions go to the client itself.
+
+The first start downloads about 60 MB of dependencies and your client may time out, so run `uvx --from seeu-computeruse@latest seeu version` once in Terminal first. If a desktop client can't find `uvx`, set `command` to the full path that `which uvx` prints. On a Mac, also grant the permissions in "3. Check and grant permissions" below (ask the AI in your client to check SeeU; it tells you which app to grant). Linux can't use this method; use "By hand".
+
 ### By hand
 
 The commands below are written mainly for Mac/Linux; on Windows, write `python` instead of `python3`. On a Mac with another Python installed (Homebrew, pyenv, conda…), write `/usr/bin/python3` instead of `python3` (SeeU uses the system Python on Mac; the check reminds you if you used the wrong one).
@@ -168,6 +194,7 @@ Different editions from the same maker (such as Kimi Code and Kimi Work, Doubao 
 | Kilo Code (VS Code extension) | One command: `install kilo`; then in VS Code press ⌘⇧P (Ctrl+Shift+P on Windows / Linux) and run "Kilo Code: Reload Config and Skills" | Mac / Windows / Linux |
 | WorkBuddy, Doubao | Create a custom connector (local / STDIO) in its own settings and enter `python3 -m seeu mcp` | Mac / Windows |
 | Qwen | A few more steps, see "Qwen" below | Mac / Windows |
+| Raycast (needs Pro; 7-day trial) | Run `python3 -m seeu install raycast` once and follow the printed steps in Raycast's "Install MCP Server" ([Node.js](https://nodejs.org) required), then give Raycast Accessibility and Screen & System Audio Recording | Mac only |
 | DeepSeek, Kimi Code, Zhipu ZCode, and other MCP clients | Send it the line from "Easiest"; it adds SeeU to its own MCP settings. Or add a local (STDIO) server in its MCP settings yourself and enter `python3 -m seeu mcp` | Mac / Windows (Kimi Code tested on Mac only); the same works on Linux (not tested yet) |
 
 - **Windows only**: the Claude desktop app can be connected with one command, but this hasn't been tested yet; for Doubao, install the x64 build for now (as of November 2026), the ARM build can't connect yet.
@@ -200,7 +227,7 @@ Different editions from the same maker (such as Kimi Code and Kimi Work, Doubao 
 
 ## Update and remove
 
-- **Update**: just tell the AI to "update SeeU". To do it yourself, run `python3 -m seeu update` (on Windows, install [Git for Windows](https://git-scm.com) first); if you installed with `npx skills`, run `npx skills update seeu`. If you installed the plugin: in Claude Code run `claude plugin update seeu`, in Codex run `codex plugin marketplace upgrade seeu-computeruse`, then start a new session; your settings are kept. On Linux, if a new version changes the GNOME extension, it is installed for you and you're reminded to log out and back in once. See the [changelog](CHANGELOG.en.md) for what changed in each release.
+- **Update**: just tell the AI to "update SeeU". To do it yourself, run `python3 -m seeu update` (on Windows, install [Git for Windows](https://git-scm.com) first); if you installed with `npx skills`, run `npx skills update seeu`; if you run it with uvx, just restart your client when its settings say `@latest`, otherwise run `uv cache clean seeu-computeruse` first. If you installed the plugin: in Claude Code run `claude plugin update seeu`, in Codex run `codex plugin marketplace upgrade seeu-computeruse`, then start a new session; your settings are kept. On Linux, if a new version changes the GNOME extension, it is installed for you and you're reminded to log out and back in once. See the [changelog](CHANGELOG.en.md) for what changed in each release.
 - **New-version notice**: now and then (about once a day) SeeU checks GitHub for a new version. It only asks for the latest version number and sends nothing about you. When there's a new one, the AI tells you and the badge shows you the update info. You can turn this off (not recommended: you might miss versions that fix bugs): tell the AI to "turn update check off", or run `python3 -m seeu set update-check off`.
 - **Version**: ask the AI, or run `python3 -m seeu version`.
 - **Remove**: `python3 -m seeu uninstall <client>`; if you installed the plugin, run `claude plugin uninstall seeu` (Claude Code) or `codex plugin remove seeu@seeu-computeruse` (Codex). On Linux, once no client is connected to SeeU any more, the GNOME extension is removed at the same time.

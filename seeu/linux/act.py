@@ -24,6 +24,8 @@ from seeu.linux import atspi, real, safety, shell, shot, window as W
 
 _last = {}            # 窗口号 → 上一次 see 的清单
 _FIELD = {}           # 窗口号 → 上一次写过字的输入框(下次不指定 at 就写这里)
+_FIELD_T = {}         # 窗口号 → 那次写字的时间(press 不指定 at 时只认最近 FIELD_RECENT_S 秒内写过的框)
+FIELD_RECENT_S = 120
 VERIFY_WAIT = 1.2     # 动作后最多等几秒看变化
 NEAR = 60             # 点击处附近多大一块算「附近」(像素)
 MIN_CHANGE = 0.05     # 整个窗口变了百分之几算有变化
@@ -200,7 +202,8 @@ def describe(items, en=None):
     out = []
     for it in items:
         el = it.get("el") or {}
-        flag = "  [密码框]" if it.get("password") else (
+        # 验证码框、新密码框、银行卡框照种类标(不碰的框都当密码框处理)
+        flag = f"  [{el.get('secret') or '密码框'}]" if it.get("password") else (
             ("  [可写]" if el.get("writable", True) else "  [输入框,后台写不进]") if it.get("editable") else "")
         role = it.get("role", "")
         if en:
@@ -760,6 +763,25 @@ def _field(app, w, at):
                        (f"(这个窗口有 {len(edits)} 个输入框)" if edits else "(这个窗口里没读到输入框)"))
 
 
+def _cmd_field(w, e):
+    """这个框能不能执行命令(给 sudo 那条用):框的名字 / 说明、所在程序(启动器、运行框)。读不到说明当空。"""
+    desc = ""
+    try:
+        desc = e["acc"].get_description() or ""
+    except Exception:   # noqa: BLE001
+        pass
+    return safety.cmd_input(w, e.get("name") or "", desc)
+
+
+def _focused_field(w):
+    """现在真有焦点的输入框;没有返回 None(不再猜「上次写过的」「窗口里唯一的」那个)。"""
+    try:
+        elems, _ = atspi.elements(_frame(w), _origin(w), budget=1.5)
+    except Exception:   # noqa: BLE001
+        return None
+    return next((x for x in elems if x["editable"] and x["focused"] and x.get("role") != "terminal"), None)
+
+
 def _center(e):
     x, y, ww, hh = e["rect"]
     return x + ww / 2, y + hh / 2
@@ -769,7 +791,7 @@ def type(app, text, enter=False, at=None, allow=None):   # noqa: A001   跟 Mac 
     """往输入框里写字:先在光标处插入(不经过键盘、不抢前台);框不让插(Chrome、Electron)→ 借真键盘(点进框里再打)。
     enter=True:写完核对对了再「回车」(单行框用它自己的确认动作,多行框加换行,都不行就借键盘按回车)。"""
     try:
-        safety.check_text(text)
+        safety.check_text(text, cmd=False)   # sudo 那条等找到框再看它能不能执行命令
         w = _win(app)
         _no_user_browser(w)                 # 用户自己开着的浏览器不碰(绕开网页允许名单)
         e = _field(app, w, at)
@@ -778,7 +800,12 @@ def type(app, text, enter=False, at=None, allow=None):   # noqa: A001   跟 Mac 
     except (RuntimeError, Stale) as ex:
         return dict(outcome="failed", route=None, tried=[], reason=str(ex))
     if e["password"]:
-        return _refused("这是密码框,SeeU 不往里写(这一步请你自己来)", route="写字")
+        return _refused(f"这是{e.get('secret') or '密码框'},SeeU 不往里写(这一步请你自己来)", route="写字")
+    try:
+        # sudo 那条只在能执行命令的框里拦(上面先按「不是命令框」查过别的危险命令)
+        safety.check_text(text, cmd=_cmd_field(w, e))
+    except safety.Refused as ex:
+        return _refused(ex, route="写字")
     try:
         safety.check_control(e)                  # 内嵌终端
     except safety.Refused as ex:
@@ -838,6 +865,7 @@ def type(app, text, enter=False, at=None, allow=None):   # noqa: A001   跟 Mac 
         if r["outcome"] in ("failed", "refused", "busy"):
             return r
     _FIELD[w["id"]] = e
+    _FIELD_T[w["id"]] = time.time()
     if enter:
         if r["outcome"] != "delivered":
             r["enter"] = "skipped"            # 没核实打进去就不回车(跟 Mac 一样)
@@ -941,11 +969,55 @@ def _focused_password(w):
         return False
 
 
+def _focus_scan(w):
+    """press 不指定 at 时扫一次控件(原来密码框、内嵌终端、焦点框各扫一次)。
+    返回 dict(password=焦点在密码框, terminal=有焦点的内嵌终端, field=有焦点的普通输入框, edit_focused=有可编辑框 / 终端 / 密码框报焦点,
+    ok=扫到了)。读不到全给空。"""
+    out = dict(password=False, terminal=None, field=None, edit_focused=False, ok=False)
+    try:
+        elems, cut = atspi.elements(_frame(w), _origin(w), budget=1.5)
+    except Exception:   # noqa: BLE001
+        return out
+    out["ok"] = not cut          # 没扫完(超预算截断)不算扫到,_recent_field 不猜
+    for x in elems:
+        if not x.get("focused"):
+            continue
+        if x.get("password"):
+            out["password"] = True
+        if x.get("role") == "terminal":
+            out["terminal"] = out["terminal"] or x
+        if x.get("editable") or x.get("password") or x.get("role") == "terminal":
+            out["edit_focused"] = True
+        if x.get("editable") and not x.get("password") and x.get("role") != "terminal" and out["field"] is None:
+            out["field"] = x
+    return out
+
+
+def _recent_field(w, scan):
+    """后台窗口 GTK / Qt 常不报 FOCUSED(原来回车 / Ctrl+A 几乎总借键盘)。
+    控件扫到了、且没有任何可编辑框 / 终端 / 密码框报焦点时,退回「这个窗口里 SeeU 最近 FIELD_RECENT_S 秒内打过字、现在还在的那个框」;
+    别的框报了焦点、扫不到、太久、框没了、是密码框 / 终端 → None(不猜)。"""
+    if not scan.get("ok") or scan.get("edit_focused") or scan.get("password") or scan.get("terminal"):
+        return None
+    e = _FIELD.get(w["id"])
+    t = _FIELD_T.get(w["id"])
+    if e is None or t is None or time.time() - t > FIELD_RECENT_S:
+        return None
+    if e.get("password") or e.get("role") == "terminal" or not e.get("editable"):
+        return None
+    try:
+        if not atspi.still_there(e["acc"]):
+            return None
+    except Exception:   # noqa: BLE001
+        return None
+    return e
+
+
 def press(app, key, *mods, at=None, allow=None):
     """按键:回车、Ctrl+A 先用控件接口代替(后台);别的键借真键盘(at = 先点进那个框)。"""
     try:
-        safety.check_keys(key, mods)
         w = _win(app)
+        safety.check_keys(key, mods, w)     # 带上窗口(Shift+Delete 只在文件管理器里拦)
         _no_user_browser(w)                 # 用户自己开着的浏览器不碰(绕开网页允许名单)
     except safety.Refused as ex:
         return _refused(ex)
@@ -958,25 +1030,30 @@ def press(app, key, *mods, at=None, allow=None):
             e = _field(app, w, at)
         except (RuntimeError, Stale) as ex:
             return dict(outcome="failed", route=None, tried=[], reason=str(ex))
+    scan = _focus_scan(w) if e is None else None      # 密码框 / 终端 / 焦点框共用一次扫描
     try:
-        safety.check_control(e if e is not None else _focused_terminal(w))     # 内嵌终端不按键
+        safety.check_control(e if e is not None else scan["terminal"])     # 内嵌终端不按键
         _check_name(e)
     except safety.Refused as ex:
         return _refused(ex, route="按键")
-    if (e is not None and e["password"] or e is None and _focused_password(w)) and safety.key_enters(key, list(m)):
+    if (e is not None and e["password"] or e is None and scan["password"]) and safety.key_enters(key, list(m)):
         return _refused("光标在密码框里,SeeU 不按会改内容的键(这一步请你自己来)", route="按键")
-    if k == "return" and not m:
+    # 不指定 at 时,回车 / Ctrl+A 只走「现在真有焦点的框」;原来落到上次写过的、或窗口里唯一的那个框(焦点可能早不在那)
+    # 没有任何框报焦点(后台 GTK / Qt 常这样)时,退回这个窗口里最近打过字、还在的那个框(见 _recent_field)
+    ctl_key = (k == "return" and not m) or (k == "a" and m == {"ctrl"})
+    fe = e if e is not None else ((scan["field"] or _recent_field(w, scan)) if ctl_key else None)
+    if fe is None and ctl_key:
+        r["tried"].append(("控件", "没有焦点在输入框上"))
+    if k == "return" and not m and fe is not None:
         try:
-            fe = e or _field(app, w, None)
             if _enter(fe) == "delivered":
                 return dict(outcome="unverified", route="控件确认动作", tried=[("控件确认动作", "unverified")],
                             how="用输入框自己的「确认」动作代替回车")
             r["tried"].append(("控件确认动作", "没有"))
         except (RuntimeError, Stale):
             pass
-    if k == "a" and m == {"ctrl"}:
+    if k == "a" and m == {"ctrl"} and fe is not None:
         try:
-            fe = e or _field(app, w, None)
             from gi.repository import Atspi
             n = Atspi.Text.get_character_count(fe["acc"])
             # add_selection 返回 False = 没选上(原来不看返回值照报成功)→ 往下走借键盘按 Ctrl+A
@@ -1016,8 +1093,40 @@ def _bars(fr):
     return bars
 
 
+def _bar_cands(fr, w, want_v, pt, only_inside=False):
+    """窗口里方向对、看得见的滚动条,按「它管的那块(父控件)包着目标点」优先、再按那块大小排。
+    返回 [(包着目标点, 面积, 滚动条)]。only_inside:只要包着目标点的(指定了 at 时,别去滚别处那条)。"""
+    from gi.repository import Atspi
+    org = _origin(w, fr)
+    out = []
+    for b in _bars(fr):
+        try:
+            st = b.get_state_set()
+            if not st.contains(Atspi.StateType.SHOWING):
+                continue
+            if st.contains(Atspi.StateType.VERTICAL) or st.contains(Atspi.StateType.HORIZONTAL):
+                vert = st.contains(Atspi.StateType.VERTICAL)
+            else:                      # Qt 不报横竖→ 按形状:高比宽大就是竖的
+                ex = b.get_extents(Atspi.CoordType.WINDOW)
+                vert = ex.height > ex.width
+            if vert != want_v:
+                continue
+            par = b.get_parent()
+            area = (atspi.rect(par, org) if par is not None else None) or atspi.rect(b, org)
+            inside = bool(area) and area[0] <= pt[0] <= area[0] + area[2] and area[1] <= pt[1] <= area[1] + area[3]
+            if only_inside and not inside:
+                continue
+            out.append((inside, (area[2] * area[3]) if area else 0, b))
+        except Exception:   # noqa: BLE001
+            continue
+    out.sort(key=lambda t: (t[0], t[1]), reverse=True)
+    return out
+
+
 def scroll(app, dy=0, dx=0, at=None, allow=None):
-    """滚动:先找窗口里的滚动条直接改它的位置(后台);没有滚动条可改的 → 借真鼠标滚轮(在 at 那一项上、或窗口中间)。"""
+    """滚动:先找窗口里的滚动条直接改它的位置(后台);没有滚动条可改的 → 借真鼠标滚轮(在 at 那一项上、或窗口中间)。
+    原来只挑第一条滚动条、它到头了就报「到头了」、改不动也不换。现在:包着目标点(at 那一项 / 窗口中间)的优先、
+    再按大小;一条到头或改不动就换下一条;都到头才报 ineffective;都改不动 / 没有 → 按「借用鼠标」设置借真滚轮(问我 = ask_user)。"""
     try:
         w = _win(app)
         _no_user_browser(w)                 # 用户自己开着的浏览器不碰(绕开网页允许名单)
@@ -1026,45 +1135,54 @@ def scroll(app, dy=0, dx=0, at=None, allow=None):
     fr = _frame(w)
     r = dict(outcome="failed", route=None, tried=[])
     if at is None:
-        from gi.repository import Atspi
-        want_v = dy != 0
-        for b in _bars(fr):
-            try:
-                st = b.get_state_set()
-                if not st.contains(Atspi.StateType.SHOWING):
-                    continue
-                if st.contains(Atspi.StateType.VERTICAL) or st.contains(Atspi.StateType.HORIZONTAL):
-                    vert = st.contains(Atspi.StateType.VERTICAL)
-                else:                      # Qt 不报横竖→ 按形状:高比宽大就是竖的
-                    ex = b.get_extents(Atspi.CoordType.WINDOW)
-                    vert = ex.height > ex.width
-                if vert != want_v:
-                    continue
-                cur, lo, hi = Atspi.Value.get_current_value(b), Atspi.Value.get_minimum_value(b), Atspi.Value.get_maximum_value(b)
-                px = -(dy if want_v else dx)             # dy 负 = 往下翻 = 滚动条往大走
-                try:
-                    inc = Atspi.Value.get_minimum_increment(b) or 1
-                except Exception:   # noqa: BLE001
-                    inc = 1
-                # 滚动条的单位各家不一样:Qt 按行(FeatherPad 100 行是 0~89),GTK 按像素。范围小的按「一行约 20 像素」换算
-                delta = px / 20.0 * max(1.0, inc) if (hi - lo) <= 1000 else px
-                new = max(lo, min(hi, cur + delta))
-                if new == cur:
-                    return dict(outcome="ineffective", route="滚动条", tried=[("滚动条", "ineffective")], how="已经到头了")
-                Atspi.Value.set_current_value(b, new)
-                time.sleep(0.2)
-                ok = abs(Atspi.Value.get_current_value(b) - new) < 1
-                return dict(outcome="delivered" if ok else "unverified", route="滚动条",
-                            tried=[("滚动条", "delivered" if ok else "unverified")], how=f"滚动条 {cur:.0f} → {new:.0f}")
-            except Exception:   # noqa: BLE001
-                continue
-        r["tried"].append(("滚动条", "没有"))
         x, y = w["x"] + w["w"] / 2, w["y"] + w["h"] / 2
     else:
         try:
             x, y, _ = _resolve(app, at, w)
         except (RuntimeError, Stale) as ex:
             return dict(outcome="failed", route=None, tried=[], reason=str(ex))
+    want_v = dy != 0
+    try:
+        cands = _bar_cands(fr, w, want_v, (x, y), only_inside=at is not None)
+    except Exception:   # noqa: BLE001
+        cands = []
+    # 有包着目标点的滚动条就只试它们(原来那条到头了会去滚不相干的面板还报 delivered);都到头报 ineffective
+    if any(c[0] for c in cands):
+        cands = [c for c in cands if c[0]]
+    ends = 0
+    if cands:
+        from gi.repository import Atspi
+    for _inside, _size, b in cands:
+        try:
+            cur, lo, hi = Atspi.Value.get_current_value(b), Atspi.Value.get_minimum_value(b), Atspi.Value.get_maximum_value(b)
+            px = -(dy if want_v else dx)             # dy 负 = 往下翻 = 滚动条往大走
+            try:
+                inc = Atspi.Value.get_minimum_increment(b) or 1
+            except Exception:   # noqa: BLE001
+                inc = 1
+            # 滚动条的单位各家不一样:Qt 按行(FeatherPad 100 行是 0~89),GTK 按像素。范围小的按「一行约 20 像素」换算
+            delta = px / 20.0 * max(1.0, inc) if (hi - lo) <= 1000 else px
+            new = max(lo, min(hi, cur + delta))
+            if new == cur:
+                ends += 1
+                r["tried"].append(("滚动条", "已经到头了"))
+                continue
+            Atspi.Value.set_current_value(b, new)
+            time.sleep(0.2)
+            now = Atspi.Value.get_current_value(b)
+            if abs(now - cur) < 1e-6:
+                r["tried"].append(("滚动条", "滚动条改了没动"))
+                continue
+            ok = abs(now - new) < 1
+            return dict(outcome="delivered" if ok else "unverified", route="滚动条",
+                        tried=r["tried"] + [("滚动条", "delivered" if ok else "unverified")], how=f"滚动条 {cur:.0f} → {now:.0f}")
+        except Exception as ex:   # noqa: BLE001
+            r["tried"].append(("滚动条", f"error:{ex}"))
+            continue
+    if cands and ends == len(cands):
+        return dict(outcome="ineffective", route="滚动条", tried=r["tried"], how="已经到头了")
+    if not cands:
+        r["tried"].append(("滚动条", "没有"))
     g = _gate(r, allow, "鼠标", w)
     if g:
         return g

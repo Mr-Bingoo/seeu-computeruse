@@ -69,24 +69,122 @@ def pip_cmd(pkgs):
     # Intel Mac(macOS 14)opencv-python-headless 最新版 5.1 只有 macOS 15 的现成安装包,老系统上 pip 会下 83MB 源码包
     # 现场编译,十几分钟都装不完。--only-binary=:all: 只用现成安装包:pip 自己退回到这台系统能用的那一版(14 上是 5.0),
     # 真没有能用的就当场报错,不会闷头编译。顺带也躲开了 3.9 上那个撤回的 pyobjc 12.0 源码包(_pins 照旧留着兜底)。
-    return [sys.executable, "-m", "pip", "install", "--user", "--disable-pip-version-check", "--only-binary=:all:", *_pins(pkgs)]
+    # 在虚拟环境(venv)里不带 --user(pip 会拒:「User site-packages are not visible in this virtualenv」)
+    user = [] if _in_venv() else ["--user"]
+    return [sys.executable, "-m", "pip", "install", *user, "--disable-pip-version-check", "--only-binary=:all:", *_pins(pkgs)]
 
 
-def _read():
+def _in_venv():
+    return sys.prefix != getattr(sys, "base_prefix", sys.prefix)
+
+
+FAIL_EXPIRE_S = 24 * 3600
+
+
+def _ver():
+    try:
+        from seeu import version
+        return str(version.current())
+    except Exception:   # noqa: BLE001
+        return ""
+
+
+def _failed(old, **d):
+    """失败状态带上 SeeU 版本、Python、失败时间(first_fail:上一条也是失败记录就沿用它的,否则记现在),gate 拿来判断要不要重新试。"""
+    ff = old.get("first_fail") if old.get("status") in ("failed", "installing") and old.get("first_fail") else time.time()
+    return {"status": "failed", **d, "ver": _ver(), "py": sys.executable, "first_fail": ff}
+
+
+def _fail_expired(st, pkgs):
+    """失败记录作废(重新从第一次试起):过了一天、SeeU 换了版本、或缺的库跟上次不一样。
+    不再因「换了 Python」作废 —— 两个客户端用不同的 Python 时,原来你写一条我作废一条,pip 无限重试;
+    现在记录按 Python 分开存(_read / _write),各数各的。"""
+    if st.get("status") != "failed":
+        return False
+    ff = float(st.get("first_fail") or st.get("t") or 0)
+    return (time.time() - ff > FAIL_EXPIRE_S or st.get("ver", _ver()) != _ver()
+            or set(st.get("pkgs") or []) != set(pkgs))
+
+
+def _load_all():
+    """文件里按 Python 分开:{"by_py": {Python 路径: 记录}}。老格式(一条记录)当成它自己 py 那份。"""
     try:
         with open(STATE, encoding="utf-8") as f:
             d = json.load(f)
-        return d if isinstance(d, dict) else {}
     except Exception:   # noqa: BLE001
         return {}
+    if not isinstance(d, dict):
+        return {}
+    if isinstance(d.get("by_py"), dict):
+        return {k: v for k, v in d["by_py"].items() if isinstance(v, dict)}
+    return {d.get("py") or sys.executable: d} if d else {}
+
+
+def _read():
+    """这个 Python 自己的那条记录。"""
+    return dict(_load_all().get(sys.executable) or {})
+
+
+STATE_LOCK = STATE + ".flock"
+STATE_LOCK_WAIT_S = 2.0
+
+
+class _StateLock:
+    """状态文件读-改-写的跨进程锁(fcntl 文件锁)。两个不同 Python 的进程同时写,不加锁会丢掉对方那条。
+    等锁有上限(STATE_LOCK_WAIT_S);拿不到 / 没有 fcntl(Windows)/ 锁文件开不了 → 照原来不加锁写,不卡住。"""
+
+    def __enter__(self):
+        self.f = None
+        try:
+            import fcntl
+        except ImportError:
+            return self
+        try:
+            f = open(STATE_LOCK, "a")
+        except OSError:
+            return self
+        t_end = time.time() + STATE_LOCK_WAIT_S
+        while True:
+            try:
+                fcntl.flock(f.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+                self.f = f
+                return self
+            except OSError:
+                if time.time() >= t_end:
+                    f.close()
+                    return self
+                time.sleep(0.05)
+
+    def __exit__(self, *a):
+        if self.f is not None:
+            try:
+                import fcntl
+                fcntl.flock(self.f.fileno(), fcntl.LOCK_UN)
+            except Exception:   # noqa: BLE001
+                pass
+            self.f.close()
+            self.f = None
+        return False
 
 
 def _write(d):
+    """只改这个 Python 自己的那条,别的 Python 的照留。读-改-写包在 _StateLock 里。"""
     os.makedirs(os.path.dirname(STATE), exist_ok=True)
-    tmp = f"{STATE}.{os.getpid()}.tmp"
-    with open(tmp, "w", encoding="utf-8") as f:
-        json.dump(d, f, ensure_ascii=False)
-    os.replace(tmp, STATE)
+    with _StateLock():
+        allr = _load_all()
+        allr[sys.executable] = d
+        if len(allr) > 20:                  # 别无限长:留最近的 20 个
+            allr = dict(sorted(allr.items(), key=lambda kv: float(kv[1].get("t") or 0))[-20:])
+            allr[sys.executable] = d
+        tmp = f"{STATE}.{os.getpid()}.tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump({"by_py": allr}, f, ensure_ascii=False)
+        os.replace(tmp, STATE)
+
+
+def _ff(old):
+    """上一条是失败 / 装到一半的记录 → 沿用它的 first_fail(装到一半的那条也带着,中断后接得上)。"""
+    return old.get("first_fail") if old.get("status") in ("failed", "installing") else None
 
 
 def _alive(pid):
@@ -163,7 +261,8 @@ def run(pkgs=None):
     if not pkgs:
         _write({"status": "ok", "t": time.time()})
         return 0
-    _write({"status": "installing", "pid": os.getpid(), "t": time.time(), "pkgs": pkgs, "tries": _TRIES[0]})
+    _write({"status": "installing", "pid": os.getpid(), "t": time.time(), "pkgs": pkgs, "tries": _TRIES[0],
+            **({"first_fail": _ff(old)} if _ff(old) else {})})      # 带着 first_fail
     try:
         os.makedirs(os.path.dirname(LOG), exist_ok=True)
         with open(LOG, "a", encoding="utf-8") as log:
@@ -177,7 +276,7 @@ def run(pkgs=None):
     except subprocess.TimeoutExpired:
         rc = -1
     except Exception as ex:   # noqa: BLE001
-        _write({"status": "failed", "t": time.time(), "pkgs": pkgs, "why": str(ex)[:300], "tries": _tries() + 1})
+        _write(_failed(old, t=time.time(), pkgs=pkgs, why=str(ex)[:300], tries=_tries() + 1))
         return 1
     _refresh_path()
     left = [p for p in missing() if p in pkgs]
@@ -185,7 +284,7 @@ def run(pkgs=None):
         _write({"status": "ok", "t": time.time(), "pkgs": pkgs})
         return 0
     why = "pip ran for more than 15 minutes and was stopped" if rc == -1 else _last_log_line() or f"pip exit code {rc}"
-    _write({"status": "failed", "t": time.time(), "pkgs": left or pkgs, "why": why, "tries": _tries() + 1})
+    _write(_failed(old, t=time.time(), pkgs=left or pkgs, why=why, tries=_tries() + 1))
     return 1
 
 
@@ -209,9 +308,11 @@ def _start_background(pkgs):
         kw["creationflags"] = 0x00000008 | 0x00000200 | 0x08000000   # DETACHED | NEW_PROCESS_GROUP | NO_WINDOW
     else:
         kw["start_new_session"] = True
-    tries = int(_read().get("tries") or 0)
+    old = _read()
+    tries = int(old.get("tries") or 0)
     p = subprocess.Popen([sys.executable, "-m", "seeu.deps", "run", *pkgs], **kw)   # 装哪些由这边定,别让那边再算一遍
-    _write({"status": "installing", "pid": p.pid, "t": time.time(), "pkgs": pkgs, "tries": tries})
+    _write({"status": "installing", "pid": p.pid, "t": time.time(), "pkgs": pkgs, "tries": tries,
+            **({"first_fail": _ff(old)} if _ff(old) else {})})      # 带着 first_fail
 
 
 def _manual(pkgs):
@@ -231,8 +332,8 @@ MAX_TRIES = 3
 
 def gate():
     """插件版:缺 Python 库就在后台装,返回给 AI 的一句话(英文,同别的工具结果);齐了 / 不是插件版 / Linux 返回 None。"""
-    from seeu.where import as_plugin
-    if not as_plugin() or not _need():
+    from seeu.where import as_plugin, as_pip
+    if not as_plugin() or as_pip() or not _need():     # PyPI 装的依赖由 pip / uv 装,uv 的环境里没有 pip、--user 也被拒
         return None
     pkgs = missing()
     if pkgs:
@@ -249,9 +350,16 @@ def gate():
     if not busy and st.get("status") == "installing":
         # 后台那一轮没跑完就没了(重启、注销、客户端关掉时连子进程一起杀)也算失败一次,
         # 不然每次工具调用都重起一轮,永远走不到「请用户手动装」
-        st = {"status": "failed", "t": 0, "pkgs": pkgs, "tries": int(st.get("tries") or 0) + 1,
-              "why": "the background installer stopped before it finished"}
+        st = _failed(st, t=0, pkgs=pkgs, tries=int(st.get("tries") or 0) + 1,
+                     why="the background installer stopped before it finished")
         _write(st)
+    if not busy and _fail_expired(st, pkgs):
+        # 原来失败满 MAX_TRIES 次以后永远不再自动装;过了一天 / 换了版本 / 换了 Python / 缺的库变了,就从头再试
+        st = {}
+        try:
+            _write({"status": "expired", "t": time.time()})
+        except OSError:
+            pass
     if not busy:
         tries = int(st.get("tries") or 0) if st.get("status") == "failed" else 0
         if st.get("status") == "failed" and (tries >= MAX_TRIES or time.time() - float(st.get("t") or 0) < 120):

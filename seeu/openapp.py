@@ -67,9 +67,40 @@ def _running(bundle=None, name=None):
 
 
 def _in_app_dirs(path):
-    """真实路径在不在那几个「应用程序」文件夹里(直接放在里面那一层;../ 和链接先解开)。"""
+    """真实路径在不在那几个「应用程序」文件夹里(../ 和链接先解开)。
+    除了直接放在里面那一层,也认再往下一层的普通文件夹(/Applications/Adobe X/X.app、/Applications/Setapp/X.app);
+    那一层文件夹本身不能是 .app(App 包里面藏的辅助程序不算)。"""
     rp = os.path.realpath(path)
-    return rp.endswith(".app") and any(os.path.dirname(rp) == os.path.realpath(d) for d in APP_DIRS)
+    if not rp.endswith(".app"):
+        return False
+    parent = os.path.dirname(rp)
+    roots = {os.path.realpath(d) for d in APP_DIRS}
+    if parent in roots:
+        return True
+    return (not parent.endswith(".app") and os.path.dirname(parent) in roots
+            and not os.path.basename(parent).startswith("."))
+
+
+def _app_paths(d):
+    """「应用程序」文件夹里的 .app:第一层,再加普通子文件夹里的一层。"""
+    try:
+        names = sorted(os.listdir(d))
+    except OSError:
+        return
+    subs = []
+    for fn in names:
+        p = os.path.join(d, fn)
+        if fn.endswith(".app"):
+            yield p
+        elif not fn.startswith(".") and os.path.isdir(p):
+            subs.append(p)
+    for sd in subs:
+        try:
+            for fn in sorted(os.listdir(sd)):
+                if fn.endswith(".app"):
+                    yield os.path.join(sd, fn)
+        except OSError:
+            pass
 
 
 def find(name):
@@ -94,18 +125,18 @@ def find(name):
             if os.path.isdir(p) and _in_app_dirs(p):
                 path = p
                 break
+    if not path:                        # 再往下一层(Setapp、Adobe 这类放在子文件夹里的)按文件名找
+        for d in APP_DIRS:
+            path = next((p for p in _app_paths(d) if os.path.basename(p) == f"{name}.app" and _in_app_dirs(p)), None)
+            if path:
+                break
     if not path:                        # 显示名跟文件名不一样的(文件名英文、显示名中文这类)
         for d in APP_DIRS:
-            try:
-                for fn in os.listdir(d):
-                    if fn.endswith(".app"):
-                        p = os.path.join(d, fn)
-                        dn = str(fm.displayNameAtPath_(p) or "")
-                        if name in (dn, dn[:-4] if dn.endswith(".app") else dn) and _in_app_dirs(p):
-                            path = p
-                            break
-            except OSError:
-                pass
+            for p in _app_paths(d):
+                dn = str(fm.displayNameAtPath_(p) or "")
+                if name in (dn, dn[:-4] if dn.endswith(".app") else dn) and _in_app_dirs(p):
+                    path = p
+                    break
             if path:
                 break
     if not path:
@@ -222,6 +253,9 @@ def open_app(app, wait_s=15):
 
     NSWorkspace.sharedWorkspace().openApplicationAtURL_configuration_completionHandler_(
         NSURL.fileURLWithPath_(path), cfg, _cb)
+    fn = getattr(ax, "forget_local_names", None)      # 「没对上」现在记 5 秒,刚开的 App 别被旧结果挡住
+    if fn:
+        fn()
     t0, ra, win = time.time(), None, None
     while time.time() - t0 < wait_s:                     # 硬上限:最多等 wait_s 秒
         NSRunLoop.currentRunLoop().runUntilDate_(NSDate.dateWithTimeIntervalSinceNow_(0.2))

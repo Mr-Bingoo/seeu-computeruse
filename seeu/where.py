@@ -18,7 +18,7 @@ try:                                                        # 「SeeU 装在这�
     POINTER = os.path.normpath(_home("seeu_server.json"))
 except Exception:   # noqa: BLE001
     POINTER = os.path.expanduser("~/.seeu/seeu_server.json")
-_MARKS = ("/plugins/cache/",)   # Claude Code ~/.claude/plugins/cache/…(设了 CLAUDE_CONFIG_DIR 也是 …/plugins/cache/)、Codex ~/.codex/plugins/cache/…
+_MARKS = ("/plugins/cache/", "/site-packages/", "/dist-packages/")   # pip / uv / pipx 装的(PyPI 包)也是只读代码目录,按插件版处理   # Claude Code ~/.claude/plugins/cache/…(设了 CLAUDE_CONFIG_DIR 也是 …/plugins/cache/)、Codex ~/.codex/plugins/cache/…
 
 
 def as_plugin(path=HERE):
@@ -28,6 +28,15 @@ def as_plugin(path=HERE):
         return v == "1"
     p = os.path.realpath(path).replace("\\", "/").lower() + "/"
     return any(m in p for m in _MARKS)
+
+
+def as_pip(path=HERE):
+    """这份 SeeU 是不是用 pip / uv / pipx 从 PyPI 装的(在 site-packages 里)。环境变量 SEEU_AS_PIP=1/0 硬指定(测试用)。"""
+    v = os.environ.get("SEEU_AS_PIP")
+    if v in ("0", "1"):
+        return v == "1"
+    p = os.path.realpath(path).replace("\\", "/").lower() + "/"
+    return "/site-packages/" in p or "/dist-packages/" in p     # dist-packages:Debian / Ubuntu 的 sudo pip、apt
 
 
 def _old_settings():
@@ -55,9 +64,9 @@ def settings_file():
     if os.path.isfile(MINE):
         return MINE
     src = _old_settings() or SHIPPED
+    tmp = f"{MINE}.{os.getpid()}.tmp"
     try:
         os.makedirs(os.path.dirname(MINE), exist_ok=True)
-        tmp = f"{MINE}.{os.getpid()}.tmp"
         shutil.copyfile(src, tmp)
         if os.path.isfile(MINE):                            # 两个服务同时第一次启动:别人先抄好了就用别人的
             os.remove(tmp)
@@ -65,4 +74,8 @@ def settings_file():
             os.replace(tmp, MINE)
         return MINE
     except OSError:
+        try:                                                # 复制到一半失败(磁盘满等)别留半个 .tmp
+            os.remove(tmp)
+        except OSError:
+            pass
         return SHIPPED

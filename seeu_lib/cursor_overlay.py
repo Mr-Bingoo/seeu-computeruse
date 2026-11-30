@@ -129,18 +129,38 @@ def toast(title, body="", secs=6.0, link=None, color=None):
          quote(link, safe="") if link else "-", ",".join(f"{c:.3f}" for c in color) if color else "-")
 
 
+_serve_fail = [0.0]      # 起不来的冷却截止时间(照 seeu/win/cursor.py)
+
+
+def safe_link(link):
+    """提示条「打开 ›」只放行 https:// 和 claude://(会话链接);别的(file://、本地程序路径、- 开头会被
+    open 当参数)一律不给按钮。原来任何字符串都直接交给 `open`。"""
+    v = str(link or "").strip()
+    if not v or v.startswith("-") or any(c in v for c in "\r\n\x00"):
+        return None
+    return v if v.lower().startswith(("https://", "claude://")) else None
+
+
 def ensure_serve(wait_s=3.0):
-    """显示进程没在跑就拉起(用户没传名牌/颜色时用默认值,每条消息自带的照旧生效)。有上限,起不来返回 False。"""
+    """显示进程没在跑就拉起(用户没传名牌/颜色时用默认值,每条消息自带的照旧生效)。有上限,起不来返回 False。
+    起不来(沙箱 / 安全软件拦)后 60 秒内不再试,免得每个动作白等 3 秒。"""
     probe = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     try:
         probe.bind(("127.0.0.1", PORT))      # 绑得上 = 没人在监听
     except OSError:
+        _serve_fail[0] = 0.0
         return True
     finally:
         probe.close()
+    if time.time() < _serve_fail[0]:
+        return False
     import subprocess
-    subprocess.Popen(["/usr/bin/python3", os.path.abspath(__file__), "serve"], stdout=subprocess.DEVNULL,
-                     stderr=subprocess.DEVNULL, start_new_session=True)
+    try:
+        subprocess.Popen(["/usr/bin/python3", os.path.abspath(__file__), "serve"], stdout=subprocess.DEVNULL,
+                         stderr=subprocess.DEVNULL, start_new_session=True)
+    except OSError:
+        _serve_fail[0] = time.time() + 60
+        return False
     t0 = time.time()
     while time.time() - t0 < wait_s:
         time.sleep(0.1)
@@ -149,9 +169,11 @@ def ensure_serve(wait_s=3.0):
             p2.bind(("127.0.0.1", PORT))
         except OSError:
             time.sleep(0.3)
+            _serve_fail[0] = 0.0
             return True
         finally:
             p2.close()
+    _serve_fail[0] = time.time() + 60
     return False
 
 
@@ -258,9 +280,9 @@ def serve(label=None, color=None):
                     t["until"] = 0.0
                     return
                 # 整张卡片可点容易误跳 → 只有右下角「打开 ›」按钮才跳转,点别处不做任何事
-                if t["link"] and p.x >= w_ - TOAST_BTN_W - 14 and p.y >= h_ - 30:
+                if safe_link(t["link"]) and p.x >= w_ - TOAST_BTN_W - 14 and p.y >= h_ - 30:
                     import subprocess
-                    subprocess.Popen(["open", t["link"]], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                    subprocess.Popen(["open", safe_link(t["link"])], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
                     t["until"] = 0.0
 
         def drawRect_(self, rect):
@@ -321,6 +343,7 @@ def serve(label=None, color=None):
             t["win"].setFrameOrigin_(NSMakePoint(x, y))
 
     def toast_new(title, body, secs, link, col, now):
+        link = safe_link(link)              # 链接类型不对就不给「打开」按钮
         w = NSPanel.alloc().initWithContentRect_styleMask_backing_defer_(
             NSMakeRect(0, 0, TOAST_W, TOAST_H), NSWindowStyleMaskBorderless | NSWindowStyleMaskNonactivatingPanel,
             NSBackingStoreBuffered, False)

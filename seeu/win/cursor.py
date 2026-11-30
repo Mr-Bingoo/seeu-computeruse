@@ -92,6 +92,15 @@ def _running():
 _serve_fail = [0.0]
 
 
+def safe_link(link):
+    """同 Mac M29:提示条「打开 ›」只放行 https:// 和 claude://(会话链接)。
+    原来 os.startfile 什么都开(本机程序、file://、带参数的);以「-」开头的也不收。不收的返回 None(提示条照出,只是没有「打开」)。"""
+    t = str(link or "").strip()
+    if not t or t.startswith("-") or any(c in t for c in "\r\n\t\x00\"") or " " in t:
+        return None
+    return t if t.lower().startswith(("https://", "claude://")) else None
+
+
 def ensure_serve(force=False):
     """显示进程没起就拉起(无窗口、跟调用方脱钩)。SEEU_NO_CURSOR=1 时不起(提示条 force=True 照起:那是留痕,不是光标)。"""
     if (os.environ.get("SEEU_NO_CURSOR") and not force) or sys.platform != "win32":
@@ -762,7 +771,8 @@ def serve():
                     t["until"] = 0.0
                 elif t["link"] and x >= TOAST_W - TOAST_BTN_W - 14 and y >= TOAST_H - 30:
                     try:
-                        os.startfile(t["link"])
+                        if safe_link(t["link"]):       # 点之前再查一遍
+                            os.startfile(safe_link(t["link"]))
                     except Exception:   # noqa: BLE001
                         pass
                     t["until"] = 0.0
@@ -776,7 +786,7 @@ def serve():
         ex_ = 0x00080000 | 0x00000008 | 0x00000080 | 0x08000000      # LAYERED | TOPMOST | TOOLWINDOW | NOACTIVATE(不穿透:× 和按钮要能点)
         h = u.CreateWindowExW(ex_, "SeeUToast", "SeeU", 0x80000000, 0, 0, 10, 10, None, None, k32.GetModuleHandleW(None), None)
         toasts.insert(0, dict(hwnd=h, until=now + max(1.0, min(float(secs), 60.0)), title=str(title or "")[:120],
-                              body=str(body or "")[:300], link=link or None, color=tuple(col or PURPLE), alpha=0.0, shown=False))
+                              body=str(body or "")[:300], link=safe_link(link), color=tuple(col or PURPLE), alpha=0.0, shown=False))
         for old in toasts[4:]:
             u.DestroyWindow(old["hwnd"])
         del toasts[4:]

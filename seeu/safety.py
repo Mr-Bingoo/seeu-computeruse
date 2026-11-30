@@ -115,11 +115,70 @@ BLOCKED_TEXT = [
     ("fork 炸弹", r":\s*\(\s*\)\s*\{\s*:\s*\|\s*:\s*&\s*\}\s*;\s*:"),
 ]
 _TEXT_RES = [(n, re.compile(p, re.I)) for n, p in BLOCKED_TEXT]
+# sudo 那条只在「打进去就可能被执行」的地方拦(原来文档、聊天里写 sudo 也拒);别的危险命令照旧哪里都拦
+CMD_ONLY = {"用管理员权限运行(sudo)"}
+# 能执行命令的 App:编辑器 / IDE(内置终端)、AI 编程客户端(会替人跑命令)、启动器(Alfred「>」、Raycast 能跑 shell)。
+# 终端、脚本编辑器本来就整个不碰;认不出、读不到名字的一律当能执行(往严的方向错)
+CMD_APP_RE = re.compile(r"visual studio code|^code( - insiders)?$|vscodium|com\.microsoft\.vscode|com\.visualstudio|cursor|"
+                        r"com\.todesktop\.|\btrae\b|windsurf|\bkiro\b|codeium|xcode|jetbrains|intellij|pycharm|webstorm|"
+                        r"goland|clion|rider|phpstorm|rubymine|datagrip|rustrover|android studio|fleet|\bzed\b|sublime|"
+                        r"^nova$|com\.panic\.nova|bbedit|codex|zcode|qoder|codebuddy|lingma|opencode|claude|"
+                        r"raycast|alfred|launchbar|keyboard ?maestro|hammerspoon|bettertouchtool|spotlight|"
+                        r"terminal|console|shell|iterm|warp|\bssh\b|putty|termius|wave|tabby|hyper|"
+                        r"jupyter|rstudio|positron|matlab|mathematica|notebook|"
+                        # 能跑命令的编辑器(M-x shell / :! / 内置终端、TextMate 的「执行」)
+                        r"emacs|macvim|\bvimr\b|neovide|textmate|com\.macromates\.|org\.vim\.|\bn?vim\b", re.I)
 
 
-def check_text(text):
+def can_run_cmd(app=None, pid=None):
+    """这个 App 里打的字有没有可能被当命令执行。都没给 / 查不到名字 → True(拿不准就拦)。"""
+    name = bundle = ""
+    try:
+        if pid:
+            name, bundle = _info(pid)
+        elif app:
+            name = str(app)
+            try:
+                from seeu import bgclick as bg
+                name = bg.split_target(name)[0]
+            except Exception:
+                pass
+    except Exception:
+        return True
+    name, bundle = str(name or "").strip(), str(bundle or "").strip()
+    if not name and not bundle:
+        return True
+    if is_terminal(name, bundle) or bundle in SCRIPT_APPS or name in SCRIPT_APP_NAMES:
+        return True
+    try:
+        from seeu import web
+        if web.is_browser(name) or web.is_cdp(name):       # 网页里可能是网页终端(云主机控制台),认不出 → 照旧拦
+            return True
+    except Exception:
+        pass
+    if CMD_APP_RE.search(name) or (bundle and CMD_APP_RE.search(bundle)):
+        return True
+    # openapp 认定「开了就能跑命令 / 远程别的电脑」的也算(虚拟机、远程桌面、屏幕共享、
+    # AI 客户端等;打进去的字落在另一台机器 / 虚拟机的终端里一样会执行)。两份名单各管各的,这里直接借用不另抄。
+    try:
+        from seeu import openapp
+        for rx in (openapp.CAN_RUN, openapp.AI_OR_REMOTE):
+            if rx.search(name) or (bundle and rx.search(bundle)):
+                return True
+    except Exception:
+        return True                     # 名单都读不到 → 拿不准就拦
+    return False
+
+
+def check_text(text, cmd=True, app=None, pid=None):
+    """cmd=False:目标确定不会执行命令,sudo 那条不拦。给了 app / pid 就按 App 判断(can_run_cmd);
+    什么都不给 = 照旧全拦(拿不准的调用方别传)。"""
     t = str(text or "")
+    if cmd and (app or pid):
+        cmd = can_run_cmd(app, pid)
     for name, rx in _TEXT_RES:
+        if not cmd and name in CMD_ONLY:
+            continue
         if rx.search(t):
             raise Refused(f"要打的字里有危险命令(「{name}」),SeeU 不打(这一步请你自己来)")
 
@@ -174,6 +233,9 @@ SETTINGS_PRIVATE = re.compile(r"隐私|安全|密码|自动化|辅助功能|屏�
                               r"Files (and|&) Folders|Input Monitoring|Developer Tools|App Management|Location Services|Contacts|"
                               r"Camera|Microphone|Login Items|Users (&|and) Groups|Device Control|Data Access|设备控制|数据访问|"
                               r"共享|Sharing|"
+                              # Apple 账户、传输或还原、启动磁盘、描述文件 / 设备管理(改账户、抹掉 Mac、换启动盘、装描述文件)
+                              r"Apple 账户|Apple 帳戶|Apple Account|Apple ID|传输或还原|傳輸或重置|Transfer or Reset|"
+                              r"启动磁盘|啟動磁碟|Startup Disk|描述文件|描述檔|设备管理|裝置管理|Profiles|Device Management|"
                               # 繁体系统(台湾 / 香港)的叫法:繁体首选语言本来整个不碰系统设置(_lang_other),
                               # 词表也补上,首选语言读错 / 改过时多一道
                               r"隱私|私隱|密碼|自動化|輔助使用|螢幕(與|及)系統錄|螢幕錄|完整磁碟|檔案與檔案夾|檔案及檔案夾|輸入監控|"
@@ -433,9 +495,13 @@ def _int(v):
         return None
 
 
+# 苹果菜单「睡眠 / Sleep」(只认整个名字,App 自己的「Sleep Timer」「睡眠模式设置」不算)
+BLOCKED_SLEEP = re.compile(r"^\s*(睡眠|Sleep)\s*(\(&?[A-Za-z]\))?\s*(\.{3}|…)?\s*$", re.I)
+
+
 def check_menu(path):
     for p in path:
-        if BLOCKED_MENU.search(str(p)) or BLOCKED_RESTART.search(str(p)):
+        if BLOCKED_MENU.search(str(p)) or BLOCKED_RESTART.search(str(p)) or BLOCKED_SLEEP.search(str(p)):
             raise Refused(f"菜单「{p}」是危险操作,SeeU 不点(这一步请你自己来)")
 
 

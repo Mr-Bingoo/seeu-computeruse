@@ -1,18 +1,27 @@
 {
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
   "name": "io.github.Mr-Bingoo/seeu-computeruse",
-  "description": "Launcher for SeeU: background computer use on Mac and Windows. Install SeeU first (see repo).",
+  "description": "Background computer use on Mac and Windows. Run with uvx seeu-computeruse, or the npm launcher.",
   "repository": {
     "url": "https://github.com/Mr-Bingoo/seeu-computeruse",
     "source": "github",
     "id": "1441521371"
   },
-  "version": "1.8.0",
+  "version": "1.9.0",
   "packages": [
+    {
+      "registryType": "pypi",
+      "identifier": "seeu-computeruse",
+      "version": "1.9.0",
+      "runtimeHint": "uvx",
+      "transport": {
+        "type": "stdio"
+      }
+    },
     {
       "registryType": "npm",
       "identifier": "seeu-computeruse",
-      "version": "1.8.0",
+      "version": "1.9.0",
       "transport": {
         "type": "stdio"
       }

@@ -23,7 +23,8 @@ from seeu.linux import safety, shell, window as W
 
 IDLE_NEED = 1.0       # 用户停手多久才借(秒)
 WAIT_MAX = 6.0        # 最多等用户停手这么久
-START_WAIT = 5.0      # 带令牌拿授权最多等几秒(令牌失效时系统会弹框,不在这里干等)
+START_WAIT = 20.0     # 带令牌拿授权最多等几秒。原来 5 秒,慢机器(虚拟机)上令牌有效也可能超时,连两次就把好令牌当失效删了;
+#   令牌真失效时系统会弹框,这 20 秒里用户点了允许也能接上;到点照旧收框报 NeedGrant(有硬上限)
 GRANT_WAIT = 180.0    # 检查 --fix 时等用户在弹框里点允许
 ORANGE, PURPLE = "#FF9F0A", "#7F77DD"
 PORTAL, OBJ, IF = "org.freedesktop.portal.Desktop", "/org/freedesktop/portal/desktop", "org.freedesktop.portal.RemoteDesktop"
@@ -740,7 +741,7 @@ def key(w, name, mods=(), click_at=None, check=None):
     check:真按之前再核对一次(排队 + 等用户停手这几秒焦点可能换了),出问题抛 RuntimeError / Refused 就不按。"""
     # 原来把不认识的修饰键悄悄丢掉(ctrl+alt+fn+delete 按出去是 Ctrl+Alt+Delete,绕过安全检查)→ 直接拒;
     # 这里自己再查一遍危险组合(调用方没先查也拦得住)
-    safety.check_keys(name, mods)
+    safety.check_keys(name, mods, w)    # 带上窗口(Shift+Delete 只在文件管理器里拦)
     m = safety.norm_mods(mods)
     bad = [x for x in m if x not in MODSYM]
     if bad:

@@ -5,9 +5,8 @@ import sys
 
 # 只支持 macOS。别的系统一进来就说清楚,别等到缺 pyobjc 报一大段英文。
 # 还没加载设置、认不了语言,中英文一起写。python3 -m seeu 直接退出;被别的程序 import 就抛 ImportError 带这段话。
-MAC_ONLY = ("SeeU 目前只支持 macOS，其能力主要来自macOS自带的辅助功能、截屏和文字识别，当前设备（{os}）暂时用不了，其他系统的版本正在调研中，欢迎关注！\n"
-            "SeeU only supports macOS for now. Its abilities mainly come from macOS's built-in Accessibility, screen capture and "
-            "text recognition, so it can't run on this device ({os}) yet. Versions for other systems are being researched, stay tuned!")
+MAC_ONLY = ("SeeU 目前支持 macOS、Windows 和 Linux（GNOME 桌面），当前设备（{os}）暂时用不了，欢迎关注后续版本！\n"
+            "SeeU currently supports macOS, Windows and Linux (GNOME desktop); it can't run on this device ({os}) yet. Stay tuned!")
 # Windows 预览版,实现在 seeu/win/(Mac 版代码不动)。包里没有 win/ 时(以前的开源导出)Windows 上照旧给「只支持 macOS」的话
 WINDOWS = sys.platform == "win32" and os.path.isdir(os.path.join(os.path.dirname(os.path.abspath(__file__)), "win"))
 # Linux 预览版(第 1 段,只支持 GNOME + Wayland),实现在 seeu/linux/。包里没有 linux/ 时照旧给「只支持 macOS」的话
@@ -15,7 +14,8 @@ LINUX = sys.platform.startswith("linux") and os.path.isdir(os.path.join(os.path.
 if sys.platform != "darwin" and not WINDOWS and not LINUX:
     import platform as _pf
     _msg = MAC_ONLY.format(os=_pf.system() or sys.platform)
-    if sys.argv[:1] == ["-m"]:
+    # PyPI 装的命令入口(seeu / seeu-computeruse)启动时也直接说清楚,不抛一大段 ImportError
+    if sys.argv[:1] == ["-m"] or os.path.basename(sys.argv[0] if sys.argv else "").lower().startswith("seeu"):
         print(_msg, file=sys.stderr)
         sys.exit(1)
     raise ImportError(_msg)

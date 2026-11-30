@@ -58,10 +58,20 @@ TXT = {
 
 def _find_path(app):
     from seeu import ax
+    from AppKit import NSRunningApplication
+    want = str(app or "").casefold()
     for n, pid, b in ax.running_apps():
-        if n == app or b == app:
-            from AppKit import NSRunningApplication
-            ra = NSRunningApplication.runningApplicationWithProcessIdentifier_(pid)
+        ra = NSRunningApplication.runningApplicationWithProcessIdentifier_(pid)
+        # 中文系统显示名是「文本编辑」,AI 写的是 TextEdit → 原来只按显示名 / 包名比,认不出在跑。
+        # 再比包文件名、CFBundleName / CFBundleExecutable(ax._bases)、各语言显示名(ax._bundle_local_names),不分大小写
+        names = {str(n or ""), str(b or "")}
+        try:
+            names |= set(ax._bases(ra)) if ra else set()
+            if ra and ra.bundleURL():
+                names |= set(ax._bundle_local_names(str(ra.bundleURL().path())))
+        except Exception:
+            pass
+        if want and want in {x.casefold() for x in names if x}:
             if ra and ra.bundleURL():
                 return ra.bundleURL().path(), pid
     for d in APP_DIRS:
@@ -112,9 +122,12 @@ def probe(app):
     info = _plist(path)
     r["bundle"] = info.get("CFBundleIdentifier", "")
     r["version"] = info.get("CFBundleShortVersionString", "")
-    r["osa"] = bool(info.get("NSAppleScriptEnabled")) or any(
-        n.endswith(".sdef") for n in os.listdir(os.path.join(path, "Contents", "Resources"))
-        if os.path.isdir(os.path.join(path, "Contents", "Resources")))
+    res = os.path.join(path, "Contents", "Resources")       # 先看文件夹在不在再列(原来没有 Resources 的 App 这里崩)
+    try:
+        sdef = os.path.isdir(res) and any(n.endswith(".sdef") for n in os.listdir(res))
+    except OSError:
+        sdef = False
+    r["osa"] = bool(info.get("NSAppleScriptEnabled")) or sdef
     r["schemes"] = sorted({s for t in info.get("CFBundleURLTypes", []) for s in t.get("CFBundleURLSchemes", [])})
     if pid:
         r["block"] = safety.why_not(pid)

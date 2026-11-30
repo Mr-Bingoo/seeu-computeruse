@@ -192,17 +192,31 @@ def _short(v, n=60):
 
 # ---------- 找 App / 窗口 ----------
 
-def _gui_apps():
-    """正在运行的、有界面的 App(NSRunningApplication)。"""
+GUI_APPS_S = 1.0     # 名单记 1 秒(一次点击里原来要查十几遍、每遍转 0.02 秒消息循环,合计 0.3~0.4 秒)
+_gui_cache = [0.0, None]
+
+
+def _gui_apps(fresh=False):
+    """正在运行的、有界面的 App(NSRunningApplication)。fresh=True 不用缓存(按名字没找到时再查一次,刚开的 App 照样认得出)。"""
+    import time
+    now = time.time()
+    hit = _gui_cache[1]
+    if not fresh and hit is not None and now - _gui_cache[0] < GUI_APPS_S:
+        try:
+            return [a for a in hit if not a.isTerminated()]
+        except Exception:   # noqa: BLE001
+            pass
     from AppKit import NSWorkspace
     from Foundation import NSRunLoop, NSDate
     # 长驻进程(MCP 服务)不转消息循环,这张名单停在启动那一刻,之后打开的 App 找不到
     NSRunLoop.currentRunLoop().runUntilDate_(NSDate.dateWithTimeIntervalSinceNow_(0.02))
-    return [a for a in NSWorkspace.sharedWorkspace().runningApplications() if a.activationPolicy() == 0]
+    out = [a for a in NSWorkspace.sharedWorkspace().runningApplications() if a.activationPolicy() == 0]
+    _gui_cache[0], _gui_cache[1] = time.time(), out
+    return out
 
 
-def running_apps():
-    return [(a.localizedName(), a.processIdentifier(), a.bundleIdentifier()) for a in _gui_apps()]
+def running_apps(fresh=False):
+    return [(a.localizedName(), a.processIdentifier(), a.bundleIdentifier()) for a in _gui_apps(fresh)]
 
 
 _base_cache = {}   # App 包路径 -> 不随系统语言变的名字(包文件名、CFBundleName、可执行文件名)
@@ -263,9 +277,20 @@ def local_name(name):
                     break
     except Exception:
         pass
-    # 对上了记 2 秒;没对上(App 可能正在启动)只记 0.3 秒,免得刚开的 App 2 秒内都认不出
-    _local_cache[owner] = (time.time() - (0 if out != owner else 1.7), out)
+    # 对上了记 2 秒;没对上原来只记 0.3 秒(免得刚开的 App 认不出),按窗口逐个比对时几乎每次都重查一遍所有 App。
+    # 没对上也记一会儿(LOCAL_MISS_S);SeeU 自己打开 App(openapp)后调 forget_local_names() 清掉,刚开的照样认得出
+    # 5 秒太长 —— 用户自己在外面刚打开的 App 5 秒内认不出;回到 1 秒左右(连着逐个窗口比对时照样省掉重查)
+    _local_cache[owner] = (time.time() + (0 if out != owner else LOCAL_MISS_S - 2), out)
     return out
+
+
+LOCAL_MISS_S = 1.0
+
+
+def forget_local_names():
+    """清掉「名字 → 系统显示名」的缓存和运行程序名单(刚打开了 App 时调)。"""
+    _local_cache.clear()
+    _gui_cache[1] = None
 
 
 def same_app(shown, name):
@@ -398,9 +423,16 @@ def app_element(name_or_pid):
             pid = _pid_of_window(owner, title)
         if pid is None:
             shown = local_name(owner)        # 英文名在中文系统里也认(网页层传进来的是 Safari,系统里叫 Safari浏览器)
-            for n, p, b in running_apps():
-                if owner in (n, b) or n == shown:
-                    pid = p
+            for fresh in (False, True):      # 先用 1 秒内的名单,没找到再现查一次(刚开的 App)
+                if fresh:                    # 现查那遍连「英文名 → 系统显示名」也重算(中文系统里刚开的 TextEdit)
+                    _local_cache.pop(owner, None)
+                    _gui_cache[1] = None
+                    shown = local_name(owner)
+                for n, p, b in running_apps(fresh):
+                    if owner in (n, b) or n == shown:
+                        pid = p
+                        break
+                if pid is not None:
                     break
     if pid is None:
         raise AXError(f"没找到正在运行的 App:{name_or_pid}")
@@ -560,7 +592,13 @@ def check_safe(e, typing=False):
         except Exception:
             pid = None
         if pid:
-            raise AXRefused(f"系统处于密码输入状态(pid {pid}),拒绝打字")
+            try:        # 原来只给进程号,用户看不懂是哪个程序
+                from AppKit import NSRunningApplication
+                _a = NSRunningApplication.runningApplicationWithProcessIdentifier_(int(pid))
+                _who = (_a.localizedName() if _a else None) or f"pid {pid}"
+            except Exception:   # noqa: BLE001
+                _who = f"pid {pid}"
+            raise AXRefused(f"系统处于密码输入状态(「{_who}」开着密码框),拒绝打字")
     w = _window_of(e["el"])
     if w is not None:
         sheets = [c for c in (attr(w, "AXChildren") or []) if attr(c, "AXRole") == "AXSheet"]
@@ -618,7 +656,7 @@ def type_text(app_name, target, text):
     """在光标处插入(有选中就替换选中)。读回核实,没进去抛错。"""
     e = _text_el(app_name, target)
     from seeu import safety
-    safety.check_text(text)
+    safety.check_text(text, app=app_name)      # sudo 那条按目标 App 能不能执行命令判断
     before = attr(e["el"], "AXValue") or ""
     set_attr(e["el"], "AXSelectedText", text)
     time.sleep(0.05)
@@ -632,7 +670,7 @@ def type_text(app_name, target, text):
 def set_text(app_name, target, text):
     e = _text_el(app_name, target)
     from seeu import safety
-    safety.check_text(text)
+    safety.check_text(text, app=app_name)      # sudo 那条按目标 App 能不能执行命令判断
     set_attr(e["el"], "AXValue", text)
     time.sleep(0.05)
     if (attr(e["el"], "AXValue") or "") != text:

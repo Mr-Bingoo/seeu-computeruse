@@ -211,9 +211,19 @@ def _running():
         s.close()
 
 
+_serve_fail = [0.0]      # 同 cursor._serve_fail:拉过没起来 → 这个时间之前不再拉
+SERVE_COOLDOWN_S = 60
+
+
 def ensure_serve():
-    """显示进程没起就拉起(无窗口、跟调用方脱钩);环境变量 SEEU_NO_WATCH=1 时不起(测试用,同 Mac)。"""
-    if os.environ.get("SEEU_NO_WATCH") == "1" or sys.platform != "win32" or _running():
+    """显示进程没起就拉起(无窗口、跟调用方脱钩);环境变量 SEEU_NO_WATCH=1 时不起(测试用,同 Mac)。
+    拉过没起来(沙箱 / 安全软件拦)60 秒内不再试,免得每个动作都白等 4 秒(同 cursor.ensure_serve)。"""
+    if os.environ.get("SEEU_NO_WATCH") == "1" or sys.platform != "win32":
+        return
+    if _running():
+        _serve_fail[0] = 0.0                 # 起来了(冷启动慢、后来才起来的也算):放下冷却
+        return
+    if time.time() < _serve_fail[0]:
         return
     py = sys.executable
     pyw = os.path.join(os.path.dirname(py), "pythonw.exe")
@@ -232,6 +242,28 @@ def ensure_serve():
         if _running():
             return
         time.sleep(0.1)
+    _serve_fail[0] = time.time() + SERVE_COOLDOWN_S
+
+
+# 同 Linux floatwin.IDLE_QUIT_S:显示进程空闲这么久(一条消息都没收到、浮标也没显示)就自己退 ——
+# 不退的话 SeeU 更新后旧代码一直在跑;下次有消息时 ensure_serve() 会用新代码重新拉起。显示着、借着鼠标、I See 开着时不退。
+IDLE_QUIT_S = 600
+
+
+def idle_quit_due(now, any_msg, quit_pending, shown, borrow, isee_on):
+    """该不该空闲自退(纯计算,离线可测)。quit_pending = 收到过 quit_if_idle(更新后让旧进程退):不等 10 分钟,其余规矩一样。"""
+    if shown or borrow or isee_on:
+        return False
+    return bool(quit_pending) or now - any_msg > IDLE_QUIT_S
+
+
+def dpi_scale(dpi):
+    """系统报的 DPI → 缩放倍数(96 = 1.0);读不出 / 不合理按 1.0。"""
+    try:
+        d = int(dpi)
+    except (TypeError, ValueError):
+        return 1.0
+    return d / 96.0 if 48 <= d <= 960 else 1.0
 
 
 def who_name(who=None):
@@ -1343,7 +1375,8 @@ def serve():
               isee=False, isee_t=0.0, real_down=False, more=False,
               view="screen" if live().get("view") == "screen" else "card",
               h_tgt=None, h_from=None, h_t0=-9.0, h_show=None, shim=False, solo=None, multi=False,
-              w_tgt=None, w_from=None, w_show=None, rs=None, pic_on=False, view_geo=None)
+              w_tgt=None, w_from=None, w_show=None, rs=None, pic_on=False, view_geo=None,
+              any_msg=time.time(), quit_pending=False, dpi_t=0.0)      # 空闲自退、换屏 / 换缩放重量
     tasks = {}                # 任务名 -> 状态(多任务岛用;只有一个在跑时照旧是单任务卡片)
     tint_cache = {}           # 任务还没上岛时先收到的光标色,上岛时用
     ost = {}                  # 岛上谁排在顶上(ordered() 用)
@@ -1488,7 +1521,7 @@ def serve():
         pt.update(pw=pw, ph=ph, cw=w_logical, mem=mem, dib=dib, bmp=bmp, gr=gr)
 
     def setup(hwnd):
-        s = st["s"] = (u.GetDpiForWindow(hwnd) or 96) / 96.0
+        s = st["s"] = dpi_scale(u.GetDpiForWindow(hwnd) or 96)
         tok = P()
         gp.GdiplusStartup(ctypes.byref(tok), ctypes.byref(GpStartup(1, None, False, False)), None)
         fam, gen, fmt = P(), P(), P()
@@ -1995,22 +2028,67 @@ def serve():
             st["theme"], st["theme_t"] = m[1], 0.0
         elif m[0] == "quit":
             u.DestroyWindow(hwnd)
+        elif m[0] == "quit_if_idle":       # 同 Linux:更新后换新代码 —— 按空闲自退的规矩退(显示着 / 借鼠标 / I See 开着就不退)
+            st["quit_pending"] = True       # 记一个标记(不是改时间:后面来的普通消息会把时间冲掉)
 
-    def tick(hwnd):
-        for _ in range(20):
+    def rescale(hwnd, s_new):
+        """缩放只在开头量过一次,换到别的缩放的屏幕 / 改了系统缩放后字和画布大小不对。
+        换了就把字体、画布按新缩放重建(悬浮标位置是像素,不用动)。拖动 / 拉边时不换,等松手。"""
+        if abs(s_new - st["s"]) < 0.01 or st["drag"] or st["rs"]:
+            return False
+        st["s"] = s_new
+        for f_ in list(pt.get("fonts", {}).values()):
+            try:
+                gp.GdipDeleteFont(f_)
+            except Exception:   # noqa: BLE001
+                pass
+        pt["fonts"] = {}
+        pt["pw"] = pt["ph"] = 0                    # 让 canvas 按新缩放重建
+        canvas(CH)
+        if st["shown"]:
+            frame(hwnd)
+        return True
+
+    def take(hwnd, n=20):
+        got = 0
+        for _ in range(n):
             try:
                 data = sock.recv(4096)
             except OSError:
                 break
+            got += 1
+            st["any_msg"] = time.time()           # 空闲自退用:收到任何一条都算有动静(last_msg 只记几种)
             try:
                 on_msg(hwnd, json.loads(data.decode("utf-8")))
-            except (ValueError, UnicodeDecodeError, TypeError, IndexError):
+            except (ValueError, UnicodeDecodeError, TypeError, IndexError, KeyError):
                 pass
+        return got
+
+    def tick(hwnd):
+        take(hwnd)
         now = time.time()
         if st["borrow"] and now > st["borrow_until"]:
             borrow_end(hwnd)
         glow_tick(now)
+        if now - st["dpi_t"] > 2.0:                # 每 2 秒重量一次缩放(另有 WM_DPICHANGED 即时换)
+            st["dpi_t"] = now
+            try:
+                rescale(hwnd, dpi_scale(u.GetDpiForWindow(hwnd) or 96))
+            except Exception:   # noqa: BLE001
+                pass
         if not st["shown"]:
+            if idle_quit_due(now, st["any_msg"], st["quit_pending"], st["shown"], st["borrow"], False) \
+                    and not glow.get("shown") and not isee_active():
+                # 空闲自退(同 Linux)。先再收一遍:刚好来了消息就照常处理、这次不退;
+                # 没有就先关 socket(端口一放开,ensure_serve 就知道要重新拉起,不会把消息发给一个要退的进程),再关窗口退出消息循环
+                if take(hwnd):
+                    return
+                st["idle_quit"] = True
+                try:
+                    sock.close()
+                except OSError:
+                    pass
+                u.DestroyWindow(hwnd)
             return
         if (now - st["last_msg"] > hide_after(tasks, now, st["open"]) and not st["drag"] and not st["rs"]
                 and not ntc.keep(now)):            # 提醒期间点过:从点那一刻起 1 分钟
@@ -2098,7 +2176,14 @@ def serve():
             frame(hwnd)
             return 0
         if msg == 0x0113:                         # WM_TIMER
-            tick(hwnd)
+            if not st.get("idle_quit"):
+                tick(hwnd)
+            return 0
+        if msg == 0x02E0:                         # WM_DPICHANGED:挪到别的缩放的屏幕 / 改了缩放,马上按新缩放重画
+            try:
+                rescale(hwnd, dpi_scale(wp & 0xFFFF))
+            except Exception:   # noqa: BLE001
+                pass
             return 0
         if msg == 0x0201:                         # 左键按下:可能是点,也可能是拖
             c = msg_pt(lp)

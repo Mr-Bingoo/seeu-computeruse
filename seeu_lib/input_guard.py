@@ -372,6 +372,18 @@ def focused_role(pid):
         return None, None
 
 
+def app_name_of_pid(pid):
+    """进程号 → App 显示名(NSRunningApplication.localizedName);取不到(进程已退、不是 App、没装 PyObjC)返回 None。
+    给提示文字用:用户看不懂进程号。"""
+    try:
+        from AppKit import NSRunningApplication
+        app = NSRunningApplication.runningApplicationWithProcessIdentifier_(int(pid))
+        name = app.localizedName() if app is not None else None
+        return str(name) if name else None
+    except Exception:
+        return None
+
+
 def check_focus(pid):
     """打字前:前台应用必须是目标应用,焦点控件不能是密码框。"""
     fa = frontmost_app()
@@ -518,7 +530,10 @@ def preflight(x, y, owner, window_id=None, typing=False, mode=None, on_takeover=
         waited += yield_to_typing()
         pid = secure_input_pid()
         if pid:
-            raise GuardBlocked("secure_input", f"系统处于密码输入状态(pid {pid}),拒绝打字", pid=pid)
+            # 只给进程号用户看不懂是哪个 App → 带上 App 名(取不到再退回进程号);pid 字段照旧
+            who = app_name_of_pid(pid)
+            raise GuardBlocked("secure_input", f"系统处于密码输入状态(是「{who}」开着的,pid {pid}),拒绝打字"
+                               if who else f"系统处于密码输入状态(pid {pid}),拒绝打字", pid=pid, app=who)
     top = check_target_at(x, y, owner, window_id)
     modal = check_no_modal(top["pid"]) if check_modal else None
     focus = check_focus(top["pid"]) if typing else None

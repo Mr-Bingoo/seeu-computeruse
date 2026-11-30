@@ -162,6 +162,8 @@ def _stop_running(procs):
                 except OSError:
                     pass
                 break
+            if table[cur][1].lower() == "kilo":     # Kilo 拉起的(上面才是 VS Code),移除 VS Code 时别把它也停了
+                break
             cur = table[cur][0]
     return n
 
@@ -194,8 +196,10 @@ _w._auto = _auto
 
 def main(cmd, args):
     which = (args[0] if args else "").lower()
-    if which in ("千问", "qianwen", "qwen", "trae"):
-        _print("这一家没有 Linux 版。" if which != "trae" else "Trae 没有 Linux 版。")
+    if which in ("千问", "qianwen", "qwen", "trae", "raycast"):     # Raycast 也没有 Linux 版
+        who = {"trae": "Trae", "raycast": "Raycast"}.get(which)
+        _print((f"{who} 没有 Linux 版。" if who else "这一家没有 Linux 版。") + "\n" +
+               (f"{who} has no Linux version." if who else "This client has no Linux version."))
         return 2
     if cmd in ("接入", "install"):           # 不满足要求的先说一声,接入照常做(不拦,用户可能先接好再换桌面)
         from seeu.linux.doctor import env_warnings

@@ -15,6 +15,7 @@ P_RECT, P_TYPE, P_NAME, P_FOCUS, P_FOCUSABLE, P_ENABLED, P_AUTOID = 30001, 30003
 P_PASSWORD, P_OFFSCREEN, P_HWND = 30019, 30022, 30020
 P_HAS_INVOKE, P_HAS_TOGGLE, P_HAS_SELECT, P_HAS_EXPAND, P_HAS_VALUE = 30031, 30041, 30036, 30028, 30043
 P_VALUE = 30045
+P_HELP = 30013          # 说明文字(网页 / 程序常把「验证码」「卡号」写在这里),认不碰的框用
 PAT_INVOKE, PAT_VALUE, PAT_EXPAND, PAT_SELECT, PAT_TEXT, PAT_TOGGLE = 10000, 10002, 10005, 10010, 10014, 10015
 PAT_SCROLL = 10004
 P_ARIA_ROLE, P_WIN_MODAL = 30101, 30077
@@ -56,7 +57,7 @@ def _cache():
     a = _auto()
     c = a.CreateCacheRequest()
     for p in (P_RECT, P_TYPE, P_NAME, P_FOCUS, P_ENABLED, P_AUTOID, P_PASSWORD, P_OFFSCREEN,
-              P_HAS_INVOKE, P_HAS_TOGGLE, P_HAS_SELECT, P_HAS_EXPAND, P_HAS_VALUE, P_VALUE):
+              P_HAS_INVOKE, P_HAS_TOGGLE, P_HAS_SELECT, P_HAS_EXPAND, P_HAS_VALUE, P_VALUE, P_HELP):
         c.AddProperty(p)
     return c
 
@@ -86,7 +87,8 @@ def _item(e):
     pw = bool(_val(e, P_PASSWORD))
     return dict(name=name, role=TYPES.get(t, str(t)), type=t, rect=(r.left, r.top, w, h),
                 enabled=bool(_val(e, P_ENABLED)), password=pw, focused=bool(_val(e, P_FOCUS)),
-                actions=acts, value=None if pw else (val or None), autoid=_val(e, P_AUTOID) or "", el=e)
+                actions=acts, value=None if pw else (val or None), autoid=_val(e, P_AUTOID) or "",
+                help=_val(e, P_HELP) or "", el=e)
 
 
 def elements(hwnd, limit=500):
@@ -280,7 +282,8 @@ def focused_in(hwnd):
                 break
     if not e:
         return None
-    return dict(name=_val(e, P_NAME) or "", type=_val(e, P_TYPE), password=bool(_val(e, P_PASSWORD)), el=e)
+    return dict(name=_val(e, P_NAME) or "", type=_val(e, P_TYPE), password=bool(_val(e, P_PASSWORD)),
+                autoid=_val(e, P_AUTOID) or "", help=_val(e, P_HELP) or "", el=e)     # 认验证码 / 新密码 / 卡号框要用
 
 
 def read_element(e):

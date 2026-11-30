@@ -415,22 +415,62 @@ def _swapped(a, b):
     return 1.0 - len(a & b) / float(len(a | b))
 
 
+def _tops(hwnd):
+    """同一个程序现在的顶层窗口 + 前台窗口 + 其中 owner 链到目标的那些(核实点完的效果是不是出现在别的窗口里用)。
+    读不出 None。只留跟目标窗口有关的(owner 链到它,或同一个界面线程),见 W.process_windows。"""
+    try:
+        own = set()
+        return W.process_windows(W.pid_tid(hwnd)[0], hwnd, own), W.foreground(), own
+    except Exception:   # noqa: BLE001
+        return None
+
+
+NEW_WIN = "弹出了同一个程序的新窗口「\u2068{t}\u2069」"
+OTHER_WIN_TITLE = "同一个程序的另一个窗口标题变了「\u2068{t}\u2069」"
+OTHER_WIN_FRONT = "同一个程序的另一个窗口到了最前面「\u2068{t}\u2069」"
+
+
+def window_effect(hwnd, t0, t1):
+    """t0 / t1 = _tops 的结果(动作前 / 后)。效果出现在同一个程序的别的窗口里(弹出对话框、右键菜单、另一个窗口换了标题或到了前台)
+    → 返回说明;没有 / 读不出 → None。纯计算,离线可测。"""
+    if not t0 or not t1:
+        return None
+    w0, fg0 = t0[0], t0[1]
+    w1, fg1 = t1[0], t1[1]
+    own1 = t1[2] if len(t1) > 2 else set(w1)      # owner 链到目标的那些(旧的两项写法:全算)
+    h = int(hwnd)
+    # 动手前就在前台的那个窗口(用户正在里面打字)不算;_tops 已只留跟 h 有关的窗口(owner 链 / 同界面线程)
+    for x in w1:
+        if x != h and x != fg0 and x not in w0:
+            return NEW_WIN.format(t=(w1[x] or "")[:40])
+    # 「标题变了」只认 owner 链到 h 的(同线程的别的主窗口换标题多半是用户在那边打字)
+    for x in w1:
+        if x != h and x != fg0 and x in w0 and x in own1 and w1[x] != w0[x]:
+            return OTHER_WIN_TITLE.format(t=(w1[x] or "")[:40])
+    if fg1 and fg1 != fg0 and fg1 != h and fg1 in w1:
+        return OTHER_WIN_FRONT.format(t=(w1[fg1] or "")[:40])
+    return None
+
+
 def _verify(hwnd, act, near=None, read=None, timeout=2.5):
-    """做 act,前后比画面、窗口标题和控件内容(和读回文字);返回 (outcome, png, 说明)。read = 无参函数,返回读回的文字或 None。"""
+    """做 act,前后比画面、窗口标题和控件内容(和读回文字);返回 (outcome, png, 说明)。read = 无参函数,返回读回的文字或 None。
+    也看同一个程序有没有弹出新窗口 / 别的窗口变了(见 window_effect)。"""
     before = _shot(hwnd)
     txt0 = read() if read else None
     title0 = W.text(hwnd)
     chrome = _is_chrome(hwnd)
     sig0, names0 = _snap(hwnd, chrome)
+    tops0 = _tops(hwnd)
 
     def rebase():       # 借前台 / 借真鼠标排完队、等完用户停手,真动手前重拍「动作前」(原来那张是排队前的)
-        nonlocal before, txt0, title0, sig0, names0
+        nonlocal before, txt0, title0, sig0, names0, tops0
         b = _shot(hwnd)
         if b is None:
             return
         before, title0 = b, W.text(hwnd)
         txt0 = read() if read else None
         sig0, names0 = _snap(hwnd, chrome)
+        tops0 = _tops(hwnd)
     from seeu.win import real as _rl
     _rl.REBASE.f = rebase
     try:
@@ -440,7 +480,7 @@ def _verify(hwnd, act, near=None, read=None, timeout=2.5):
     # 照 Mac act._try 的 done:动作已经发出去了,之后核实 / 存截图出错(临时目录被删、窗口没了…)
     # 不能当成「这条路没走通」—— 那样 _ladder 会换下一档把同一个动作再做一遍(按钮最多被点 3 次)。一律按 unverified 返回。
     try:
-        return _after(hwnd, before, near, read, timeout, txt0, title0, chrome, sig0, names0)
+        return _after(hwnd, before, near, read, timeout, txt0, title0, chrome, sig0, names0, tops0)
     except Exception as ex:   # noqa: BLE001
         return "unverified", None, f"{SENT_BUT}({ex})"
 
@@ -456,8 +496,8 @@ def _safe_png(cap):
         return None
 
 
-def _after(hwnd, before, near, read, timeout, txt0, title0, chrome, sig0, names0):
-    """_verify 的后半段:动作做完之后比画面、标题、控件内容。"""
+def _after(hwnd, before, near, read, timeout, txt0, title0, chrome, sig0, names0, tops0=None):
+    """_verify 的后半段:动作做完之后比画面、标题、控件内容,和同一个程序的别的窗口(tops0 = 动作前的 _tops)。"""
     if before is None:
         return "unverified", None, "窗口截不到(最小化了?)"
     t0 = time.time()
@@ -484,6 +524,9 @@ def _after(hwnd, before, near, read, timeout, txt0, title0, chrome, sig0, names0
                 return "delivered", _safe_png(after), ("选中 / 勾选状态变了" if str(txt1).startswith("state:") else "读回的文字变了")
         if W.text(hwnd) != title0:
             return "delivered", _safe_png(after), "窗口标题变了"
+        fx = window_effect(hwnd, tops0, _tops(hwnd)) if tops0 else None
+        if fx:              # 效果在别的窗口(弹出对话框)→ 原来判「没变」,逐档再点一次
+            return "delivered", _safe_png(after), fx
         if sig0 is not None and time.time() - t0 > 0.5:
             s1 = _sig(hwnd)
             if s1 is not None and s1 != sig0:
@@ -497,7 +540,7 @@ def _keep_front(hwnd, act, info):
     """后台动作做完盯 0.5 秒:前台被目标窗口拿走了就还回去。
     真机:用户在 Chrome 窗口 A 里,后台点 Chrome 窗口 B,Chrome 自己把 B 换到前台(同一个程序的窗口之间系统不拦)。"""
     def run():
-        fg0 = W.foreground()
+        fg0 = W.foreground() or inputs._front_before(hwnd)     # 一时读成 0 也找个能还的
         act()
         if not fg0 or fg0 == hwnd:
             return
@@ -558,9 +601,16 @@ def see(app):
         if len(val) > 80:                       # 文档、长输入框的内容只给开头(记事本整篇 2 万字塞进了清单)
             val = val[:80] + f"…(共 {len(str(e['value']))} 字)"
         name = " ".join(e["name"].split())
+        # 卡号 / 验证码 / 新密码框(UIA 没标「是密码」的普通框)的值不给 AI,行尾标种类(同 Linux)
+        try:
+            kind = safety.field_secret(e)
+        except Exception:   # noqa: BLE001
+            kind = "密码框" if e.get("password") else None
+        if kind and val:
+            val = "•••"
         text = name if not val else f"{name} = {val}" if name else val
         items.append(dict(kind="uia", text=text, role=e["role"], x=x + w / 2, y=y + hh / 2, actions=e["actions"],
-                          password=e["password"], uia=e))
+                          password=bool(e["password"] or kind), secret=kind, uia=e))
     ocr_note = None
     canvas = win["exe"].lower() in CANVAS_EXES
     real_ = [i for i in items if i["role"] not in ("文字", "标题栏") and i["text"] not in FRAME_NAMES]
@@ -572,7 +622,8 @@ def see(app):
         if r["available"]:
             for ln in r["lines"]:
                 items.append(dict(kind="ocr", text=ln["text"], role="认字", x=win["rect"][0] + ln["x"] + ln["w"] / 2,
-                                  y=win["rect"][1] + ln["y"] + ln["h"] / 2, actions=[], password=False, uia=None))
+                                  y=win["rect"][1] + ln["y"] + ln["h"] / 2, actions=[], password=False, uia=None,
+                                  wrect=list(win["rect"])))     # 记下 see 时窗口在哪,点之前跟着窗口挪
         elif canvas:
             ocr_note = r.get("note")
     for i, it in enumerate(items, 1):
@@ -592,7 +643,7 @@ def see(app):
 
 def describe(items):
     return "\n".join(f"{it['id']:>3}. {it.get('role', '')}  {it['text']}  ({it['x']:.0f},{it['y']:.0f})"
-                     + ("  [密码框]" if it.get("password") else "") for it in items)
+                     + (f"  [{it.get('secret') or '密码框'}]" if it.get("password") else "") for it in items)
 
 
 class Stale(RuntimeError):
@@ -611,6 +662,18 @@ def _still_there(it, hwnd=None):
         raise Stale(WRONG_WINDOW.format(a=int(it["hwnd"]), b=int(hwnd)))
     e = it.get("uia")
     if not e:
+        # 认字得来的项没有控件可问 → 看窗口:大小变了画面就不一样了,不点;只是挪了位置就跟着挪
+        wr, hw = it.get("wrect"), it.get("hwnd")
+        if wr and hw:
+            try:
+                now = list(W.rect(int(hw)))
+            except Exception:   # noqa: BLE001
+                now = None
+            if now and (abs(now[2] - wr[2]) > 2 or abs(now[3] - wr[3]) > 2):
+                raise Stale(f"窗口大小变了,截图认字得来的第 {it['id']} 项位置已经不准,先 see 一次再操作")
+            if now and (now[0] != wr[0] or now[1] != wr[1]):
+                it["x"], it["y"] = it["x"] + now[0] - wr[0], it["y"] + now[1] - wr[1]
+                it["wrect"] = now
         return it["x"], it["y"]
     cur = uia.current(e)
     if cur and cur[0] == e["type"]:
@@ -803,6 +866,14 @@ def tap(app, target, allow=None, real=True, stale_check=True):
         _check_name(e, win)
     except safety.Refused as ex:
         return _refused(ex)
+    # 按 px/py 点的也查这一点是不是「粘贴」;开菜单前记下的焦点框种类也算
+    paste = (e is not None and safety.is_paste_name(e.get("name"))) or (e is None and _paste_at(x, y))
+    if paste:
+        kind = _paste_secret(h) or _remembered_secret(h)     # 右键 / 编辑菜单的「粘贴」,光标在密码这类框里就不点
+        if kind:
+            return _refused(safety.SECRET_PASTE.format(kind=kind))
+    elif real and _opens_menu(e):        # real=False 是打字 / 按键前点进框里,不是开菜单,省一次查焦点
+        _note_menu_secret(h)
     if e is None and stale_check:    # 按截图位置(或截图认字)点:截图不可信就不点
         bad = _stale_pixel(h)
         if bad:
@@ -1042,17 +1113,93 @@ def _known_field(win, field):
 
 
 def _secret_focus(h, target):
-    """光标是不是在密码框里:UIA 有焦点的控件标了「是密码」,或老式输入框带密码样式。"""
+    """光标是不是在不碰的框里:UIA 有焦点的控件标了「是密码」,或老式输入框带密码样式;
+    验证码 / 新密码 / 银行卡框(普通输入框,看名字、自动化编号、说明文字)同样算。
+    返回是哪种框(「密码框」…),不是返回 None(老调用方按真假用,照旧)。"""
     try:
         if target and W.cls(target).lower().startswith("edit"):
             if inputs.u.GetWindowLongW(target, -16) & 0x20:     # ES_PASSWORD
-                return True
+                return "密码框"
     except Exception:
         pass
     try:
-        f = uia.focused_in(h)
-        return bool(f and f["password"])
+        return safety.field_secret(uia.focused_in(h))
     except Exception:
+        return None
+
+
+def _paste_secret(h):
+    """要点「粘贴」菜单项时,光标是不是在不碰的框里。右键菜单是同一个程序的另一个顶层窗口,
+    所以同程序看得见的顶层窗口(含目标自己)挨个查焦点。返回框的种类或 None。"""
+    try:
+        pid = W.pid_tid(h)[0]
+        hs = [int(h)] + [w["hwnd"] for w in W.list_windows() if w.get("pid") == pid and w["hwnd"] != int(h)]
+    except Exception:   # noqa: BLE001
+        hs = [int(h)]
+    for x in hs[:8]:
+        try:
+            k = _secret_focus(x, inputs.type_target(x))
+        except Exception:   # noqa: BLE001
+            k = None
+        if k:
+            return k
+    return None
+
+
+# 菜单开着时焦点在菜单项上,_paste_secret 现查常查不到原来那个框 → 开菜单前(按位置点、点菜单 / 能展开的控件、
+# Shift+F10 / Alt 组合 / F10)记下当时焦点框的种类,MENU_SECRET_S 秒内点「粘贴」类菜单项时对照它
+MENU_SECRET_S = 15          # 60 → 15 秒(记得太久会误拒之后往别的普通框里的正常粘贴)
+_menu_secret = {}        # 进程号 → (时间, 框的种类)
+MENU_TYPES = {50010, 50011, 50003}       # 菜单栏、菜单项、下拉框
+
+
+def _note_menu_secret(h):
+    """记下 h 里现在焦点框的种类(不碰的框才记;普通框把旧的清掉)。出错不记。"""
+    try:
+        pid = W.pid_tid(h)[0]
+    except Exception:   # noqa: BLE001
+        return
+    try:
+        kind = _secret_focus(h, inputs.type_target(h))
+    except Exception:   # noqa: BLE001
+        kind = None
+    if kind:
+        _menu_secret[pid] = (time.time(), kind)
+        return
+    # 只有焦点确实在一个普通可编辑框里才清掉旧记录。焦点在菜单 / 菜单项上(开着菜单再展开二级菜单、
+    #   在菜单栏上换一个菜单)或读不出时留着 —— 原来这时一清,接着点「粘贴」就查不到密码框了
+    try:
+        f = uia.focused_in(h)
+    except Exception:   # noqa: BLE001
+        f = None
+    if f and f.get("type") in (50004, 50030):       # Edit / Document
+        _menu_secret.pop(pid, None)
+
+
+def _remembered_secret(h):
+    try:
+        t, kind = _menu_secret.get(W.pid_tid(h)[0], (0, None))
+    except Exception:   # noqa: BLE001
+        return None
+    return kind if time.time() - t <= MENU_SECRET_S else None
+
+
+def _opens_menu(e):
+    """点这一项可能打开菜单:按位置点(e 是 None)、菜单栏 / 菜单项 / 下拉框、能展开的控件。"""
+    return e is None or e.get("type") in MENU_TYPES or "expand" in (e.get("actions") or [])
+
+
+def _menu_key(key, mods):
+    k, m = safety.norm_key(key), set(safety.norm_mods(mods))
+    return k in ("apps", "f10", "alt", "menu") or ("alt" in m and len(k) == 1)
+
+
+def _paste_at(x, y):
+    """按位置点:这一点上的控件名字是不是「粘贴」类(右键菜单是别的顶层窗口,不走 _button_at)。问不到 False。"""
+    try:
+        got = uia.at_point(x, y)
+        return bool(got) and safety.is_paste_name(got[1])
+    except Exception:   # noqa: BLE001
         return False
 
 
@@ -1130,8 +1277,9 @@ def type(app, text, enter=False, at=None, allow=None):
     r0, field = None, None
     if at is not None:
         ax_, ay_, field = _resolve(app, at, h)
-        if field is not None and field.get("password"):
-            return _refused("光标在密码框里,SeeU 不往里打字(这一步请你自己来)")
+        kind = safety.field_secret(field)        # 验证码 / 新密码 / 银行卡框同样不打
+        if kind:
+            return _refused(safety.SECRET_TYPE.format(kind=kind))
         try:
             _check_name(field, win)  # 带 target 打字会先点它,危险名字的按钮同样不点
         except safety.Refused as ex:
@@ -1148,8 +1296,9 @@ def type(app, text, enter=False, at=None, allow=None):
         f = _known_field(win, field)
         if f is None:
             return _refused(NEED_FIELD)
-        if f.get("password"):
-            return _refused("光标在密码框里,SeeU 不往里打字(这一步请你自己来)")
+        kind = safety.field_secret(f)
+        if kind:
+            return _refused(safety.SECRET_TYPE.format(kind=kind))
     if _in_address(win, field):            # 资源管理器地址栏只打已有文件夹的路径(见 safety.check_address_text)
         try:
             safety.check_address_text(text)
@@ -1160,8 +1309,9 @@ def type(app, text, enter=False, at=None, allow=None):
         return dict(outcome="failed", route=None, tried=[], png=None,
                     reason=f"窗口里有弹窗「{dlg['name'] or '没名字'}」{DIALOG_BLOCKS}")
     target = inputs.type_target(h)
-    if _secret_focus(h, target):
-        return _refused("光标在密码框里,SeeU 不往里打字(这一步请你自己来)")
+    kind = _secret_focus(h, target)
+    if kind:
+        return _refused(safety.SECRET_TYPE.format(kind=kind))
     read = _reader(h)
     if field is not None and "value" in field.get("actions", []):
         def read():                     # 读刚点过的那个输入框本身(按焦点猜,Chrome 里读成了地址栏)
@@ -1238,7 +1388,8 @@ def type(app, text, enter=False, at=None, allow=None):
         # 后台打字落空:读得回文字、确认一个字都没进去,才借真键盘(读不回就不借,免得其实打进去了、再打一遍叠出重复字)
         got = read()
         if got and text not in got:          # 读回是空串分不清是真空还是没读到,不借(免得叠字)
-            blocked = _gate(r, allow, "键盘打这几个字(会把窗口拉到前台约 0.2 秒,打完还原)", h)
+            # 打完字的回车也借真键盘按(见下面 enter 那段),问的时候就写明含回车,答应一次 = 打字 + 回车
+            blocked = _gate(r, allow, BORROW_TYPE_ENTER if enter else BORROW_TYPE, h)
             if blocked:
                 return blocked
             from seeu.win import real
@@ -1263,6 +1414,22 @@ def type(app, text, enter=False, at=None, allow=None):
         if r["outcome"] == "delivered" and _in_address(win, field) and not _address_now_folder(win, field):
             r["enter"] = "skipped"      # 地址栏里整串(不只是这次打的字)不是已有文件夹就不按回车
             r["note"] = safety.NOT_FOLDER_ENTER
+        elif r["outcome"] == "delivered" and r.get("route") == "真键盘":
+            # 字是借真键盘打进去的(后台打不进),回车也借真键盘按,别再走后台键
+            from seeu.win import real
+            try:
+                rr = real.key_return(h)
+                r["enter"] = "sent" if rr.get("sent") else "skipped"
+                if not rr.get("sent"):
+                    r["note"] = ((r.get("note") or "") + ";" + ENTER_REAL_SKIPPED).lstrip(";")
+            except safety.Refused as ex:
+                r["enter"] = "skipped"
+                r["note"] = ((r.get("note") or "") + ";" + str(ex)).lstrip(";")
+            except Exception as ex:   # noqa: BLE001  (用户正在用电脑等:字已打进去,回车没按,照实说)
+                r["enter"] = "skipped"
+                r["note"] = ((r.get("note") or "") + ";" + ENTER_REAL_SKIPPED + f"({ex})").lstrip(";")
+            if _is_browser(win):
+                _FIELD.pop(h, None)
         elif r["outcome"] == "delivered":
             inputs.key(h, "return", target=target)
             r["enter"] = "sent"
@@ -1271,6 +1438,11 @@ def type(app, text, enter=False, at=None, allow=None):
         else:
             r["enter"] = "skipped"
     return r
+
+
+BORROW_TYPE = "键盘打这几个字(会把窗口拉到前台约 0.2 秒,打完还原)"
+BORROW_TYPE_ENTER = "键盘打这几个字、打完按回车(会把窗口拉到前台约 0.2 秒,打完还原)"
+ENTER_REAL_SKIPPED = "字是借真键盘打进去的,回车没按成(目标窗口不在最前面了,或用户正在用电脑);要回车就 see 看一眼再按"
 
 
 def _address_now_folder(win, field):
@@ -1334,8 +1506,9 @@ def press(app, key, *mods, at=None):
         if safety.key_enters(key, mods):
             if f is None:
                 return _refused(NEED_FIELD)
-            if f.get("password"):
-                return _refused("光标在密码框里,这个键会改里面的内容,SeeU 不按(这一步请你自己来)")
+            kind = safety.field_secret(f)
+            if kind:
+                return _refused(safety.SECRET_KEY.format(kind=kind))
     # 修饰键先归一再判「只带 Shift」(原来写「⇧」这类别名能绕过)
     if (len(str(key)) == 1 or safety.norm_key(key) == "space") and not set(safety.norm_mods(mods)) - {"shift"} \
             and _in_address(win, field):
@@ -1353,8 +1526,11 @@ def press(app, key, *mods, at=None):
         if not safety.folder_ok(cur):
             return _refused(safety.NOT_FOLDER_ENTER)
     target = inputs.type_target(h)
-    if safety.key_enters(key, mods) and _secret_focus(h, target):
-        return _refused("光标在密码框里,这个键会改里面的内容,SeeU 不按(这一步请你自己来)")
+    kind = _secret_focus(h, target) if safety.key_enters(key, mods) else None
+    if kind:        # Ctrl+V / Shift+Insert 粘贴也在 key_enters 里,验证码 / 新密码 / 银行卡框同样不按
+        return _refused(safety.SECRET_KEY.format(kind=kind))
+    if _menu_key(key, mods):
+        _note_menu_secret(h)        # Shift+F10 / Alt 组合 / F10 开菜单前记下焦点框种类(见 _remembered_secret)
     # 「打开文件」对话框里的 Shift+Delete 只在开头 check_keys 拦一次就够:type_target 只会挑这个窗口自己或它的子窗口,
     # 键不会发进它弹出的对话框(对话框是另一个顶层窗口);要往对话框里按,目标就得是对话框本身,开头那次已经认出来了
     mods = [safety.MOD_ALIAS.get(m.lower(), m.lower()) for m in mods]

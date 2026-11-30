@@ -564,7 +564,8 @@ def _expired_notice():
 AI_PROCS = ("claude", "codex", "cursor", "trae", "windsurf", "gemini", "workbuddy", "doubao", "copilot", "aider", "opencode",
             # 跟 openapp.AI_OR_REMOTE 里的 AI 客户端对齐(那张表还含远程协助,这里只认 AI,不直接共用)
             "chatgpt", "qianwen", "qwen", "tongyi", "lingma", "qoder", "deepseek", "kimi", "moonshot", "yuanbao", "zcode",
-            "chatbox", "codebuddy", "kiro", "antigravity", "zhipu", "chatglm")
+            "chatbox", "codebuddy", "kiro", "antigravity", "zhipu", "chatglm",
+            "raycast", "kilo")      # Raycast AI、Kilo Code(自带的 kilo 程序)也是 AI 客户端
 
 
 def from_ai():
@@ -582,7 +583,12 @@ def from_ai():
             return False
         ppid, comm = out.split(None, 1)
         name = comm.lower()
-        if any(k in os.path.basename(name) or f"/{k}" in name for k in AI_PROCS) or "visual studio code" in name:
+        # 路径里只认「xxx.app」这一段(原来 "/claude" 会碰上名字以 claude 开头的普通目录)
+        parts = name.split("/")
+        segs = [s for s in parts if s.endswith(".app")]
+        # 另认路径里整段就是它的(claude、.codex、aider-chat 这类:原生安装 / pipx 装的程序文件名可能是版本号或 python)
+        if any(k in os.path.basename(name) or any(s.startswith(k) for s in segs)
+               or any(p in (k, "." + k) or p.startswith(k + "-") for p in parts) for k in AI_PROCS) or "visual studio code" in name:
             return True
         if ppid in ("0", "1"):
             return False

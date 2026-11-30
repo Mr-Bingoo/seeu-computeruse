@@ -147,15 +147,19 @@ def _cd_see(app, h, tab, max_items, free):
                 tab=dict(id=p["id"], title=p.get("title", ""), url=p.get("url", ""), active=tab is None))
 
 
-def _page(app, route, fn, args, tid):
-    """开关 / 调试端口两条路跑网页函数(同一份 pageSnapshot/pageAct/pageRead)。"""
+def _page(app, route, fn, args, tid, expect_url=None):
+    """开关 / 调试端口两条路跑网页函数(同一份 pageSnapshot/pageAct/pageRead)。
+    expect_url:只 Safari 开关那条路用,跑之前核对这个位置上的网址还是它(见 aejs.js)。"""
     if route == "调试端口":
         from seeu import cdp
         h = _cdp(app)
         if not h:
             raise WebError("SeeU 专用那份已经关了", "no_app")
         return cdp.page_fn(h, fn, args, tid)
-    return aejs.page(_name(app), fn, args, tid)
+    n = _name(app)
+    if expect_url and n in aejs.SAFARI and tid is not None:
+        return aejs.page(n, fn, args, tid, expect_url=expect_url)
+    return aejs.page(n, fn, args, tid)
 
 
 def _loaded(app, route, tid, timeout=10.0):
@@ -297,6 +301,9 @@ def _explain(ex, step, app):
 
 # ---------------------------------------------------------------- 看
 
+CUT_NOTE = "页面很大,带手型的文字没收全;要点的字不在清单里时,先滚到它附近再看一次"
+
+
 def _items(r):
     items = []
     for it in r["items"]:
@@ -339,6 +346,7 @@ def see(app, tab=None, max_items=400):
         try:
             r = call(app, "snapshot", tab=tab, max=max_items)
             out = dict(route="插件", items=_items(r), text=r["text"], url=r["url"], title=r["title"], tab=r["tab"])
+            out["_cut"] = bool(r.get("clickableCut"))
         except WebError as ex:
             # Chrome 不许任何插件碰的页面(应用商店、chrome:// 设置页等,应用商店)→ 换下一条路
             blocked = "cannot be scripted" in str(ex) or "Cannot access" in str(ex)
@@ -354,9 +362,18 @@ def see(app, tab=None, max_items=400):
         try:
             t = aejs.find_tab(n, tab)
             if free or aejs.is_allowed(t["url"]):
-                r = aejs.page(n, "pageSnapshot", [max_items, 20000], t["id"])
+                # 读的就是名单查过的那个标签(find_tab 解析一次,page 不再解析;
+                # Safari 还在同一次 osascript 里核对这个位置上的网址没变)
+                if tab is not None and n in aejs.SAFARI and t.get("url"):
+                    r = aejs.page(n, "pageSnapshot", [max_items, 20000], t["id"], expect_url=t["url"])
+                else:
+                    r = aejs.page(n, "pageSnapshot", [max_items, 20000], t["id"])
                 out = dict(route="开关", items=_items(r), text=r["text"], url=r["url"], title=r["title"],
                            tab=dict(id=t["id"], title=t["title"], url=t["url"], active=t["active"]))
+                if tab is not None:
+                    out["asked_tab"] = str(tab)     # AI 下一步可能带原编号来(_same_tab 两个都认)
+                # 原编号那条也记成现在的网址 / 标签数(网页正常跳转后原编号还找得回)
+                getattr(aejs, "seen_ok", lambda *a, **k: None)(n, t, asked=None if tab is None else str(tab))
             elif tab is None:
                 o = aejs.origin(t["url"])
                 note = (note + ";" if note else "") + (
@@ -378,6 +395,8 @@ def see(app, tab=None, max_items=400):
             # 前面几条路为什么没走通也带上(open 开在后台标签、当前页是起始页 → 只报"读不到网页结构",看不出原因)
             msg = _explain(ex, "读网页", app) + (f"(前面:{note})" if note else "")
             raise WebError(msg + "。要读后台标签:see(App, tab=open() 返回的 id)", ex.code)
+    if out.pop("_cut", False):      # 页面太大,「只是手型的字」那一轮限时没扫完(真控件不受影响)
+        note = (note + ";" if note else "") + CUT_NOTE
     if note:
         out["note"] = note
     _last[app] = out
@@ -427,19 +446,44 @@ def read(app, tab=None):
     return {k: v for k, v in see(app, tab=tab).items() if k in ("text", "url", "title")}
 
 
+STALE_MSG = "按编号操作要用最近一次 see 的清单,现在没有(上一步动作后页面可能变了,或换了标签页),这一步没做;先 see 一次再按新编号操作"
+_RESEE = set()      # I See 自动重试这一轮,允许 _pick 重看(页面变了重看一次再做是 I See 的设计)
+
+
+def _same_tab(cur, tab):
+    """缓存的清单是不是这个标签页的。tab 没给 = 当前标签(see 不带 tab 时缓存的就是它)。"""
+    if tab is None:
+        return True
+    # Safari 编号挪位时 see 存的是解析后的编号,AI 带的是原编号 → 两个都认(原来只认解析后的,stale 死循环)
+    return str(tab) in (str((cur.get("tab") or {}).get("id")), str(cur.get("asked_tab")))
+
+
 def _pick(app, target, tab):
     """target(编号 / 名字)→ 清单里的那一项。名字先全等再包含。"""
     cur = _last.get(app)
-    if cur is None or (tab is not None and (cur.get("tab") or {}).get("id") != tab) or not isinstance(target, int):
+    num = isinstance(target, int) or (isinstance(target, str) and target.isdigit())
+    if num:
+        # 按编号操作只认上一次 see 给的那份清单。原来没缓存(动作后被清掉)或标签对不上就悄悄重 see、
+        # 照新清单的同一个编号去点,页面一变就点错。现在报 stale 让 AI 先 see;I See 自动重试那一轮照旧允许重看。
+        if cur is None or not _same_tab(cur, tab):
+            if app not in _RESEE:
+                ex = WebError(STALE_MSG, "stale")
+                ex.nocache = True           # _guard 见到这个不自动重试(重试就又是照新清单同编号去点)
+                raise ex
+            cur = see(app, tab=tab)
+    else:
         cur = see(app, tab=tab)
     items = cur["items"]
-    if isinstance(target, int) or (isinstance(target, str) and target.isdigit()):
+    if num:
         it = next((i for i in items if i["id"] == int(target)), None)
         if not it:
             raise WebError(f"没有编号 {target},先 see 一次", "not_found")
         return cur, it
     t = str(target)
-    hits = ([i for i in items if i["text"] == t] or [i for i in items if t in i["text"]] or
+    real = [i for i in items if i.get("role") != "clickable"]      # 同名的「只是手型的字」不抢在真按钮前面
+    soft = [i for i in items if i.get("role") == "clickable"]
+    hits = ([i for i in real if i["text"] == t] or [i for i in soft if i["text"] == t] or      # 全等先于包含(手型「Edit」比按钮「Edit profile」准)
+            [i for i in real if t in i["text"]] or [i for i in soft if t in i["text"]] or
             [i for i in items if t in (i.get("hint") or "")])          # 输入框里的灰色提示字也能找
     if not hits:
         raise WebError(f"页面上没找到「{t}」", "not_found")
@@ -507,12 +551,14 @@ def _guard(fn):
         _watch(app, step)
         _step[app] = step                   # 动作里顺带读页面时,悬浮标上别被「读网页」盖掉
         tries = isee.MAX_TRIES if isee.active() else 1      # I See:页面变了最多重看几次(定上限 3)
+        _RESEE.discard(app)
         for k in range(tries):
             try:
                 r = fn(app, *a, **kw)
             except (WebError, aejs.AEError) as ex:
-                if k + 1 < tries and getattr(ex, "code", "") in ("stale", "script"):
+                if k + 1 < tries and getattr(ex, "code", "") in ("stale", "script") and not getattr(ex, "nocache", False):
                     _last.pop(app, None)
+                    _RESEE.add(app)         # I See 重试这一轮才许 _pick 按编号重看
                     time.sleep(0.5)
                     continue
                 cur = _last.get(app) or {}
@@ -522,6 +568,7 @@ def _guard(fn):
                 reason = str(ex) if str(ex).startswith("卡在:") else _explain(WebError(str(ex), code), step, app)
                 r = _result(route, out, reason, code=code)
             break
+        _RESEE.discard(app)
         _step.pop(app, None)
         if r.get("outcome") == "ineffective" and r.get("route") == "辅助功能":
             r["reason"] = _explain(WebError(r.get("reason") or "操作没生效", "ineffective"), step, app)
@@ -546,6 +593,13 @@ def _guard(fn):
 def _tab_url(app, route, tid):
     """这个标签页现在的网址,问浏览器自己(原来用网页里跑的 location.href,坏网页能改掉 JSON.stringify
     回一个名单内的网址)。浏览器那头问不到才退回网页自己报的;都问不到返回 None(调用方当不让做)。"""
+    return _tab_at(app, route, tid)[1]
+
+
+def _tab_at(app, route, tid):
+    """(实际要动的标签编号, 它现在的网址)。Safari 开关那条路的编号可能挪过位,find_tab 解析一次,
+    名单查的和后面真动手的用同一个解析后的编号(原来查的是解析后的、动的是原位置上的另一个标签)。
+    网址问不到时是 (原编号, None)。"""
     try:
         if route == "调试端口":
             from seeu import cdp
@@ -553,36 +607,43 @@ def _tab_url(app, route, tid):
             if h:
                 u = cdp.find_page(h, tab=tid).get("url")
                 if u:
-                    return u
+                    return tid, u
         else:
-            u = aejs.find_tab(_name(app), tid).get("url")
-            if u:
-                return u
+            t = aejs.find_tab(_name(app), tid)
+            if t.get("url"):
+                return t["id"], t["url"]
+    except aejs.AEError as ex:
+        if str(ex) == aejs.TAB_MOVED:       # 编号挪了位又找不回 → 别退回按原位置读网址(那是别的标签)
+            raise
     except Exception:
         pass
     try:
-        return (_page(app, route, "pageRead", [0], tid) or {}).get("url")
+        return tid, (_page(app, route, "pageRead", [0], tid) or {}).get("url")
     except Exception:
-        return None
+        return tid, None
 
 
-def _ae_act(app, cur, it, action, value=None, mode="replace"):
+def _ae_act(app, cur, it, action, value=None, mode="replace", at=None):
     """开关 / 调试端口两条路的 pageAct(按这一页实际走的路)。
     名单原来只在 see 时查一次;see 之后页面跳到名单外(定时跳转、用户在那个标签里点走了),
     新页面自己摆一个 window.__seeuEls 就能接住 AI 按编号写的字。插件那条路每步都查(background.js),这两条路动手前也现查一次网址。"""
-    tid = cur["tab"]["id"]
+    tid, url = at if at else _tab_at(app, cur["route"], cur["tab"]["id"])
     if not isee.active():
-        url = _tab_url(app, cur["route"], tid)
         if url is None:
             raise WebError(_explain(WebError("读不出这个标签页现在的网址,这一步没做;先 see 一次再试", "not_allowed_ae"),
                                     "操作网页", app), "not_allowed_ae")
         if not aejs.is_allowed(url):
             ex = WebError(f"页面已经换成了 {aejs.origin(url)},不在 SeeU 允许名单里,这一步没做", "not_allowed_ae")
             raise WebError(_explain(ex, "操作网页", app), ex.code)
-    return _page(app, cur["route"], "pageAct", [it["id"] - 1 if it else -1, action, value, mode], tid)
+    return _page(app, cur["route"], "pageAct", [it["id"] - 1 if it else -1, action, value, mode], tid, expect_url=url)
 
 
 # ---------------------------------------------------------------- 动作
+
+TAP_RECHECK_S = 1.5         # 开关 / 调试端口路线点完没看到变化时,再读几次的总时长上限
+TAP_RECHECK_N = 4           # 再读的次数上限
+TAP_RECHECK_GAP_S = 0.35
+
 
 @_guard
 def tap(app, target, tab=None):
@@ -603,20 +664,33 @@ def tap(app, target, tab=None):
         return _result("插件", "delivered" if changed else "unverified",
                        None if changed else "点了,页面文字没变化(有的按钮本来就不变,没法核实)", state=st)
     if cur["route"] in ("开关", "调试端口"):
-        rt, tid = cur["route"], cur["tab"]["id"]
-        before = _page(app, rt, "pageRead", [20000], tid)
-        st = _ae_act(app, cur, it, "click")
+        rt = cur["route"]
+        tid, url0 = _tab_at(app, rt, cur["tab"]["id"])     # 前后读和点都用同一个解析后的编号
+        before = _page(app, rt, "pageRead", [20000], tid, expect_url=url0)
+        st = _ae_act(app, cur, it, "click", at=(tid, url0))
         _last.pop(app, None)
         if it.get("checked") is not None:
             ok = st.get("checked") != it["checked"] or it["role"] == "input:radio" and st.get("checked")
             return _result(rt, "delivered" if ok else "ineffective", None if ok else "点了但勾选状态没变", state=st)
         time.sleep(0.6)
         _loaded(app, rt, tid)               # 点完可能跳页:等加载完(有上限)
-        try:
-            after = _page(app, rt, "pageRead", [20000], tid)
-        except (aejs.AEError, WebError):
-            after = {}
-        changed = after.get("url") != before.get("url") or after.get("text") != before.get("text")
+        changed = False
+        t_end = time.time() + TAP_RECHECK_S
+        for k in range(TAP_RECHECK_N + 1):
+            # 点链接后第一次读得太早(网页还没开始跳)→ 没变化就在约 1.5 秒内再读几次(次数、时间都有上限)
+            if k:
+                if time.time() >= t_end:
+                    break
+                time.sleep(TAP_RECHECK_GAP_S)
+            try:
+                after = _page(app, rt, "pageRead", [20000], tid)
+            except (aejs.AEError, WebError):
+                after = {}
+            changed = after.get("url") != before.get("url") or after.get("text") != before.get("text")
+            if changed:
+                break
+        if rt == "开关" and changed:       # 点链接跳走后编号记成新网址(AI 带原编号或解析后的编号再来都认得)
+            getattr(aejs, "refresh_seen", lambda *a, **k: None)(_name(app), tid, asked=cur.get("asked_tab"))
         return _result(rt, "delivered" if changed else "unverified",
                        None if changed else "点了,页面文字没变化(有的按钮本来就不变,没法核实)", state=st)
     return _ax_tap(app, it)
@@ -666,6 +740,8 @@ def type(app, target, text, mode="replace", tab=None):
     if cur["route"] in ("开关", "调试端口"):
         st = _ae_act(app, cur, it, "type", str(text), mode)
         ok = _typed_ok(st, text)
+        if ok and cur["route"] == "开关":
+            getattr(aejs, "refresh_seen", lambda *a, **k: None)(_name(app), cur["tab"]["id"], asked=cur.get("asked_tab"))
         return _result(cur["route"], "delivered" if ok else "ineffective",
                        None if ok else "写完读回没看到这段字", state=st)
     return _ax_type(app, it, str(text), mode)
@@ -685,13 +761,19 @@ def select(app, target, option, tab=None):
 
 def can_scroll(app, tab=None):
     """这一页能不能在网页里直接滚(插件 / 开关 / 调试端口);辅助功能那条路不能,调用方改用后台滚轮。"""
-    cur = _last.get(app) or see(app, tab=tab)
+    cur = _cached(app, tab) or see(app, tab=tab)
     return cur["route"] in ("插件", "开关", "调试端口")
+
+
+def _cached(app, tab):
+    """缓存只在是同一个标签页时用(原来有缓存就不看 tab,滚到了别的标签页)。"""
+    cur = _last.get(app)
+    return cur if cur is not None and _same_tab(cur, tab) else None
 
 
 @_guard
 def scroll(app, dy=None, tab=None):
-    cur = _last.get(app) or see(app, tab=tab)
+    cur = _cached(app, tab) or see(app, tab=tab)
     if cur["route"] == "插件":           # 按这一页实际走的路,不按插件在不在
         st = call(app, "act", tab=(cur.get("tab") or {}).get("id"), i=-1, action="scroll", value=dy)
         _last.pop(app, None)
@@ -719,7 +801,9 @@ def tabs(app):
     if plugin_ready(app):
         return dict(route="插件", **call(app, "tabs"))
     if _ae_on(app):
+        getattr(aejs, "sweep_own", lambda *a, **k: [])(_name(app))     # SeeU 自己开的空窗口(0 个标签)顺手关掉
         allt = aejs.tabs(_name(app))
+        getattr(aejs, "remember", lambda *a, **k: None)(_name(app), allt)    # 交给 AI 的编号记下网址(Safari 挪位时找回)
         shown = allt if isee.active() else [t for t in allt if aejs.is_allowed(t["url"])]
         return dict(route="开关", tabs=shown, hidden=len(allt) - len(shown))
     return dict(route="辅助功能", tabs=_ax_tabs(app), hidden=0)
@@ -808,13 +892,16 @@ def _open(app, url, active=False, timeout=20):
                     WebError(why + ";Chrome 开新标签会抢前台", "busy"), "开标签页", app))
         tid = aejs.open_tab(n, url)
         loaded = aejs.wait_loaded(n, tid, timeout)
+        getattr(aejs, "refresh_seen", lambda *a, **k: None)(n, tid)     # 记成加载完的真实网址(重定向、补 /)
         _last.pop(app, None)
         return dict(id=tid, allowed=isee.active() or aejs.is_allowed(url), loaded=loaded, route="开关")
     aejs.open_bg(n, url)                # 浏览器没开着:冷启动会抢前台,抢了就切回去
     if n in aejs.SAFARI and _ae_on(app):   # 刚拉起来开关才查得到:接着按开关那条路给标签编号
         try:
             cur = aejs.current(n)
+            getattr(aejs, "mark_own", lambda *a, **k: None)(n, cur["id"])   # open -g 新建的窗口记下(空了以后收掉)
             loaded = aejs.wait_loaded(n, cur["id"], timeout)
+            getattr(aejs, "refresh_seen", lambda *a, **k: None)(n, cur["id"])
             return dict(id=cur["id"], allowed=isee.active() or aejs.is_allowed(url), loaded=loaded, route="开关")
         except aejs.AEError:
             pass

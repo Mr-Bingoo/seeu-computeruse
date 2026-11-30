@@ -140,17 +140,29 @@ def _running():
         probe.close()
 
 
+_serve_fail = [0.0]      # 起不来的冷却截止时间(照 seeu/win/cursor.py)
+
+
 def ensure_serve():
+    """起不来(沙箱 / 安全软件拦)后 60 秒内不再试,免得每一步白等 SPAWN_WAIT_S 秒。"""
     if _running():
+        _serve_fail[0] = 0.0
         return True
-    subprocess.Popen(["/usr/bin/python3", os.path.abspath(__file__), "serve"], stdout=subprocess.DEVNULL,
-                     stderr=subprocess.DEVNULL, start_new_session=True)
+    if time.time() < _serve_fail[0]:
+        return False
+    try:
+        subprocess.Popen(["/usr/bin/python3", os.path.abspath(__file__), "serve"], stdout=subprocess.DEVNULL,
+                         stderr=subprocess.DEVNULL, start_new_session=True)
+    except OSError:
+        _serve_fail[0] = time.time() + 60
+        return False
     t0 = time.time()
     while time.time() - t0 < SPAWN_WAIT_S:
         time.sleep(0.1)
         if _running():
             time.sleep(0.2)
             return True
+    _serve_fail[0] = time.time() + 60
     return False
 
 
@@ -300,16 +312,46 @@ def _read_json(path):
 
 
 def _write_json(path, **kw):
-    st = _read_json(path)
-    st.update(kw)
+    """读改写加锁(同目录 .lock 文件,拿不到最多等 0.5 秒,之后照写不卡住),临时文件名带进程号 + 随机串
+    (原来固定 .tmp,两个进程同时写会互相覆盖临时文件、丢掉对方刚改的键)。"""
+    lk = None
     try:
         os.makedirs(os.path.dirname(path), exist_ok=True)
-        tmp = path + ".tmp"
+        import fcntl
+        lk = open(path + ".lock", "a")
+        end = time.time() + 0.5
+        while True:
+            try:
+                fcntl.flock(lk, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                break
+            except OSError:
+                if time.time() > end:
+                    break
+                time.sleep(0.02)
+    except Exception:
+        pass
+    tmp = None
+    try:
+        st = _read_json(path)
+        st.update(kw)
+        tmp = f"{path}.{os.getpid()}.{os.urandom(3).hex()}.tmp"
         with open(tmp, "w", encoding="utf-8") as f:
             json.dump(st, f, ensure_ascii=False)
         os.replace(tmp, path)
+        tmp = None
     except Exception:
         pass
+    finally:
+        if tmp:
+            try:
+                os.remove(tmp)
+            except OSError:
+                pass
+        if lk:
+            try:
+                lk.close()          # 关文件就放锁
+            except Exception:
+                pass
 
 
 def _read_state():
@@ -2622,7 +2664,11 @@ def serve():
             st["hover"] = False
             st["light"] = None
             place_cap()
-            morph(False, after=close_stream)          # 在看浏览器画面的话顺手关流;下次展开回到文字卡
+            if panel_shown() or st.get("morph"):      # 在看浏览器画面的话顺手关流;下次展开回到文字卡
+                morph(False, after=close_stream)
+            else:                                     # 卡片本来就没显示(藏着)时别闪出来再缩回去(同原生 App 那条)
+                collapse_quiet()
+                close_stream()
         elif name == "expand" and in_browser():
             st["b_expanded"] = True
             st["cap_alpha"] = 0.0

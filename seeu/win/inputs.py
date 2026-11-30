@@ -379,7 +379,9 @@ def _front_before(target_top):
             time.sleep(0.02)
         tp = W.pid_tid(target_top)[0]
         for w in W.list_windows():
-            if w["pid"] != tp and not w.get("minimized") and not str(w.get("class", "")).startswith("SeeU"):
+            # 别的虚拟桌面上的不要(还前台会把用户切过去;查不到算在当前桌面)
+            if (w["pid"] != tp and not w.get("minimized") and not w.get("other_desktop")
+                    and not str(w.get("class", "")).startswith("SeeU")):
                 return int(w["hwnd"])
     except Exception:   # noqa: BLE001
         pass

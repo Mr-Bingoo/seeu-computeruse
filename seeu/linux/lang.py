@@ -62,6 +62,9 @@ CLI = [
      "the Extensions master switch is off; the update left it alone (so the other extensions you turned off stay off). To use SeeU, turn the switch on in the Extensions app, or run python3 -m seeu check --fix"),
     ("「扩展」总开关原来关着,已经打开(你装的其他扩展也会跟着启用;不想要的在「扩展」App 里单独关)",
      "the Extensions master switch was off and is now on (your other extensions are enabled too; turn off the ones you don't want in the Extensions app)"),
+    # 总开关关着、SeeU 自己也关着
+    ("另外 SeeU 自己在「扩展」App 里也是关着的,打开总开关后还要把 SeeU 打开(检查 --fix 会两样一起打开)",
+     "SeeU itself is also turned off in the Extensions app, so after turning the master switch on, turn SeeU on too (check --fix turns both on)"),
     ("SeeU 的 GNOME 小插件被关掉了:在「扩展」App 里把 SeeU 打开(或运行 python3 -m seeu 检查 --fix)",
      "SeeU's GNOME helper is turned off: turn SeeU on in the Extensions app (or run python3 -m seeu check --fix)"),
     ("SeeU 的 GNOME 小插件还没加载:装好后要注销重新登录一次;已经重新登录过的话,看「扩展」App 里它有没有报错",
@@ -115,7 +118,9 @@ ROLE_EN = {"按钮": "button", "开关按钮": "toggle", "勾选框": "checkbox"
            "文字": "text", "链接": "link", "菜单项": "menu item", "菜单": "menu", "标签页": "tab", "下拉框": "dropdown",
            "列表项": "list item", "格子": "cell", "标题": "heading", "段落": "paragraph", "数字框": "number", "滑块": "slider",
            "图片": "image", "网页": "web page", "窗口": "window", "对话框": "dialog", "终端": "terminal", "文档": "document"}
-FLAG_EN = {"  [密码框]": "  [password]", "  [可写]": "  [writable]", "  [输入框,后台写不进]": "  [field, can't write in background]"}
+FLAG_EN = {"  [密码框]": "  [password]", "  [可写]": "  [writable]", "  [输入框,后台写不进]": "  [field, can't write in background]",
+           # 验证码框、新密码框、银行卡框
+           "  [新密码框]": "  [new password]", "  [验证码框]": "  [verification code]", "  [银行卡框]": "  [bank card]"}
 
 USAGE_EN = """SeeU for Linux (preview)
   python3 -m seeu windows                          list windows

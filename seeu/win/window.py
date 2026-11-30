@@ -85,9 +85,63 @@ def other_desktop(h):
         v = wt.DWORD()
         if ctypes.WinDLL("dwmapi").DwmGetWindowAttribute(wt.HWND(int(h)), 14, ctypes.byref(v), ctypes.sizeof(v)) != 0:
             return False
-        return bool(v.value & 2)      # 是组合标记(1 = 程序自己藏、2 = 系统藏、4 = 跟着上级藏),按位看
+        if not cloak_other_desktop(v.value):
+            return False
+        # 再问系统的虚拟桌面接口;它说在当前桌面就不算。
+        # 它说不在 → 算;不归任何桌面 / 接口用不了(None)→ 照 DWM 隐身标记算(算在别的桌面)
+        on = _vdm_on_current(h)
+        return True if on is None else (not on)
     except Exception:   # noqa: BLE001
         return False
+
+
+def cloak_other_desktop(v):
+    """DWM 隐身标记(组合标记:1 = 程序自己藏、2 = 系统(外壳)藏、4 = 跟着上级藏)→ 像不像「在别的虚拟桌面上」。
+    商店 App(计算器、设置这类,挂在 ApplicationFrameHost 外壳里)挂起 / 没在用时被程序自己藏(1),
+    原来只要带 2 就算别的桌面;改成只认纯系统藏(带 2、不带 1)。纯计算,离线可测。"""
+    try:
+        v = int(v)
+    except (TypeError, ValueError):
+        return False
+    return bool(v & 2) and not (v & 1)
+
+
+_VDM = __import__("threading").local()       # 每个线程各建一个(COM 对象不跨线程用)
+
+
+def _vdm_on_current(h):
+    """问系统虚拟桌面接口(IVirtualDesktopManager,公开接口)这个窗口在不在当前桌面:True / False;
+    窗口不归任何桌面(GetWindowDesktopId 给空)、接口用不了 → None。只读,不切桌面。"""
+    try:
+        ole = ctypes.WinDLL("ole32")
+        p = getattr(_VDM, "p", None)
+        if p is None:
+            ole.CoInitializeEx(None, 2)       # 已经初始化过(别的模式)返回错误码,不影响
+            clsid = (ctypes.c_byte * 16).from_buffer_copy(_guid("aa509086-5ca9-4c25-8f95-589d3c07b48a"))
+            iid = (ctypes.c_byte * 16).from_buffer_copy(_guid("a5cd92ff-29be-454c-8d04-d82879fb3f1b"))
+            p = ctypes.c_void_p()
+            if ole.CoCreateInstance(ctypes.byref(clsid), None, 1 | 4, ctypes.byref(iid), ctypes.byref(p)) != 0 or not p.value:
+                return None
+            _VDM.p = p
+        vt = ctypes.cast(ctypes.cast(p, ctypes.POINTER(ctypes.c_void_p))[0], ctypes.POINTER(ctypes.c_void_p))
+        # 方法顺序:QueryInterface、AddRef、Release、IsWindowOnCurrentVirtualDesktop、GetWindowDesktopId、MoveWindowToDesktop
+        get_id = ctypes.WINFUNCTYPE(ctypes.c_long, ctypes.c_void_p, wt.HWND, ctypes.c_void_p)(vt[4])
+        gid = (ctypes.c_byte * 16)()
+        if get_id(p, wt.HWND(int(h)), ctypes.byref(gid)) != 0 or not any(gid):
+            return None
+        is_on = ctypes.WINFUNCTYPE(ctypes.c_long, ctypes.c_void_p, wt.HWND, ctypes.POINTER(wt.BOOL))(vt[3])
+        b = wt.BOOL(0)
+        if is_on(p, wt.HWND(int(h)), ctypes.byref(b)) != 0:
+            return None
+        return bool(b.value)
+    except Exception:   # noqa: BLE001
+        return None
+
+
+def _guid(s):
+    """「xxxxxxxx-xxxx-…」→ GUID 的 16 个字节(前三段小端)。"""
+    import uuid
+    return uuid.UUID(s).bytes_le
 
 
 
@@ -223,6 +277,69 @@ def list_windows():
             _, _, w, hh = rect(h)
             if t and w > 50 and hh > 30:
                 out.append(info(h))
+        return True
+    u.EnumWindows(cb, 0)
+    return out
+
+
+# 核实「点完有没有效果」时,同一个程序新弹出的窗口也算;这些类的窗口不算(提示气泡、阴影、输入法、SeeU 自己的)
+# Xaml_WindowedPopupClass 拿掉了(WinUI 的下拉 / 右键菜单 MenuFlyout 也是它,点开菜单要算生效)
+EFFECT_SKIP_CLASSES = {"tooltips_class32", "SysShadow", "IME", "MSCTFIME UI", "SeeUFloat", "SeeUGlow", "SeeUToast", "SeeUCursor"}
+# WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE 的窗口(悬停卡片、浮层)只在「不归目标窗口所有」时不算
+#   (Chromium / Electron 的菜单、下拉也带这两个,但 owner 是目标窗口,要算);WS_EX_TRANSPARENT(点不着的浮层)一律不算
+EFFECT_SKIP_EX = 0x80 | 0x8000000 | 0x20
+EX_TRANSPARENT = 0x20
+MENU_CLASS = "#32768"
+
+
+def owned_by(h, target, limit=16):
+    """h 自己就是 target,或顺着 owner 链(GW_OWNER)能走到 target。只读。"""
+    cur, t = h, int(target)
+    for _ in range(limit):
+        if not cur:
+            return False
+        if int(cur) == t:
+            return True
+        cur = u.GetWindow(cur, 4)       # GW_OWNER
+    return False
+
+
+def process_windows(pid, target=None, owned=None):
+    """这个程序看得见的顶层窗口(含没标题的对话框、右键菜单):{窗口号: 标题}。太小的(提示气泡这种)和 EFFECT_SKIP_CLASSES 不算。只读。
+    不给 target:带 EFFECT_SKIP_EX 扩展样式的不算(右键菜单 #32768 除外)。
+    给了 target:只留跟目标窗口有关的 —— owner 链能走到 target 的,或跟 target 同一个界面线程的
+    (没带 owner 的 MessageBox / ShowDialog、「新窗口」、老 Delphi 程序挂在隐藏窗口下的对话框);别的线程的窗口不算。
+    带 TOOLWINDOW / NOACTIVATE 的只在 owner 链到 target 时算;owned = 一个 set 时,把 owner 链到 target 的窗口号放进去
+    (「标题变了」只认这些:同线程的别的窗口换标题多半是用户在那边打字、VS Code 标题加 ●)。"""
+    out = {}
+    if not pid:
+        return out
+    ttid = pid_tid(target)[1] if target else None
+
+    @api.WNDENUMPROC
+    def cb(h, _):
+        try:
+            c = cls(h)
+            if not (u.IsWindowVisible(h) and pid_tid(h)[0] == pid and c not in EFFECT_SKIP_CLASSES):
+                return True
+            _, _, w, hh = rect(h)
+            if w < 40 or hh < 20:
+                return True
+            ex = u.GetWindowLongW(h, -20)
+            if target is None:
+                if c == MENU_CLASS or not (ex & EFFECT_SKIP_EX):
+                    out[int(h)] = text(h)
+                return True
+            own = owned_by(h, target)
+            if not own and pid_tid(h)[1] != ttid:
+                return True
+            if c != MENU_CLASS and (ex & EX_TRANSPARENT or (not own and ex & EFFECT_SKIP_EX)):
+                return True
+            out[int(h)] = text(h)
+            if own and owned is not None:
+                owned.add(int(h))
+        except Exception:   # noqa: BLE001
+            pass
         return True
     u.EnumWindows(cb, 0)
     return out

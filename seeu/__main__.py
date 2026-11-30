@@ -4,7 +4,7 @@
 python3 -m seeu 取证 [--shot]   出事时(被抢键盘、打字跑错地方)一键记下现场
 python3 -m seeu 检查 [--open]   看本机缺哪些授权/开关,缺的逐项写怎么开
 python3 -m seeu mcp             以 MCP 服务方式运行(给 Codex 等 AI 客户端接,见 mcp_server.py)
-python3 -m seeu 接入 [claude|codex|cursor|trae|vscode|kilo|自动] [--本项目]   一键接入 MCP + Skill;python3 -m seeu 移除 <同上>
+python3 -m seeu 接入 [claude|codex|cursor|trae|vscode|kilo|千问|raycast|自动] [--本项目]   一键接入 MCP + Skill;python3 -m seeu 移除 <同上>
 python3 -m seeu 更新 [--check]  更新到 GitHub 上的新版(git clone 装的才行)
 python3 -m seeu 探一下 <App>     看这个 App 能不能用 SeeU 自动化、会走哪条路(只读)
 python3 -m seeu 设置 [借用鼠标 开|问我|关 | 自动检查更新 开|关]   看 / 改设置
@@ -155,14 +155,30 @@ def _win_gate_log(what, said):
 
 if __name__ == "__main__":
     args = sys.argv[1:]
+    # Linux 预览版要系统自带的 python3(GNOME 的 gi 库在系统里),PyPI / uvx 的独立环境看不到 → 说清楚,别让每个工具都报缺 gi
+    if sys.platform.startswith("linux"):
+        try:
+            from seeu.where import as_pip as _lpip
+            _linux_pip = _lpip()
+        except Exception:   # noqa: BLE001
+            _linux_pip = False
+        if _linux_pip:
+            print("SeeU 的 Linux 预览版要用系统自带的 python3,不能从 PyPI / uvx 装:请照 README 用 git clone 安装。\n"
+                  "SeeU's Linux preview needs the system python3 and can't run from PyPI / uvx: install it with git clone (see README).",
+                  file=sys.stderr)
+            sys.exit(1)
     cmd = args[0] if args else ""
     # 插件版已经由 Claude Code / Codex 接好了,再「接入」会多出一份同样的工具 → 说清楚、不做(「看接了没有」照常)
     if cmd in ("接入", "install") and len(args) > 1:
         try:
-            from seeu.where import as_plugin as _asp
-            _plugin = _asp()
+            from seeu.where import as_plugin as _asp, as_pip as _aspip
+            _plugin, _pip = _asp(), _aspip()
         except Exception:   # noqa: BLE001
-            _plugin = False
+            _plugin = _pip = False
+        if _pip:                             # PyPI 装的没有固定的代码位置,接法统一是 uvx seeu-computeruse
+            from seeu.i18n import T as _T
+            print(_T("inst.pip"))
+            sys.exit(1)
         if _plugin:
             from seeu.i18n import T as _T
             print(_T("inst.plugin"))

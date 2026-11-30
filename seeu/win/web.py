@@ -23,7 +23,8 @@ from seeu import web as _mweb
 from seeu.win import safety
 
 BROWSERS = {
-    "chrome": [r"%ProgramFiles%\Google\Chrome\Application\chrome.exe", r"%ProgramFiles(x86)%\Google\Chrome\Application\chrome.exe",
+    "chrome": [r"%ProgramFiles%\Google\Chrome\Application\chrome.exe", r"%ProgramW6432%\Google\Chrome\Application\chrome.exe",
+               r"%ProgramFiles(x86)%\Google\Chrome\Application\chrome.exe",
                r"%LOCALAPPDATA%\Google\Chrome\Application\chrome.exe"],
     "edge": [r"%ProgramFiles(x86)%\Microsoft\Edge\Application\msedge.exe", r"%ProgramFiles%\Microsoft\Edge\Application\msedge.exe"],
 }
@@ -43,6 +44,8 @@ def _env_dirs():
     local = os.environ.get("LOCALAPPDATA") or (os.environ.get("USERPROFILE") or os.path.expanduser("~")) + "\\AppData\\Local"
     return {"ProgramFiles": os.environ.get("ProgramFiles") or drive + "\\Program Files",
             "ProgramFiles(x86)": os.environ.get("ProgramFiles(x86)") or drive + "\\Program Files (x86)",
+            # 32 位 Python 里 ProgramFiles 指到 x86 目录,64 位的 Chrome 在 ProgramW6432 下
+            "ProgramW6432": os.environ.get("ProgramW6432") or drive + "\\Program Files",
             "LOCALAPPDATA": local}
 
 
@@ -64,7 +67,7 @@ def _app_path(name):
         try:
             with winreg.OpenKey(root, r"SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths" + "\\" + name) as k:
                 p = (winreg.QueryValue(k, None) or "").strip().strip('"')
-            if p and os.path.exists(p):
+            if p and os.path.exists(p) and os.path.basename(p).lower() == name.lower():   # 登记的得真是这个程序
                 return p
         except OSError:
             continue
@@ -164,6 +167,11 @@ def _kill_profile(browser):
 def start(browser="chrome", visible=False):
     """起专用那份(已经在跑就接上)。visible=False:无界面,不出窗口、不抢前台。返回 {port, pid, visible}。"""
     d = _load(browser)
+    # 以前没装 Chrome 时用 Edge 顶上、现在装了 Chrome(或反过来)→ 状态里记的程序跟这次要用的不一样,先停掉老的
+    want = _exe(browser) or (_exe("edge") if _via_edge(browser) else None)
+    if d and d.get("exe") and want and d["exe"].lower() != os.path.basename(want).lower():
+        stop(browser)     # _profile_pids 按配置路径子串找:win-chrome 也碰得到 win-chrome-edge,老的 Edge 一起收
+        d = None
     if d and bool(d.get("visible")) == bool(visible):
         return d
     if d:
@@ -361,12 +369,24 @@ def read(tab=None, browser="chrome"):
     return {k: v[k] for k in ("text", "url", "title")}
 
 
+NO_LIST = "这个标签页还没有 see 过的编号清单(或上一步之后页面变了、清单作废了),SeeU 没按编号点(新清单里同一个编号可能是别的东西)。先 see 一次再按编号操作"
+
+
 def _pick(tab, target, browser):
-    cur = _last.get(tab) if tab else None
-    if cur is None or not (isinstance(target, int) or str(target).isdigit()):
+    num = isinstance(target, int) or str(target).isdigit()
+    tid = tab
+    if num and not tid:             # 没写 tab 时按 see 那时一样取第一个标签页,再找它的清单(原来直接当没清单)
+        d = _load(browser)
+        tid = _page(d, None)["id"] if d else None
+    cur = _last.get(tid) if tid else None
+    if num and cur is None:
+        # 同 Mac:原来没缓存就悄悄重新 see、在新清单里按同一个编号点 —— 编号是 AI 在旧清单里看到的,
+        # 新清单里那个号可能是别的按钮。改成不点,报 stale 让 AI 先 see
+        raise WebError(NO_LIST, "stale")
+    if cur is None:
         cur = see(tab, browser)
     items = cur["items"]
-    if isinstance(target, int) or str(target).isdigit():
+    if num:
         it = next((i for i in items if i["id"] == int(target)), None)
         if not it:
             raise WebError(f"没有编号 {target},先 see 一次", "not_found")

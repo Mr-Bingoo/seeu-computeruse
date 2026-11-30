@@ -161,7 +161,8 @@ TOOLS = [
           "Call it the first time you use SeeU in a conversation.", {}, ()),
     _tool("seeu_windows", "List the open windows: program name, window number and title, and which ones SeeU won't touch.", {}, ()),
     _tool("seeu_see", "Look at a window. Returns a numbered list of its buttons, fields, links, tabs… and a screenshot.",
-          {"app": APP, "tab": TAB, "screenshot": {"type": "boolean", "description": "Include the screenshot (default true)"}}, ()),
+          {"app": APP, "tab": TAB, "screenshot": {"type": "boolean", "description": "Include the screenshot (default true)"},
+           "why": WHY}, ()),       # 跟别的工具和 Mac 版一样收 why
     _tool("seeu_tap", "Click once. Use target = a number from the seeu_see list (most reliable), or px, py = a pixel on the "
           "latest screenshot. Background first; if that has no effect, briefly borrows the foreground / real mouse "
           "(per the borrow-mouse setting) and puts everything back.",
@@ -233,6 +234,10 @@ WIN_PHRASES = [
      " runs as administrator; SeeU has no admin rights and can't touch it (please do this step yourself)"),
     ("带 Windows 键的组合 SeeU 不按(这一步请你自己来)", "SeeU won't press Windows-key shortcuts (please do this step yourself)"),
     ("「不进回收站直接删除」SeeU 不按(这一步请你自己来)", "SeeU won't press permanent delete (please do this step yourself)"),
+    # 编辑器里拦 Shift+Delete
+    ("代码编辑器的文件树里 Shift+Delete 是永久删除(不进回收站),SeeU 在编辑器里都不按;要剪切整行请改用 Ctrl+X(这一步请你自己来)",
+     "in a code editor's file tree Shift+Delete deletes permanently (skipping the Recycle Bin), so SeeU won't press it in editors; "
+     "to cut a line use Ctrl+X instead (please do this step yourself)"),
     ("光标在密码框里,SeeU 不往里打字(这一步请你自己来)", "the cursor is in a password field; SeeU won't type there (please do this step yourself)"),
     ("光标在密码框里,这个键会改里面的内容,SeeU 不按(这一步请你自己来)",
      "the cursor is in a password field and this key would change it; SeeU won't press it (please do this step yourself)"),
@@ -287,7 +292,7 @@ WIN_PHRASES = [
     ("改用 see 列表里控件的编号操作(截图认字得来的编号同样不行);列表里没有的,请用户把这个窗口露出来一点,再 see",
      "Use the number of a control from the seeu_see list instead (numbers of text recognized from the screenshot are blocked too); "
      "if the target isn't in the list, ask the user to uncover part of this window, then call seeu_see again."),
-    ("光标从第 ", "caret moved from character "), (" 个字挪到了第 ", " to character "), (" 个字", ""),
+    # 原来单独一条 (" 个字","") 太短,别的句子里的「个字」也被删掉 → 整句按样子换(见 WIN_PATTERNS)
     ("打了,但读回的内容跟打字前一样,可能没打进去(程序忙、没接住);没按回车。先 see 看一眼,没进去就等一会儿再打",
      "typed, but the text read back is the same as before, so it may not have gone in (the app was busy); Enter was not pressed. "
      "Check with seeu_see; if it didn't go in, wait a moment and type again"),
@@ -333,6 +338,8 @@ WIN_PHRASES = [
 
 
 _EN_ORDER = []
+# 带数字的整句:先按样子换,免得拆成短片段误伤别的句子
+WIN_PATTERNS = [(r"光标从第 (\d+) 个字挪到了第 (\d+) 个字", r"caret moved from character \1 to character \2")]
 
 
 def en(s):
@@ -350,7 +357,7 @@ def en(s):
         kept.append(m.group(1))
         return f"\x01{len(kept) - 1}\x01"
     s = re.sub("\u2068(.*?)\u2069", _keep, s, flags=re.S)
-    for pat, rep in reason_en.PATTERNS:
+    for pat, rep in list(WIN_PATTERNS) + list(reason_en.PATTERNS):
         s = re.sub(pat, rep, s)
     for zh, e in _EN_ORDER:
         if zh in s:
@@ -516,6 +523,28 @@ WEB_PHRASES = [
     ("(英文用 en-US)", " (use en-US for English)"),
 ]
 WIN_PHRASES += WEB_PHRASES
+# 新加的句子
+_KIND_EN = {"密码框": "a password field", "新密码框": "a new-password field", "验证码框": "a verification-code field",
+            "银行卡框": "a bank-card field"}
+WIN_PHRASES += [(f"光标在{k}里,SeeU 不往里打字(这一步请你自己来)",
+                 f"the cursor is in {e}; SeeU won't type there (please do this step yourself)") for k, e in _KIND_EN.items()]
+WIN_PHRASES += [(f"光标在{k}里,这个键会改里面的内容,SeeU 不按(这一步请你自己来)",
+                 f"the cursor is in {e} and this key would change it; SeeU won't press it (please do this step yourself)")
+                for k, e in _KIND_EN.items()]
+WIN_PHRASES += [(f"光标在{k}里,SeeU 不往里粘贴(这一步请你自己来)",
+                 f"the cursor is in {e}; SeeU won't paste into it (please do this step yourself)") for k, e in _KIND_EN.items()]
+WIN_PHRASES += [
+    ("新密码框", "a new-password field"),
+    ("弹出了同一个程序的新窗口「", "a new window of the same program opened: \""),
+    ("同一个程序的另一个窗口标题变了「", "another window of the same program changed its title: \""),
+    ("同一个程序的另一个窗口到了最前面「", "another window of the same program came to the front: \""),
+    ("字是借真键盘打进去的,回车没按成(目标窗口不在最前面了,或用户正在用电脑);要回车就 see 看一眼再按",
+     "the text was typed with the real keyboard, but Enter wasn't pressed (the window was no longer in front, or the user "
+     "was using the computer); if Enter is needed, check with seeu_see first, then press it"),
+    ("这个标签页还没有 see 过的编号清单(或上一步之后页面变了、清单作废了),SeeU 没按编号点(新清单里同一个编号可能是别的东西)。先 see 一次再按编号操作",
+     "there is no numbered list for this tab yet (or the page changed after the last step and the old list was dropped), "
+     "so SeeU didn't act by number (the same number may be something else in a new list). Call seeu_see first, then act by number"),
+]
 WIN_PHRASES += [("管理员窗口,SeeU 碰不了", "runs as administrator, SeeU can't touch it"),       # 命令行出口也用这张表
                 ("拖动要给屏幕点 x y,至少两个点:", "drag needs screen points x y, at least two: ")]
 # 原来漏翻的(借鼠标要借什么、真鼠标 / 真键盘、找窗口、截图、安全底线的原因),和这次新加的
@@ -524,6 +553,8 @@ WIN_PHRASES += [
     ("鼠标长按一下", "mouse to long-press once"), ("鼠标拖一下", "mouse to drag once"),
     ("键盘打这几个字(会把窗口拉到前台约 0.2 秒,打完还原)",
      "keyboard to type this text (brings the window to the front for about 0.2 s, then restores it)"),
+    ("键盘打这几个字、打完按回车(会把窗口拉到前台约 0.2 秒,打完还原)",
+     "keyboard to type this text and then press Enter (brings the window to the front for about 0.2 s, then restores it)"),
     ("(设置「借用鼠标」= 问我)。", " (the borrow-mouse setting is ask). "),
     ("窗口截不到(最小化了?)", "can't capture the window (minimized?)"),
     ("浏览器里不长按 / 不拖动(这两样按屏幕位置操作,会绕开网页的允许名单);网页请用 SeeU 专用浏览器(seeu_web_open)按编号点",
@@ -584,7 +615,12 @@ def role_en(role):
 def describe_en(items):
     """act.describe 的英文版(给 AI):种类和「[密码框]」转英文,控件名(屏幕上的字)照原样。"""
     return "\n".join(f"{it['id']:>3}. {role_en(it.get('role', ''))}  {it['text']}  ({it['x']:.0f},{it['y']:.0f})"
-                     + ("  [password field]" if it.get("password") else "") for it in items)
+                     + (f"  [{SECRET_TAG_EN.get(it.get('secret'), 'password field')}]" if it.get("password") else "") for it in items)
+
+
+# 清单行尾标不碰的框是哪种(同 Linux)
+SECRET_TAG_EN = {"密码框": "password field", "新密码框": "new-password field", "验证码框": "verification-code field",
+                 "银行卡框": "bank-card field"}
 
 
 def _w():
@@ -950,7 +986,8 @@ def call_tool(name, a):
         out = "refused" if isinstance(ex, safety.Refused) or getattr(ex, "code", None) in ("refused", "not_allowed") else "failed"
         why = (f"a value SeeU needed was missing ({ex}) — check this call's parameters, then call seeu_see and try again"
                if isinstance(ex, KeyError) else str(ex))
-        code = "\ncode: stale" if type(ex).__name__ == "Stale" else ""      # 画面 / 窗口变了,给 AI 明确的代码(说明里写了 stale = 先 see)
+        # 网页按编号没清单(WebError code=stale)同样给 stale
+        code = "\ncode: stale" if type(ex).__name__ == "Stale" or getattr(ex, "code", None) == "stale" else ""      # 画面 / 窗口变了,给 AI 明确的代码(说明里写了 stale = 先 see)
         parts, err = [f"outcome: {out}{code}\nreason: {en(why)}" + "".join("\n" + x for x in _tell({"outcome": out, "reason": why}))], True
         note = f"{type(ex).__name__}: {why}"
     else:

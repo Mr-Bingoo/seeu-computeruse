@@ -50,7 +50,7 @@ def running(app):
     try:
         from seeu.ax import running_apps
         from seeu.ax import same_app
-        return any(same_app(n, app) for n, _, _ in running_apps())
+        return any(same_app(n, app) for n, _, _ in running_apps(fresh=True))     # 只查不启动:别用 1 秒内的旧名单
     except Exception:
         return subprocess.run(["pgrep", "-xq", app]).returncode == 0
 
@@ -73,6 +73,9 @@ def _single(app):
         raise AEError(f"现在同时开着 {n} 个 {app}(可能是别的程序临时起的),开关这条路分不清该找哪个,先不用", "multi_instance")
 
 
+TAB_MOVED = "这个标签页刚换了位置或网址,这一步没做;先 tabs / see 一次再试"
+
+
 def _osa(script, *argv, timeout=TIMEOUT):
     try:
         r = subprocess.run(["osascript", "-e", script, *map(str, argv)], capture_output=True, text=True, timeout=timeout)
@@ -87,6 +90,8 @@ def _osa(script, *argv, timeout=TIMEOUT):
         raise AEError("浏览器的「允许来自 Apple 事件的 JavaScript」开关没开", "switch_off")
     if "-600" in err or "isn’t running" in err or "isn't running" in err:
         raise AEError("浏览器没在运行", "no_app")
+    if "SEEU_TAB_MOVED" in err:         # js(expect_url=) 核对没过
+        raise AEError(TAB_MOVED, "no_tab")
     if "-1719" in err or "Invalid index" in err or "Can’t get" in err or "Can't get" in err:
         raise AEError("没有这个窗口/标签页(可能已经关了)", "no_tab")
     raise AEError("osascript 出错:" + err[-200:], "error")
@@ -152,7 +157,81 @@ def tabs(app):
         if len(p) < 5:
             continue
         out.append(dict(id=f"{p[0]}:{p[1]}", window=int(p[0]), title=p[4], url=p[3], active=p[2] == "true"))
+    # 内部列标签不再顺手记 _SEEN(原来 overwrite=False 补记,旧条目一直留着,同一位置换了标签后
+    # 还按老网址去找)。只在把编号交给 AI 时记:web.tabs / see 读成功 / open_tab 开出新标签。
     return out
+
+
+# Safari 的标签编号是「窗口 id:第几个」,关掉前面的标签后整排往前挪,同一个编号就指到了别的标签。
+# 记下每个编号当初对应的网址和那个窗口当时的标签数;再用这个编号时,标签数变了、而且原位置上的网址对不上,
+# 就在同一个窗口里按网址找(只认唯一一个),找到就用它。找不到 / 不唯一报 no_tab(原来照旧按位置猜)。
+_SEEN = {}          # (App, "窗口id:序号") -> (网址, 当时那个窗口的标签数[, 现在指向的编号])
+
+
+def remember(app, tlist, overwrite=True):
+    """记下标签编号 → (网址, 窗口标签数)。overwrite=True:把编号交给 AI 时(web.tabs)用;内部列标签只补没记过的。"""
+    if app not in SAFARI:
+        return
+    count = {}
+    for t in tlist:
+        count[t["window"]] = count.get(t["window"], 0) + 1
+    for t in tlist:
+        k = (app, t["id"])
+        if overwrite or k not in _SEEN:
+            _SEEN[k] = (t.get("url") or "", count[t["window"]])
+    if len(_SEEN) > 2000:            # 别无限长
+        for k in list(_SEEN)[:1000]:
+            _SEEN.pop(k, None)
+
+
+def _nohash(u):
+    """比网址用:去掉 # 后面那段;末尾的 / 也去掉(Safari 会把 https://a.com 补成 https://a.com/)。"""
+    return (u or "").split("#")[0].rstrip("/")
+
+
+def refresh_seen(app, tid, asked=None):
+    """开标签等加载完 / 点击、打字成功后,把编号记成标签现在的真实网址(重定向、补 /、点链接跳走后,
+    AI 再带这个编号来别报「挪位」)。出错不往外抛。"""
+    if app not in SAFARI or not tid:
+        return
+    try:
+        tl = tabs(app)
+        # 先按旧记录解析一次:编号在这段时间里挪了位(用户关了前面的标签)就不更新,保持旧记录(下次照样报挪位,不会记到别的标签上)
+        try:
+            if _resolve(app, tid, tl) != str(tid):
+                return
+        except AEError:
+            return
+        t = next((x for x in tl if x["id"] == str(tid)), None)
+        if t:
+            seen_ok(app, t, tl, asked=asked)
+    except Exception:   # noqa: BLE001
+        pass
+
+
+def _resolve(app, tab, tlist):
+    """按 _SEEN 把可能挪了位的 Safari 标签编号换成它现在的编号(tlist = 现在的 tabs())。
+    窗口标签数变了、原位置上的网址对不上、按网址又找不到唯一一个 → 报 no_tab(TAB_MOVED),
+    不再退回按位置猜(网页跳转过又有标签挪位时,原来会读 / 点到另一个标签)。
+    _SEEN 的值可带第 3 项「它现在的位置」:see 按原编号找回别的位置后,原编号那条记成指向找回的位置(见 seen_ok)。"""
+    seen = _SEEN.get((app, str(tab)))
+    if app not in SAFARI or not seen or not seen[0]:
+        return str(tab)
+    pos = str(seen[2]) if len(seen) > 2 and seen[2] else str(tab)
+    try:
+        w, _i = pos.split(":")
+    except ValueError:
+        return str(tab)
+    same_w = [t for t in tlist if str(t["window"]) == w]
+    if len(same_w) == seen[1]:
+        return pos
+    here = next((t for t in same_w if t["id"] == pos), None)
+    if here and _nohash(here.get("url")) == _nohash(seen[0]):
+        return pos
+    hits = [t for t in same_w if _nohash(t.get("url")) == _nohash(seen[0])]
+    if len(hits) == 1:
+        return hits[0]["id"]
+    raise AEError(TAB_MOVED, "no_tab")
 
 
 def current(app):
@@ -164,18 +243,47 @@ def current(app):
 
 
 def find_tab(app, tab):
+    """AI 给的标签编号 → 现在的标签(dict,id 是解析后的编号)。
+    Safari 编号只在这里按 _SEEN 解析一次;js() / page() 拿到的一律是解析后的编号、不再解析
+    (原来 js() 又按 _SEEN 解析一遍,解析后的编号撞上另一条旧记录 → 读 / 点的是别的标签,名单查的却是这一个)。"""
     if tab is None:
         return current(app)
-    for t in tabs(app):
-        if t["id"] == str(tab):
+    tl = tabs(app)
+    want = _resolve(app, tab, tl)      # Safari 关了前面的标签,编号挪位时按网址找回来
+    for t in tl:
+        if t["id"] == want:
+            t = dict(t)
+            t["_win_n"] = sum(1 for x in tl if x.get("window") == t.get("window"))   # 给 seen_ok 用,省一次 tabs()
             return t
     raise AEError("没有这个标签页(可能已关掉)", "no_tab")
 
 
+def seen_ok(app, t, tlist=None, asked=None):
+    """see 读成功后,把解析后的编号记成「现在这个网址」(see 输出里给 AI 的就是它)。
+    asked = AI 带来的原编号(跟解析后的不同时):那条也更新成现在的网址、标签数,并记下它现在指向的位置,
+    这样网页正常跳转(网址变了)后 AI 再带原编号来,还能找回同一个标签。"""
+    if app not in SAFARI or not t:
+        return
+    n = t.get("_win_n")
+    if not n:
+        try:
+            tl = tlist if tlist is not None else tabs(app)
+        except AEError:
+            return
+        n = sum(1 for x in tl if x.get("window") == t.get("window"))
+    if n:
+        _SEEN[(app, str(t["id"]))] = (t.get("url") or "", n)
+        if asked is not None and str(asked) != str(t["id"]):
+            _SEEN[(app, str(asked))] = (t.get("url") or "", n, str(t["id"]))
+
+
 # ---------------------------------------------------------------- 跑网页脚本
 
-def js(app, code, tab=None):
-    """在标签页里跑一段 JS,返回最后一个表达式的值(字符串)。tab=None 是最前面窗口的当前标签页。"""
+def js(app, code, tab=None, expect_url=None):
+    """在标签页里跑一段 JS,返回最后一个表达式的值(字符串)。tab=None 是最前面窗口的当前标签页。
+    tab 必须是解析过的编号(find_tab / tabs / open_tab 给的),这里不再按 _SEEN 找回。
+    expect_url(只 Safari):跑之前在同一次 osascript 里核对这个位置上的网址还是它,不是就不跑(编号在
+    find_tab 和这里之间又挪了位 → 名单查的跟实际读的对不上)。"""
     if not running(app):
         raise AEError("浏览器没在运行", "no_app")
     _single(app)
@@ -187,6 +295,15 @@ def js(app, code, tab=None):
         return _osa(s, code)
     w, t = str(tab).split(":")
     if app in SAFARI:
+        if expect_url:
+            s = (f'on run argv\ntell application "{app}"\nset w to (first window whose id is {int(w)})\n'
+                 f'set cur to ""\ntry\nset cur to (URL of tab {int(t)} of w) as text\nend try\n'
+                 # 比较时去掉 #后面那段(单页应用改 hash 不算换了标签)
+                 f'if cur contains "#" then\nset AppleScript\'s text item delimiters to "#"\nset cur to text item 1 of cur\n'
+                 f'set AppleScript\'s text item delimiters to ""\nend if\n'
+                 f'if cur is not (item 2 of argv) then error "SEEU_TAB_MOVED"\n'
+                 f'return do JavaScript (item 1 of argv) in tab {int(t)} of w\nend tell\nend run')
+            return _osa(s, code, str(expect_url).split("#")[0])
         s = (f'on run argv\ntell application "{app}" to return do JavaScript (item 1 of argv) in tab {int(t)} of '
              f'(first window whose id is {int(w)})\nend run')
     else:
@@ -232,14 +349,16 @@ def page_err(r):
     把像 SeeU 命令的字拆开(MCP 认提示的正则就对不上了);错误码只认上面几个,别的一律当 page。"""
     msg = re.sub(r"(?i)seeu(?=[\s.])", "SeeU\u200b", str(r.get("__err") or ""))[:200]
     code = r.get("code") if r.get("code") in PAGE_CODES else "page"
+    # 前缀只给 code == "page"(网页脚本真抛了错)。别的码是 pageAct 自己回的正常拒绝
+    # (密码框不碰、找不到编号这类),带上「报错」反倒像出了故障;字照旧截短、拆开 SeeU 命令。
     return ("网页脚本报错:" + msg if code == "page" else msg), code
 
 
-def page(app, fn, args, tab=None):
-    """跑插件同款的网页函数(pageSnapshot / pageAct / pageRead),返回解析好的结果。"""
+def page(app, fn, args, tab=None, expect_url=None):
+    """跑插件同款的网页函数(pageSnapshot / pageAct / pageRead),返回解析好的结果。tab / expect_url 见 js()。"""
     code = ("JSON.stringify((function(){try{return (" + _page_fn(fn) + ").apply(null," +
             json.dumps(args, ensure_ascii=False) + ")}catch(e){return {__err:String(e),code:'page'}}})())")
-    raw = js(app, code, tab)
+    raw = js(app, code, tab, expect_url) if expect_url else js(app, code, tab)
     try:
         r = json.loads(raw) if raw and raw != "missing value" else None
     except ValueError:
@@ -267,6 +386,22 @@ def wait_loaded(app, tab=None, timeout=10.0):
 # ---------------------------------------------------------------- SeeU 自己的允许名单(开关没有网站范围,靠自觉)
 # 跟插件合成一份。插件那边 = Chrome 授权 且 在这份名单里才碰;读写见 host.py 的 load_allow / edit_allow。
 
+def _idna(host):
+    """中文域名 → punycode。Python 自带的 "idna" 编码是 IDNA2003(ß、ς 这类字转法跟浏览器的 IDNA2008 / UTS46 不同,
+    存进名单的写法跟浏览器回报的对不上 → 只会误拒)。装了 idna 包就用它(UTS46,跟浏览器一致),没装退回自带的。"""
+    if host.isascii():
+        return host.lower()
+    try:
+        import idna as _pkg
+        return _pkg.encode(host, uts46=True).decode("ascii")
+    except Exception:
+        pass
+    try:
+        return host.encode("idna").decode("ascii")
+    except Exception:
+        return host
+
+
 def origin(url):
     """网址 → 「协议://主机[:端口]」,名单按它整串比。只认 http / https。
     ①原来 file: 一律归成 "file://",允许一个本地文件 = 放行全盘 → 不再认 file(本地页面请起个本机网址);
@@ -284,10 +419,7 @@ def origin(url):
         host = (u.hostname or "").rstrip(".")
         if not host:
             return None
-        try:
-            host = host.encode("idna").decode("ascii")
-        except Exception:
-            pass
+        host = _idna(host)
         if ":" in host:                 # IPv6
             host = f"[{host}]"
         port = u.port
@@ -353,12 +485,20 @@ def open_tab(app, url):
     Chrome:用 open -g(AppleScript 开会抢前台切桌面);开完前台被换了就切回去。"""
     _check_url(url)
     if app in SAFARI:
+        sweep_own(app)
         if not tabs(app):
             open_bg(app, url, 1.5)
-            return current(app)["id"]
+            tid = current(app)["id"]
+            mark_own(app, tid)
+            return tid
         s = (f'on run argv\ntell application "{app}" to tell window 1\nset t to make new tab at end of tabs with '
              f'properties {{URL:item 1 of argv}}\nreturn ((id of it) as text) & ":" & ((count of tabs) as text)\nend tell\nend run')
-        return _osa(s, url)
+        tid = _osa(s, url)
+        try:                            # 新编号交给 AI,盖掉这个位置上可能留着的旧记录
+            _SEEN[(app, tid)] = (url, int(tid.split(":")[1]))
+        except (ValueError, IndexError):
+            pass
+        return tid
     before = {t["id"] for t in tabs(app)} if running(app) else set()
     front = _frontmost()
     _check_url(url)
@@ -376,6 +516,78 @@ def open_tab(app, url):
     if not new:
         raise AEError("开了网址,但没找到新标签页", "no_tab")
     return new
+
+
+# Safari 一个带标签的窗口都没有时,SeeU 用 open -g 开网址,Safari 会为它新建一个窗口(隐藏启动时看不见)。
+# 这个窗口里的标签全被关掉后,Safari 有时把窗口留着,用户看不见、也没用。
+# 只记 SeeU 自己这样开出来的窗口(开完那一刻里面只有 SeeU 这一个标签 = 新建的,不是用户原来的窗口),
+# 下次 SeeU 开标签 / 把标签列给 AI 时,发现它一个标签都没有了就关掉。用户自己的窗口不记、不关。
+_OWN_WIN = {}       # App -> {窗口 id, ...}
+_OWN_PID = {}       # App -> 记窗口时 Safari 的进程号(Safari 重开后窗口 id 可能重新分配,进程号变了就整组作废)
+
+
+def _app_pid(app):
+    try:
+        from seeu.ax import running_apps, same_app
+        return next((p for n, p, _ in running_apps(fresh=True) if same_app(n, app)), None)
+    except Exception:   # noqa: BLE001
+        return None
+
+
+def mark_own(app, tid, tlist=None):
+    """记下 SeeU 用 open -g 新建出来的 Safari 窗口(这一刻窗口里只有 tid 这一个标签才记)。出错不记。"""
+    if app not in SAFARI or not tid:
+        return
+    try:
+        w = int(str(tid).split(":")[0])
+        tl = tlist if tlist is not None else tabs(app)
+    except (ValueError, AEError):
+        return
+    if sum(1 for t in tl if t.get("window") == w) == 1:
+        pid = _app_pid(app)
+        if _OWN_PID.get(app) != pid:            # Safari 重开过:旧窗口 id 作废
+            _OWN_WIN[app] = set()
+            _OWN_PID[app] = pid
+        _OWN_WIN.setdefault(app, set()).add(w)
+
+
+def _sweep_script(app, wids):
+    # 不用「repeat with w in windows」那种写法:一个个按 id 找,找不到(窗口已经没了)跳过;只关 0 个标签的
+    lines = [f'tell application "{app}"', 'set out to ""']
+    for wid in wids:
+        lines += ["try", f"set w to (first window whose id is {int(wid)})", "set n to (count of tabs of w)",
+                  "if n is 0 then", "close w", f'set out to out & "{int(wid)}:closed" & linefeed', "else",
+                  f'set out to out & "{int(wid)}:" & n & linefeed', "end if",
+                  "on error", f'set out to out & "{int(wid)}:gone" & linefeed', "end try"]
+    lines += ["return out", "end tell"]
+    return "\n".join(lines)
+
+
+def sweep_own(app):
+    """关掉 SeeU 自己开出来、现在一个标签都没有的 Safari 窗口(见 _OWN_WIN)。不激活、不碰别的窗口;出错不往外抛。
+    返回关掉的窗口 id 列表。"""
+    own = _OWN_WIN.get(app)
+    if app not in SAFARI or not own or not running(app):
+        return []
+    if _OWN_PID.get(app) != _app_pid(app):      # Safari 重开过:记的窗口 id 不再可信,一个都不关
+        own.clear()
+        return []
+    try:
+        out = _osa(_sweep_script(app, sorted(own)), timeout=10)
+    except AEError:
+        return []
+    closed = []
+    for line in out.splitlines():
+        wid, _, st = line.partition(":")
+        try:
+            wid = int(wid)
+        except ValueError:
+            continue
+        if st in ("closed", "gone"):
+            own.discard(wid)                # 关掉了 / 已经没了:不用再记
+            if st == "closed":
+                closed.append(wid)
+    return closed
 
 
 def _frontmost():
