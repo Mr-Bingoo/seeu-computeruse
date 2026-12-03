@@ -86,7 +86,7 @@ CLI = [
     ("都齐了", "All set"), ("有没齐的,按上面说的补", "Something is missing — fix it as described above"),
     # 设置
     ("借用鼠标: 开", "Borrow mouse: on"), ("借用鼠标: 问我", "Borrow mouse: ask"), ("借用鼠标: 关", "Borrow mouse: off"),
-    ("  (开 = on / 问我 = ask / 关 = off)", ""), ("用法:python3 -m seeu 设置 借用鼠标 开|问我|关", "Usage: python3 -m seeu settings borrow-mouse on|ask|off"),
+    ("  (开 = on / 问我 = ask / 关 = off)", ""), ("用法:python3 -m seeu 设置 借用鼠标 开|问我|关 / 自动检查更新 开|关 / 语言 中文|English|自动", "Usage: python3 -m seeu settings borrow-mouse on|ask|off / update-check on|off / language zh|en|auto"), ("用法:python3 -m seeu 设置 借用鼠标 开|问我|关", "Usage: python3 -m seeu settings borrow-mouse on|ask|off"),
     ("没改:设置文件读不出来(", "Not changed: the settings file can't be read ("), ("已改:借用鼠标 = 开", "Changed: borrow mouse = on"),
     ("已改:借用鼠标 = 问我", "Changed: borrow mouse = ask"), ("已改:借用鼠标 = 关", "Changed: borrow mouse = off"),
     # 提示条
@@ -111,6 +111,8 @@ CLI = [
     ("是虚拟机 / 容器 / 兼容层,能在里面运行任何程序", "is a virtual machine / container / compatibility layer that can run any program"),
     ("是浏览器,开网页请用 seeu_web_open(网址要过允许名单)", "is a browser; for web pages use seeu_web_open (the site must be on the allow list)"),
     ("没写要打开哪个 App", "no app name given"),
+    # 小插件老版本(<3)的右上角提示写步骤名,这几个原来没收录(放最后,别抢上面整句的匹配)
+    ("开网页", "Opening page"), ("点菜单", "Using menu"), ("打开 App", "Opening app"),
 ]
 
 # 清单里的控件类别(see 列表):英文时按 AT-SPI 原来的叫法写

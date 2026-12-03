@@ -200,12 +200,18 @@ def settings_cmd(args):
               + ("   (SEEU_REAL_MOUSE overrides it)" if os.environ.get("SEEU_REAL_MOUSE") is not None else ""))
         import builtins
         builtins.print(upcheck.settings_line(is_en()), flush=True)       # 自动检查更新(同 Mac)
+        from seeu import i18n
+        builtins.print(i18n.settings_line(is_en()), flush=True)          # 语言(三个系统共用)
         return 0
+    from seeu import i18n
+    rc = i18n.settings_set(args, _SETTINGS, is_en())                     # 设置 语言 中文|English|自动
+    if rc is not None:
+        return rc
     rc = upcheck.settings_set(args, _SETTINGS, is_en())                  # 设置 自动检查更新 开|关(三个系统共用)
     if rc is not None:
         return rc
     if len(args) != 2 or args[0] != "借用鼠标" or args[1].lower() not in vals:
-        print("用法:python3 -m seeu 设置 借用鼠标 开|问我|关")
+        print("用法:python3 -m seeu 设置 借用鼠标 开|问我|关 / 自动检查更新 开|关 / 语言 中文|English|自动")
         return 2
     from collections import OrderedDict
     try:

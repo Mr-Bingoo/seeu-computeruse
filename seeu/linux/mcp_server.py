@@ -162,9 +162,11 @@ TOOLS = [
           "browser as a normal window so the user can sign in to a site themselves; action=hide_browser closes it and goes back "
           "to invisible (the login is kept); action=update_check turns SeeU's automatic update check on or off (value = on / off); "
           "action=borrow_mouse sets borrowing the real mouse/keyboard when the background can't do a step (value = on / ask / off); "
+          "action=language sets the language of SeeU's own messages, floating badge and notices (value = zh / en / auto; auto "
+          "follows the system language; your replies stay in the user's language either way); "
           "action=isee_off turns I See mode off (only the user turns it on, with the I See button on the SeeU overlay).",
-          {"action": {"type": "string", "enum": ["show_browser", "hide_browser", "update_check", "borrow_mouse", "isee_off"]},
-           "value": {"type": "string", "description": "For update_check: on or off; for borrow_mouse: on, ask or off"},
+          {"action": {"type": "string", "enum": ["show_browser", "hide_browser", "update_check", "borrow_mouse", "language", "isee_off"]},
+           "value": {"type": "string", "description": "For update_check: on or off; for borrow_mouse: on, ask or off; for language: zh, en or auto"},
            "user_said": {"type": "string"}}, ("action",)),
 ]
 
@@ -865,6 +867,15 @@ def do_manage(a):
             _notice(("SeeU · 设置已改", f"AI 把「自动检查更新」改成了「{zh}」(你说的:{said[:40]})"),
                     ("SeeU · Setting changed", f"The AI turned the automatic update check {val} (you said: {said[:40]})"))
         return [f"failed: exit code {rc}" if rc else f"automatic update check is now {val} (user agreed: {said!r})"], bool(rc)
+    if act_ == "language":                          # 语言(同 Mac 版 seeu_manage;三个系统共用 i18n.settings_set)
+        from seeu.i18n import set_language as _set_language
+        rc, msg = _set_language(a.get("value"))
+        _log("language", {"value": a.get("value"), "user_said": said}, not rc, 0)
+        if rc:
+            return [f"failed: {msg}"], True
+        _notice(("SeeU · 设置已改", f"AI 把「语言」改成了「{msg[1]}」(你说的:{said[:40]})"),
+                ("SeeU · Setting changed", f"The AI set the language to {msg[0]} (you said: {said[:40]})"))
+        return [f"language is now {msg[0]} (user agreed: {said!r})"], False
     if act_ == "borrow_mouse":                      # 借用鼠标 开 / 问我 / 关(同 Mac 版 seeu_manage;改的是同一份设置.json)
         val = str(a.get("value") or "").strip().lower()
         if val not in ("on", "ask", "off"):

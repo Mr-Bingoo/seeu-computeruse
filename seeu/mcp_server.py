@@ -200,11 +200,11 @@ TOOLS = [
           "as user_said (not needed for isee_off / list_sites). action: restart_hidden = quit and re-open SeeU's hidden browser / app after it "
           "was brought to the front (value = Safari, Chrome or the app name; it quits that app completely — say so when asking); "
           "borrow_mouse = set borrowing the real mouse (value = on / ask / off); update_check = turn SeeU's automatic "
-          "check for new versions on or off (value = on / off); install_extension = register the Chrome "
+          "check for new versions on or off (value = on / off); language = set the language of SeeU's own messages, floating badge and notices (value = zh / en / auto; auto follows the system language) — your replies stay in the user's language either way; install_extension = register the Chrome "
           "extension helper, then the user loads the extension in Chrome (pass the returned steps on); isee_off = turn I See "
           "mode off; list_sites = show the website allow list (no need to ask); remove_site = take a site off it (value = the site). "
           "Turning I See on is not possible here — only the user can, with the I See button on the SeeU overlay.",
-          {"action": {"type": "string", "enum": ["restart_hidden", "borrow_mouse", "update_check", "install_extension", "isee_off",
+          {"action": {"type": "string", "enum": ["restart_hidden", "borrow_mouse", "update_check", "language", "install_extension", "isee_off",
                                                   "list_sites", "remove_site"]},
            "value": {"type": "string"}, "user_said": {"type": "string", "description": "The user's reply agreeing, quoted"},
            "why": WHY}, ("action",)),
@@ -668,6 +668,12 @@ def do_manage(a):
             _notice(("SeeU · 设置已改", f"AI 把「自动检查更新」改成了「{zh}」"),
                     ("SeeU · Setting changed", f"The AI set update-check to {val.lower()}"))
         return [f"failed: exit code {rc}" if rc else f"update-check is now {val.lower()}"], bool(rc)
+    if act == "language":               # 语言 中文 / English / 自动(三个系统共用 i18n.settings_set),要本人原话、弹提示条留痕
+        from seeu.i18n import set_language as _set_language
+        rc, msg = _set_language(val)
+        if not rc:
+            _notice(("SeeU · 设置已改", f"AI 把「语言」改成了「{msg[1]}」"), ("SeeU · Setting changed", f"The AI set the language to {msg[0]}"))
+        return [f"failed: {msg}" if rc else f"language is now {msg[0]}"], bool(rc)
     if act == "install_extension":
         from seeu.web import install
         buf = io.StringIO()
@@ -792,8 +798,16 @@ def _show_why(name, a):
         f = getattr(ww, "why", None)          # 老版 watch_window 没有就不发
         if f:
             app = a.get("app") or ("iPhone Mirroring" if name.startswith("seeu_mirror") else "")
+            act_ = WHY_ACT.get(name, "")
+            if name == "seeu_tap" and not act_:     # 浏览器里点按钮,卡片标题写「点击」(镜像等照旧认点击处的字)
+                try:
+                    from seeu import web as _web
+                    if _web.is_browser(app):
+                        act_ = "点击"
+                except Exception:
+                    pass
             try:
-                f(app, a.get("why", ""), act=WHY_ACT.get(name, ""))
+                f(app, a.get("why", ""), act=act_)
             except TypeError:                 # 老版 why() 没有 act
                 f(app, a.get("why", ""))
     except Exception:

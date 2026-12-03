@@ -48,30 +48,119 @@ function findSeeU() {
   return null;
 }
 
-const d = findSeeU();
-if (!d) {
-  process.stderr.write(
-    "SeeU is not installed on this computer yet (or has never been set up).\n" +
-    "Install it first: https://github.com/Mr-Bingoo/seeu-computeruse/blob/main/README.en.md#install\n" +
-    "then set it up once for your AI app:  python3 -m seeu install <app>   (on Windows: python -m seeu install <app>;\n" +
-    "the app names are listed in the README)\n" +
-    "还没装 SeeU(或还没接入过)。先按上面的链接安装，再给你用的 AI 客户端接入一次:python3 -m seeu install <客户端名>\n" +
-    "(Windows 用 python -m seeu install <客户端名>;客户端名见 README)。\n");
-  process.exit(1);
+const SETUP_EN = "https://github.com/Mr-Bingoo/seeu-computeruse/blob/main/README.en.md#install";
+const SETUP_ZH = "https://github.com/Mr-Bingoo/seeu-computeruse#安装";
+
+// Which `seeu install <app>` name fits the app that started us (from its clientInfo); "<app>" if we can't tell.
+function appName(client) {
+  const c = String(client || "").toLowerCase();
+  if (c.includes("raycast")) return "raycast";
+  if (c.includes("qwen") || c.includes("qianwen") || c.includes("千问")) return "qianwen";
+  return "";
 }
 
-const env = Object.assign({}, process.env);
-const home = realHome();
-if (home && env.HOME !== home) {
-  env.SEEU_HOST_HOME = env.HOME || "";   // keep what the app set, in case anyone needs it
-  env.HOME = home;
+function setupText(client) {
+  // Linux 上 SeeU 不留纸条(npx 永远找不到它),pip / uvx 装的也不留 → 别让人去跑一条没用的 install,直接说换哪条命令。
+  if (process.platform === "linux") {
+    return (
+      "SeeU can't be started with npx on Linux. In this app's MCP settings, replace the npx command with `python3 -m seeu mcp` " +
+      `(install SeeU first if you haven't: ${SETUP_EN}), then reopen the app.\n\n` +
+      "Linux 上不能用 npx 启动 SeeU。请在这个 App 的 MCP 设置里,把 npx 那条命令换成 `python3 -m seeu mcp`" +
+      `(还没装 SeeU 的先安装:${SETUP_ZH}),再重新打开这个 App。\n`);
+  }
+  const py = process.platform === "win32" ? "python" : "python3";
+  const app = appName(client);
+  const cmdEn = `${py} -m seeu install ${app || "<app>"}`;
+  const cmdZh = `${py} -m seeu install ${app || "<客户端名>"}`;
+  return (
+    "SeeU is not installed on this computer yet (or it was moved / never set up), so its tools can't run.\n" +
+    `1. Install SeeU: ${SETUP_EN}\n` +
+    `2. Run once in Terminal: ${cmdEn}${app ? "" : "   (app names are listed in the README)"}\n` +
+    "3. Quit and reopen this app (or restart the SeeU MCP server in it).\n" +
+    "Installed SeeU with pip or uvx? Then skip this: in this app's MCP settings, replace the npx command with `uvx seeu-computeruse@latest`.\n\n" +
+    "这台电脑上还没装 SeeU(或装好后挪了位置、还没接入过),所以 SeeU 的工具用不了。\n" +
+    `1. 先安装 SeeU:${SETUP_ZH}\n` +
+    `2. 在终端里运行一次:${cmdZh}${app ? "" : "(客户端名见 README)"}\n` +
+    "3. 退出并重新打开这个 App(或在它里面重启 SeeU 这个 MCP 服务)。\n" +
+    "用 pip 或 uvx 装的 SeeU:不用做上面几步,在这个 App 的 MCP 设置里把 npx 那条命令换成 `uvx seeu-computeruse@latest` 就行。\n");
 }
-const child = spawn(d.python, [d.server], { stdio: "inherit", env });
-child.on("error", (e) => {
-  process.stderr.write(`Could not start SeeU (${d.python} ${d.server}): ${e.message}\n`);
-  process.exit(1);
-});
-child.on("exit", (code) => process.exit(code === null ? 1 : code));
-for (const s of ["SIGINT", "SIGTERM", "SIGHUP"]) {
-  try { process.on(s, () => child.kill(s)); } catch (e) { /* SIGHUP is not on Windows */ }
+
+// SeeU not found → don't just exit. Apps show a bare "Connection closed" then (Raycast does), and the
+// user never sees why. Instead act as a tiny MCP server with one tool, seeu_check, that hands the AI the
+// setup steps, so the AI can tell the user what to do. Nothing on the computer is touched.
+function serveSetupOnly() {
+  process.stderr.write(setupText(""));
+  let client = "";
+  const PROTOCOLS = ["2024-11-05", "2025-03-26", "2025-06-18"];
+  const send = (o) => process.stdout.write(JSON.stringify(o) + "\n");
+  process.stdout.on("error", () => process.exit(0));            // 客户端先关了管道(EPIPE)就安静退出,不带堆栈
+  const reply = (msg) => {
+    const id = msg.id, method = msg.method, params = (msg.params && typeof msg.params === "object") ? msg.params : {};
+    if (id === undefined || id === null) return;                 // notifications: no reply
+    if (typeof method !== "string") return;                      // 对方发来的回复(只有 id + result / error),不回
+    if (method === "initialize") {
+      client = (params.clientInfo && params.clientInfo.name) || "";
+      const want = params.protocolVersion;
+      return send({ jsonrpc: "2.0", id, result: {
+        protocolVersion: PROTOCOLS.includes(want) ? want : PROTOCOLS[PROTOCOLS.length - 1],
+        capabilities: { tools: {} },
+        serverInfo: { name: "seeu", version: "setup-needed" },
+        instructions: "SeeU is not installed on this computer yet. Call seeu_check and pass its setup steps to the user " +
+          "in the user's language. No other SeeU tools work until they finish. / 这台电脑还没装 SeeU:调用 seeu_check,把安装步骤转告用户。",
+      } });
+    }
+    if (method === "ping") return send({ jsonrpc: "2.0", id, result: {} });
+    if (method === "tools/list") return send({ jsonrpc: "2.0", id, result: { tools: [{
+      name: "seeu_check",
+      description: "SeeU is not installed on this computer yet: call this to get the setup steps, then tell the user. " +
+        "(SeeU = background computer use for the user's own Mac / Windows / Linux.)",
+      inputSchema: { type: "object", properties: {} },
+    }] } });
+    if (method === "tools/call") return send({ jsonrpc: "2.0", id, result: {
+      content: [{ type: "text", text: setupText(client) }], isError: true } });
+    return send({ jsonrpc: "2.0", id, error: { code: -32601, message: `unsupported: ${method}` } });
+  };
+  let buf = "";
+  process.stdin.setEncoding("utf8");
+  process.stdin.on("data", (chunk) => {
+    buf += chunk;
+    let i;
+    while ((i = buf.indexOf("\n")) >= 0) {
+      const line = buf.slice(0, i).trim();
+      buf = buf.slice(i + 1);
+      if (!line) continue;
+      let msg;
+      try { msg = JSON.parse(line); } catch (e) {
+        send({ jsonrpc: "2.0", id: null, error: { code: -32700, message: "parse error" } });
+        continue;
+      }
+      try { reply(msg); } catch (e) { /* never die on one bad message */ }
+    }
+  });
+  process.stdin.on("end", () => process.exit(0));
+}
+
+const d = findSeeU();
+if (!d) {
+  serveSetupOnly();
+} else {
+  startSeeU(d);
+}
+
+function startSeeU(d) {
+  const env = Object.assign({}, process.env);
+  const home = realHome();
+  if (home && env.HOME !== home) {
+    env.SEEU_HOST_HOME = env.HOME || "";   // keep what the app set, in case anyone needs it
+    env.HOME = home;
+  }
+  const child = spawn(d.python, [d.server], { stdio: "inherit", env });
+  child.on("error", (e) => {
+    process.stderr.write(`Could not start SeeU (${d.python} ${d.server}): ${e.message}\n`);
+    process.exit(1);
+  });
+  child.on("exit", (code) => process.exit(code === null ? 1 : code));
+  for (const s of ["SIGINT", "SIGTERM", "SIGHUP"]) {
+    try { process.on(s, () => child.kill(s)); } catch (e) { /* SIGHUP is not on Windows */ }
+  }
 }

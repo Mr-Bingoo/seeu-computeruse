@@ -1022,6 +1022,7 @@ def _press_seen(app, e):
     if not act:
         raise ax.AXError(f"{ax.describe(e)} 不支持按下")
     v0 = ax.attr(e["el"], "AXValue")
+    _watch(app)       # 按控件这条路原来不叫悬浮窗(只有后台点击 / 打字路会),按按钮时用户看不到 SeeU 在干活
     ax.perform(e["el"], act)
     # 勾选框、单选、开关这类「按一下值就变」的控件,按完读一下它自己的值,变了就是生效了。
     #   原来只比截图:窗口在后面 / 变化太小时看不出来 → 判没生效 → 换下一条路再点一次 → 把勾又点了回去
@@ -1330,11 +1331,20 @@ def settings_cmd(args):
             print(upcheck.settings_line(en))
         except Exception:   # noqa: BLE001
             pass
+        try:                                             # 语言(三个系统共用 i18n.settings_line)
+            from seeu import i18n
+            print(i18n.settings_line(en))
+        except Exception:   # noqa: BLE001
+            pass
         return 0
+    from seeu import i18n                                # 设置 语言 中文|English|自动(三个系统共用)
+    rc = i18n.settings_set(list(args), _SETTINGS, en)
+    if rc is not None:
+        return rc
     args = [SET_ALIAS.get(args[0].lower(), args[0])] + list(args[1:])
     if len(args) != 2 or args[0] not in SETTABLE or args[1].lower() not in SETTABLE[args[0]]:
-        print("Usage: python3 -m seeu set borrow-mouse on|ask|off  /  set update-check on|off" if en
-              else "用法:python3 -m seeu 设置 借用鼠标 开|问我|关  /  设置 自动检查更新 开|关")
+        print("Usage: python3 -m seeu set borrow-mouse on|ask|off  /  set update-check on|off  /  set language zh|en|auto" if en
+              else "用法:python3 -m seeu 设置 借用鼠标 开|问我|关  /  设置 自动检查更新 开|关  /  设置 语言 中文|English|自动")
         return 2
     import json
     from collections import OrderedDict

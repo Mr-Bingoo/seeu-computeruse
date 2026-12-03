@@ -525,14 +525,21 @@ def _stuck(app, step, r):
     if "SeeU 不碰" in reason or os.environ.get("SEEU_NO_WATCH"):
         return
     why = reason.split("原因:", 1)[-1].split("。怎么办:")[0] if "原因:" in reason else reason
-    todo = reason.split("怎么办:", 1)[-1] if "怎么办:" in reason else (r.get("unlock") or "这一步你自己来")
+    from seeu.i18n import T, lang
+    todo = reason.split("怎么办:", 1)[-1] if "怎么办:" in reason else (r.get("unlock") or T("stuck.todo_self"))
     helps = r.get("code") in ("not_allowed", "not_allowed_ae") or "I See" in (r.get("unlock") or "")
     if r.get("code") == "not_allowed_ae":     # 加名单比开 I See 安全,先说这个
-        todo = "回对话里答应 AI 把这个网站加进名单;或点上面的「I See」"
+        todo = T("stuck.todo_ae")
     elif r.get("code") == "not_allowed":
-        todo = "在网页上点 SeeU 图标「允许这个网站」;或点上面的「I See」"
+        todo = T("stuck.todo_ext")
     elif helps:
-        todo = "点上面的「I See」,开了会自动换别的路再试"
+        todo = T("stuck.todo_isee")
+    if lang() == "en":                        # 原因和照搬来的「怎么办」是中文,卡片上英文模式也要英文(照 Windows tr_reason)
+        try:
+            from seeu.reason_en import to_en
+            why, todo = to_en(why), to_en(todo)
+        except Exception:
+            pass
     try:
         from seeu_lib import watch_window as ww
         fn = getattr(ww, "stuck", None)

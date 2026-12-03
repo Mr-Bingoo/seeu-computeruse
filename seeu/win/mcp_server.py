@@ -186,9 +186,11 @@ TOOLS = [
           ("url", "user_said")),
     _tool("seeu_manage", "Only after asking the user in this chat (user_said = their reply): action=show_browser opens SeeU's "
           "Chrome as a normal window so the user can sign in to a site themselves; action=hide_browser closes it and goes back "
-          "to invisible (the login is kept); action=update_check with value=on / off turns SeeU's automatic update check on or off.",
-          {"action": {"type": "string", "enum": ["show_browser", "hide_browser", "update_check"]},
-           "value": {"type": "string", "description": "update_check: on / off"},
+          "to invisible (the login is kept); action=update_check with value=on / off turns SeeU's automatic update check on or off; "
+          "action=language with value=zh / en / auto sets the language of SeeU's own messages, floating badge and notices "
+          "(auto follows the system language; your replies stay in the user's language either way).",
+          {"action": {"type": "string", "enum": ["show_browser", "hide_browser", "update_check", "language"]},
+           "value": {"type": "string", "description": "update_check: on / off; language: zh / en / auto"},
            "user_said": {"type": "string"}}, ("action", "user_said")),
     _tool("seeu_long_press", "Long-press (press and hold). Target by number, or px, py on the screenshot. Background first; if that "
           "has no effect, borrows the real mouse (per the borrow-mouse setting). Not available in browsers.",
@@ -809,6 +811,14 @@ def do_manage(a):
         _notice(("SeeU · 设置已改", f"AI 把「自动检查更新」改成了「{zh}」(你说的:{said[:40]})"),
                 ("SeeU · Setting changed", f"The AI turned the automatic update check {val} (you said: {said[:40]})"))
         return [f"automatic update check is now {val} (user agreed: {said!r})."], False
+    if act_ == "language":                          # 语言(同 Mac 版 seeu_manage;三个系统共用 i18n.settings_set)
+        from seeu.i18n import set_language as _set_language
+        rc, msg = _set_language(a.get("value"))
+        if rc:
+            return [f"failed: {msg}"], True
+        _notice(("SeeU · 设置已改", f"AI 把「语言」改成了「{msg[1]}」(你说的:{said[:40]})"),
+                ("SeeU · Setting changed", f"The AI set the language to {msg[0]} (you said: {said[:40]})"))
+        return [f"language is now {msg[0]} (user agreed: {said!r})."], False
     return [f"unknown action: {act_}"], True
 
 

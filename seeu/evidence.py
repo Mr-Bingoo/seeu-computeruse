@@ -192,7 +192,14 @@ def main(argv=None):
     path, lines = collect(with_shot="--shot" in argv)
     print("\n".join(lines))
     print(f"\n已记下(用时 {time.time() - t0:.1f} 秒):{path}")
-    os.system(f'cd "{ROOT}" && python3 -m seeu_lib.cursor_overlay toast "SeeU 取证完成" "记在 seeu/参考/取证/,告诉 Claude 就行" 5 >/dev/null 2>&1')
+    try:                                  # 跟着语言设置;英文版别写死「Claude」(原来 os.system 拼字符串,改成列表传参)
+        import subprocess
+        from seeu.i18n import T
+        subprocess.run([sys.executable, "-m", "seeu_lib.cursor_overlay", "toast", T("toast.evidence"),
+                        T("toast.evidence_body", path="seeu/参考/取证/"), "5"], cwd=ROOT,
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=10)
+    except Exception:
+        pass
 
 
 if __name__ == "__main__":

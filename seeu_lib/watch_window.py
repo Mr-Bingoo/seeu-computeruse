@@ -292,6 +292,18 @@ def isee_on():
         return True
 
 
+def _app_hidden(pid):
+    """这个进程的 App 是不是整个藏着(⌘H / open -g -j 打开的)。查不到当没藏(照旧开流)。"""
+    try:
+        if not pid:
+            return False
+        from AppKit import NSRunningApplication
+        a = NSRunningApplication.runningApplicationWithProcessIdentifier_(int(pid))
+        return bool(a and a.isHidden())
+    except Exception:
+        return False
+
+
 def _log(msg):
     try:
         os.makedirs(os.path.dirname(LOG_FILE), exist_ok=True)
@@ -645,7 +657,14 @@ def serve():
                                                   else tr("card.borrow_at", "正在用你的鼠标(点「{x}」附近)", x=x)) if x
                                                  else tr("card.borrow", "正在用你的鼠标")))
         if in_browser():
-            return st["browser"]
+            b = st["browser"]
+            wa = why_act(b.get("app"))
+            # 只在 AI 的动作名比网页那边报的步骤新时才用(原来 15 秒内一直盖着,点完马上读网页还写「正在点击」,
+            #   网页报的「勾选」「选下拉框」也被盖成「点击」)
+            if wa and not b.get("stuck") and wa != b.get("step") and (st.get("why") or {}).get("t", 0) > b.get("t", 0):
+                # 网页不在允许名单时 SeeU 按控件点(不走网页那条路,卡片收不到「点击」),标题停在上一步「读网页」
+                return dict(b, step=wa)
+            return b
         lm = st.get("last_mark")
         act = lm is not None and time.time() - lm[1] < ACTIVE_S
         x, on = near_label()
@@ -700,6 +719,12 @@ def serve():
         → 不管收着 / 展开卡片 / 看画面,借鼠标时都写「正在用你的鼠标」。"""
         return st.get("mode") == "real" and time.time() < st.get("borrow_until", 0)
 
+    def card_sig():
+        """文字卡高度取决于这几样;任何一样变了就重排(原来只看原因 + 借鼠标,
+        卡住 → 恢复时高度不缩,下面空一大块;说明条变多变少也不跟)。"""
+        sk = card_info().get("stuck")
+        return (card_why(), borrowing(), bool(sk), (sk or {}).get("why"), len(card_notes()))
+
     def card_notes():
         """卡片步骤下面的小字说明:借鼠标一条;I See 开着一条;浏览器隐身(没开窗口/隐藏)一条。"""
         b = st.get("browser") or {}
@@ -709,7 +734,7 @@ def serve():
                        else tr("card.borrow_note", "别动鼠标,几秒后还你"))
             return out
         if b.get("hidden"):
-            out.append(tr("card.hidden_note", "{app} 在后台隐身干活,别点开它", app=b.get("app") or "浏览器"))
+            out.append(tr("card.hidden_note", "{app} 在后台隐身干活,别点开它", app=b.get("app") or tr("browser", "浏览器")))   # 兜底名也跟语言
         if st["isee"]:
             out.append(tr("card.isee_note", "我已知风险，授权 AI 执行 · 卡住时请立即报告！"))
         return out
@@ -2294,7 +2319,7 @@ def serve():
             wt = card_why()
             if wt:                                  # 原因占几行就加几行高
                 bh += text_h(wt, WHY_SIZE, BROWSER_W - 28, 2) + 2
-            st["why_sig"] = (wt, borrowing())
+        st["why_sig"] = card_sig()                  # 卡住那支也记(原来只在 else 里记,恢复时比不出变化)
         panel.setContentResizeIncrements_(NSMakeSize(1, 1))    # 去掉画面比例锁(place() 换回画面时会再设)
         panel.setMinSize_(NSMakeSize(BROWSER_W, bh))
         panel.setMaxSize_(NSMakeSize(BROWSER_W, bh))
@@ -2365,7 +2390,11 @@ def serve():
                 if not info:
                     return True
             b = info[0]["kCGWindowBounds"]
-            return float(b["Width"]) < NO_PIC_W or float(b["Height"]) < NO_PIC_H
+            if float(b["Width"]) < NO_PIC_W or float(b["Height"]) < NO_PIC_H:
+                return True
+            # 整个 App 被藏起来(⌘H / open -g -j)时窗口还在、大小正常,但开流只拿到空白 → 悬浮窗一大块空的。
+            #   也当接不出画面、显示文字卡;App 再露出来时下一次 show 会重新判、照常开流。别的桌面的窗口 App 没藏,不受影响。
+            return _app_hidden(info[0].get("kCGWindowOwnerPID"))
         except Exception:
             return False
 
@@ -2895,7 +2924,7 @@ def serve():
             step = doing_plain(str(extra[1])) if str(extra[1]).strip() else tr("island.operating", "操作 {app}", app=app_)
         elif kind == "stuck":
             t.update(kind="browser", app=app_, stuck=dict(why=str(extra[2]), todo=str(extra[3])), raw=raw, real_until=0.0)
-            step = str(extra[1])
+            step = tr_step(str(extra[1]))     # 原来存中文原名,岛上「最近两步」英文模式露中文
         elif kind == "mark":
             t["mark_t"] = now
             step = tr_step("点击")
@@ -3086,7 +3115,7 @@ def serve():
                         bwid = int(arr[2]) if len(arr) > 2 and arr[2] else None     # 操作的浏览器窗口号
                         st["who"] = str(arr[3]) if len(arr) > 3 else ""             # 项目名
                     except Exception:
-                        bapp, bstep, bwid = "浏览器", "", None
+                        bapp, bstep, bwid = tr("browser", "浏览器"), "", None   # 兜底名也跟语言
                     from_mirror = st.get("browser") is None
                     first = from_mirror or (now - alive_t() > HIDE_AFTER_S and not stuck_open(now))   # 卡住开着的,AI 接着干活窗口不收
                     # 正在看这个浏览器窗口的画面就接着看;换了窗口 / 不知道窗口 / 从镜像换过来 → 关流回文字卡
@@ -3099,12 +3128,12 @@ def serve():
                             panel.setAlphaValue_(0.0)
                             panel.orderOut_(None)
                         elif st["b_expanded"]:
-                            st["browser"] = dict(app=bapp, step=bstep, wid=bwid)
+                            st["browser"] = dict(app=bapp, step=bstep, wid=bwid, t=now)
                             place_card()
                     was_stuck = bool((st.get("browser") or {}).get("stuck"))
                     was_hid = bool((st.get("browser") or {}).get("hidden"))
                     hid = browser_hidden(bapp)
-                    st["browser"] = dict(app=bapp, step=bstep, wid=bwid, hidden=hid)
+                    st["browser"] = dict(app=bapp, step=bstep, wid=bwid, hidden=hid, t=now)
                     if (was_stuck or was_hid != hid) and st["b_expanded"]:
                         place_card()                    # 卡住那张高卡片缩回正常高度 / 隐身提醒那行加上或去掉
                     if not keep:
@@ -3293,8 +3322,8 @@ def serve():
             except Exception as e:   # noqa: BLE001
                 _log(f"新版提示出错:{e!r}")
             shim_update(now)
-            if st["alpha"] > 0.01 and not st.get("morph") and is_card() and (card_why(), borrowing()) != st.get("why_sig"):
-                place_card()                         # 原因出现 / 换了 / 没了、借鼠标开始 / 结束,卡片高度跟着变
+            if st["alpha"] > 0.01 and not st.get("morph") and is_card() and card_sig() != st.get("why_sig"):
+                place_card()                         # 原因出现 / 换了 / 没了、借鼠标开始 / 结束;加卡住 / 恢复、说明条数
             if st["hover"] and st["alpha"] > 0.01:
                 # 点开时是程序认定「鼠标在上面」的(没收到进入事件),移出去时未必有离开事件 → 每帧核一下,出去了就当离开
                 from AppKit import NSEvent

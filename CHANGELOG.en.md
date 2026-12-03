@@ -4,6 +4,16 @@
 
 Plain talk about each release, no scapegoats to sacrifice here! What's new, what changed, and whether you need to do anything. To update or check your version, just tell the AI "update SeeU" or "check SeeU's version", or run it yourself (`python3` on the Mac and Linux, `python` on Windows): update with `python3 -m seeu update`, check the version with `python3 -m seeu version`.
 
+## v1.9.2 (2026-12-04)
+
+This release is mostly about language: SeeU's text now follows your system language by default, and the English UI is complete. It also tells you how to install SeeU when it's missing, and the floating window is clearer.
+
+- **Tells you how to install SeeU if it isn't there yet** (apps that start SeeU with npx, such as Raycast and Qwen): if you added SeeU in the app but SeeU itself wasn't installed on the computer, the app only showed "Connection closed" with no reason; now it still connects, and the first time the AI uses SeeU it passes you the setup steps.
+- **Language follows your system by default** (all three systems): a new install of SeeU now shows its text in your system's preferred language — Chinese on a Chinese system, English otherwise (it used to be Chinese for everyone). Git installs that never changed "语言" (language) switch too when they update; to switch, just tell the AI "set SeeU's language to Chinese / English / follow the system" (or run `python3 -m seeu set language en`). Plugin, uvx and pip installs keep their current setting.
+- **English UI filled in** (all three systems): with the language set to English, the reason and suggestion on the stuck card for web pages, the notice when a hidden browser is brought to the front, the I See expiry notice, the "evidence saved" notice, the question Windows asks before borrowing your mouse, and a few step names on Windows / Linux cards were still in Chinese; they are now in English. On Linux, the "I See expired" and "The AI did this for you" notices didn't show at all; now they do.
+- **Clearer floating window** (Mac): it now shows up when SeeU presses buttons (e.g. in Calculator), which it used to skip; and when the whole app is hidden it shows which step is running instead of a blank window; after recovering from "stuck", the card shrinks back instead of leaving a big empty space.
+- **What you need to do**: after updating, quit your AI client completely and reopen it.
+
 ## v1.9.1 (2026-12-03)
 
 This release mostly cuts down on false blocks and missed key presses: on Windows, typing "sudo" is allowed in more places, and on the Mac ⌘ shortcuts land more reliably; SeeU also no longer runs a mix of old and new code while updating.

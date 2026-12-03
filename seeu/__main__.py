@@ -40,8 +40,12 @@ def _ai_gate(args, what):
                   "(有 seeu_allow_site / seeu_manage 工具的直接用工具)。")
         return args, False
     try:
-        from seeu_lib import cursor_overlay as co
-        co.toast("SeeU", (f"The AI did this for you: {what}" if en else f"AI 帮你做了:{what}"), 8)
+        if sys.platform.startswith("linux"):     # Linux 上 seeu_lib.cursor_overlay 起不来(Mac 专用),原来什么都不弹
+            from seeu.linux import shell as _lsh
+            _lsh.toast(f"SeeU · " + (f"The AI did this for you: {what}" if en else f"AI 帮你做了:{what}"), 8000)
+        else:
+            from seeu_lib import cursor_overlay as co
+            co.toast("SeeU", (f"The AI did this for you: {what}" if en else f"AI 帮你做了:{what}"), 8)
     except Exception:
         pass
     return args, True
@@ -190,7 +194,8 @@ if __name__ == "__main__":
             _lmcp.main()
             sys.exit(0)
         if cmd in ("设置", "settings", "set"):
-            args, ok = _ai_gate(args, lambda a: "改设置:" + " ".join(a[1:])) if len(args) > 1 else (args, True)
+            from seeu.linux.lang import L as _LL     # 提示条上「要做的事」也分中英
+            args, ok = _ai_gate(args, lambda a: _LL("改设置:", "change settings: ") + " ".join(a[1:])) if len(args) > 1 else (args, True)
             if not ok:
                 sys.exit(3)
             from seeu.linux import real as _lreal
@@ -203,8 +208,11 @@ if __name__ == "__main__":
             if cmd == "allowed":
                 print("\n".join(_aejs.allowed_list()) or "(允许名单是空的)")
                 sys.exit(0)
-            args, ok = _ai_gate(args, lambda a: ("把 " if cmd == "allow" else "从允许名单拿掉 ") + " ".join(a[1:])
-                                + (" 加进允许名单" if cmd == "allow" else ""))
+            from seeu.linux.lang import L as _LL
+            args, ok = _ai_gate(args, lambda a: _LL(("把 " if cmd == "allow" else "从允许名单拿掉 ") + " ".join(a[1:])
+                                                    + (" 加进允许名单" if cmd == "allow" else ""),
+                                                    ("add " if cmd == "allow" else "remove ") + " ".join(a[1:])
+                                                    + (" to the allow list" if cmd == "allow" else " from the allow list")))
             if not ok:
                 sys.exit(3)
             for u in args[1:]:

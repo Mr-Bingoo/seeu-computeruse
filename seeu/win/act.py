@@ -161,7 +161,16 @@ def settings_cmd(args):
             print(upcheck.settings_line(en))
         except Exception:   # noqa: BLE001
             pass
+        try:                                             # 语言(三个系统共用)
+            from seeu import i18n
+            print(i18n.settings_line(en))
+        except Exception:   # noqa: BLE001
+            pass
         return 0
+    from seeu import i18n                                # 设置 语言 中文|English|自动(三个系统共用)
+    rc = i18n.settings_set(list(args), _SETTINGS, en)
+    if rc is not None:
+        return rc
     try:                                                 # 设置 自动检查更新 开|关(三个系统共用 upcheck.settings_set)
         from seeu import upcheck
         rc = upcheck.settings_set(list(args), _SETTINGS, en)
@@ -171,8 +180,8 @@ def settings_cmd(args):
         pass
     args = [SET_ALIAS.get(args[0].lower(), args[0])] + list(args[1:])
     if len(args) != 2 or args[0] not in SETTABLE or args[1].lower() not in SETTABLE[args[0]]:
-        print("Usage: python -m seeu set borrow-mouse on|ask|off | update-check on|off" if en
-              else "用法:python -m seeu 设置 借用鼠标 开|问我|关 | 自动检查更新 开|关")
+        print("Usage: python -m seeu set borrow-mouse on|ask|off | update-check on|off | language zh|en|auto" if en
+              else "用法:python -m seeu 设置 借用鼠标 开|问我|关 | 自动检查更新 开|关 | 语言 中文|English|自动")
         return 2
     try:
         with open(_SETTINGS, encoding="utf-8-sig") as f:
@@ -755,7 +764,9 @@ def _gate(r, allow, what, h=None):
         try:
             from seeu.i18n import T
             from seeu.win import cursor, lang
-            cursor.toast(T("ask.title"), T("ask.body", what=lang.tx(what)), 12, color=cursor.ORANGE)
+            # what 是中文原句,lang.tx 的通用表没收录 → 英文模式中英夹杂;认得的整句换成英文,其余照旧走 tx
+            shown = ASK_WHAT_EN.get(what, lang.tx(what)) if lang.is_en() else what
+            cursor.toast(T("ask.title"), T("ask.body", what=shown), 12, color=cursor.ORANGE)
         except Exception:   # noqa: BLE001
             pass
     else:
@@ -1442,6 +1453,14 @@ def type(app, text, enter=False, at=None, allow=None):
 
 BORROW_TYPE = "键盘打这几个字(会把窗口拉到前台约 0.2 秒,打完还原)"
 BORROW_TYPE_ENTER = "键盘打这几个字、打完按回车(会把窗口拉到前台约 0.2 秒,打完还原)"
+# 「问我」提示条上给人看的英文(传给 AI 的 reason 照旧中文)
+ASK_WHAT_EN = {
+    "前台约 0.2 秒按下这个控件,或借鼠标点一下": "Pressing this control in the foreground for about 0.2 s, or a click with your mouse",
+    "鼠标长按一下": "A long press with your mouse",
+    "鼠标拖一下": "A drag with your mouse",
+    BORROW_TYPE: "Typing these characters with your keyboard (brings the window to the front for about 0.2 s, then puts it back)",
+    BORROW_TYPE_ENTER: "Typing these characters and pressing Enter (brings the window to the front for about 0.2 s, then puts it back)",
+}
 ENTER_REAL_SKIPPED = "字是借真键盘打进去的,回车没按成(目标窗口不在最前面了,或用户正在用电脑);要回车就 see 看一眼再按"
 
 

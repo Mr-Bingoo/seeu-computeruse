@@ -497,10 +497,11 @@ def _called_out(h):
     bg.CALLED_OUT[h.pid] = (h.app, time.time())
     mark_called(h.app, pid=h.pid)
     cmd = getattr(h, "restart_cmd", "") or f"python3 -m seeu.stealth restart {_short(h.app)}"   # 调试端口那份(VS Code 等)有自己的重开命令
-    todo = f"SeeU 已停手。你看完后跟 AI 说一声就能重开" + ("(标签照原样开回来)" if "stealth" in cmd else "") + f";也可以终端 {cmd}"
+    from seeu.i18n import T          # 卡片 / 提示条跟着语言设置(原来写死中文)
+    todo = T("stealth.todo", tabs=T("stealth.tabs") if "stealth" in cmd else "", cmd=cmd)
     try:
         from seeu import isee
-        isee.stuck(h.app, "隐身干活", f"{h.app} 被叫到桌面上了(藏回去也会抢你的键盘)", todo=todo)
+        isee.stuck(h.app, "隐身干活", T("stealth.called_out", app=h.app), todo=todo)
     except Exception:
         pass
     try:                     # 当场取证(只读,几秒);早先那次一直没拿到现场

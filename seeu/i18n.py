@@ -11,6 +11,7 @@
 """
 import json
 import os
+import sys
 import time
 
 TEXT = {
@@ -84,6 +85,11 @@ TEXT = {
     "step.打开 App": ("打开 App", "Opening app"),
     "step.开标签页": ("开标签页", "Opening tab"),
     "step.列标签页": ("列标签页", "Listing tabs"),
+    "step.隐身干活": ("隐身干活", "Working hidden"),       # 隐身浏览器被叫出来时卡片 / 岛上的步骤名
+    "step.开网页": ("开网页", "Opening page"),            # Linux 的 web_open
+    "stealth.called_out": ("{app} 被叫到桌面上了(藏回去也会抢你的键盘)", "{app} was brought onto the desktop (even hidden again it would grab your keyboard)"),
+    "stealth.todo": ("SeeU 已停手。你看完后跟 AI 说一声就能重开{tabs};也可以终端 {cmd}", "SeeU stopped. When you're done looking, tell the AI to restart it{tabs}; or in Terminal: {cmd}"),
+    "stealth.tabs": ("(标签照原样开回来)", " (tabs come back as they were)"),
     # 后台点击给系统浮层让路(bgclick.wait_overlays)
     "overlay.wait": ("⏸ SeeU 等你关掉 {what} 再点(最多 {secs} 秒)", "⏸ SeeU waits for you to close {what} (up to {secs}s)"),
     "overlay.timeout": ("⚠️ SeeU 等了 {secs} 秒浮层还开着,照点了(可能把它收起): {what}",
@@ -92,6 +98,22 @@ TEXT = {
     "ask.title": ("SeeU 要借你的鼠标", "SeeU needs your mouse"),
     "ask.body": ("{what}:请回到 AI 对话里选「仅此一次 / 自动使用 / 拒绝」", "{what}: go back to the AI chat and choose \"just this once / allow for this session / refuse\""),
     "ask.tap": ("点一下", "A click"), "ask.type": ("打字", "Typing"), "ask.drag": ("拖动", "A drag"),
+    "ask.long_press": ("长按一下", "A long press"),        # Windows 借鼠标「问我」提示条
+    # 网页卡住时卡片上「怎么办」那句(原来写死中文,英文模式也露中文)
+    "stuck.todo_self": ("这一步你自己来", "Please do this step yourself"),
+    "stuck.todo_ae": ("回对话里答应 AI 把这个网站加进名单;或点上面的「I See」",
+                      "Go back to the AI chat and agree to add this site to the allow list, or click \"I See\" above"),
+    "stuck.todo_ext": ("在网页上点 SeeU 图标「允许这个网站」;或点上面的「I See」",
+                       "Click the SeeU icon on the page and choose \"Allow this site\", or click \"I See\" above"),
+    "stuck.todo_isee": ("点上面的「I See」,开了会自动换别的路再试", "Click \"I See\" above and SeeU will try another way"),
+    "browser": ("浏览器", "Browser"),
+    # 隐身浏览器被叫出来 / I See 到期 / 取证完成的提示条(原来写死中文)
+    "toast.stuck": ("SeeU 卡住了 · {app}", "SeeU is stuck · {app}"),
+    "toast.isee_off": ("SeeU · I See 已到期关闭", "SeeU · I See expired and turned off"),
+    "toast.isee_off_mac": ("Safari / Chrome 的「允许来自 Apple 事件的 JavaScript」还开着的话,不用了记得关",
+                           "If \"Allow JavaScript from Apple Events\" is still on in Safari / Chrome, remember to turn it off when you're done"),
+    "toast.evidence": ("SeeU 取证完成", "SeeU saved the evidence"),
+    "toast.evidence_body": ("记在 {path},告诉 AI 就行", "Saved in {path}; just tell the AI"),
     # 更新命令(python3 -m seeu 更新 / update)
     "upd.not_git": ("这份 SeeU 不是用 git clone 装的(或者是开发用的本机版),没法自动更新。到 {url} 下载新版覆盖,或重新 git clone。",
                     "This copy of SeeU wasn't installed with git clone (or it's a development copy), so it can't update itself. Download the new version from {url}, or git clone it again."),
@@ -204,6 +226,15 @@ def lang():
                 if os.name == "nt":          # Windows 上问系统的界面语言(语言号低 10 位 = 4 是中文)
                     import ctypes
                     first = "zh" if (ctypes.windll.kernel32.GetUserDefaultUILanguage() & 0x3FF) == 0x04 else "en"
+                elif not sys.platform.startswith("darwin"):
+                    # Linux 原来也走下面的 Foundation(Mac 专用)→ 导入失败 → 一律中文。改看语言环境变量
+                    #   (LANGUAGE 是「zh_CN:en」这种列表,取第一个;都没有 / C / POSIX 当英文)
+                    first = "en"
+                    for k in ("LANGUAGE", "LC_ALL", "LC_MESSAGES", "LANG"):
+                        v = (os.environ.get(k) or "").strip()
+                        if v:
+                            first = v.split(":")[0].lower()
+                            break
                 else:
                     from Foundation import NSLocale
                     first = str(NSLocale.preferredLanguages()[0])
@@ -213,6 +244,91 @@ def lang():
         else:
             _C["lang"] = "zh"
     return _C["lang"]
+
+
+# 用户「补上」:「设置 语言 中文|English|自动」三个系统共用(同 upcheck.settings_set / settings_line);
+#   AI 用 seeu_manage action=language 改也走这里
+LANG_KEYS = ("语言", "language", "lang")
+LANG_VALS = {"中文": "中文", "zh": "中文", "chinese": "中文", "english": "English", "en": "English", "英文": "English",
+             "自动": "自动", "auto": "自动"}
+LANG_EN = {"中文": "zh", "English": "en", "自动": "auto"}
+
+
+def _py():
+    return "python" if os.name == "nt" else "python3"
+
+
+def settings_line(en=False):
+    """「设置」命令不带参数时列的那一行:设置里写的值 + 现在实际用的语言。"""
+    try:
+        with open(_SETTINGS, encoding="utf-8-sig") as f:
+            raw = str(json.load(f).get("语言", "中文")).strip()
+    except Exception:   # noqa: BLE001
+        raw = "中文"
+    v = LANG_VALS.get(raw.lower(), raw)
+    now = lang()
+    env = (os.environ.get("SEEU_LANG") or "").strip().lower() in ("zh", "en")
+    if en:
+        return (f"language: {LANG_EN.get(v, v)}  (zh / en / auto; auto = follow the system, now {now})"
+                + ("   (SEEU_LANG overrides it)" if env else ""))
+    return (f"语言: {v}  (中文 = zh / English = en / 自动 = auto;自动 = 跟系统,现在是{'中文' if now == 'zh' else '英文'})"
+            + ("   (以环境变量 SEEU_LANG 为准)" if env else ""))
+
+
+def settings_set(args, path=None, en=None):
+    """「设置」命令碰到 语言 / language 时调。不是这一项返回 None(调用方照旧处理);是 → 改设置.json,返回退出码。
+    改完马上按新语言说一句「已改」(下一次 lang() 立刻重读)。"""
+    if not args or str(args[0]).lower() not in LANG_KEYS:
+        return None
+    path = path or _SETTINGS
+    if en is None:
+        en = lang() == "en"
+    if len(args) != 2 or str(args[1]).strip().lower() not in LANG_VALS:
+        print(f"Usage: {_py()} -m seeu set language zh|en|auto" if en else f"用法:{_py()} -m seeu 设置 语言 中文|English|自动")
+        return 2
+    from collections import OrderedDict
+    try:
+        with open(path, encoding="utf-8-sig") as f:
+            d = json.load(f, object_pairs_hook=OrderedDict)
+        if not isinstance(d, dict):
+            raise ValueError("not a dict")
+    except FileNotFoundError:
+        d = OrderedDict()
+    except Exception as ex:   # noqa: BLE001
+        print(f"Can't read the settings file, not changed: {path} · {ex}" if en else f"设置文件读不出来,没改:{path} · {ex}")
+        return 1
+    v = LANG_VALS[str(args[1]).strip().lower()]
+    d["语言"] = v
+    try:
+        os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
+        tmp = f"{path}.{os.getpid()}.tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(d, f, ensure_ascii=False, indent=2)
+            f.write("\n")
+        os.replace(tmp, path)
+    except OSError as ex:
+        print(f"Couldn't save: {ex}" if en else f"保存不了:{ex}")
+        return 1
+    _C["t"] = 0.0                       # 马上按新值重读
+    now = lang() if path == _SETTINGS else ("en" if v == "English" else "zh" if v == "中文" else lang())
+    env = (os.environ.get("SEEU_LANG") or "").strip().lower() in ("zh", "en")
+    if now == "en":
+        print(f"Changed: language → {LANG_EN[v]}" + (" (SEEU_LANG is set and still wins)" if env else ""))
+    else:
+        print(f"已改:语言 → {v}" + ("(设了环境变量 SEEU_LANG,仍以它为准)" if env else ""))
+    return 0
+
+
+def set_language(val):
+    """AI 工具 seeu_manage action=language(三个系统共用):返回 (退出码, (英文值, 中文值) 或失败原因)。不往屏幕打印。"""
+    import contextlib
+    import io
+    v = LANG_VALS.get(str(val or "").strip().lower())
+    if not v:
+        return 2, "value must be zh / en / auto"
+    with contextlib.redirect_stdout(io.StringIO()):
+        rc = settings_set(["语言", v])
+    return (0, (LANG_EN[v], v)) if not rc else (rc, f"exit code {rc} (couldn't write the settings file)")
 
 
 def T(key, **kw):

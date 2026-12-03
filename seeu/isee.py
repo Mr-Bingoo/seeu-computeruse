@@ -478,22 +478,30 @@ def stuck(app, step, why, fix=None, todo=None, open_page=False):
     fix = FIXES 里的键(给能照做的方案);清单外的东西只写 todo(默认「这一步你自己来」),不推荐装/开别的。
     open_page=True 且这项有设置页:顺手打开系统设置对应那页(只打开,勾选要用户亲手)。返回给调用方转述的一句话。"""
     plan = fix_plan(fix) if fix else None
-    todo_txt = f"{plan['name']}:{plan['how']}" if plan else (todo or "这一步你自己来")
+    from seeu.i18n import T, lang, step as _step_name
+    todo_txt = f"{plan['name']}:{plan['how']}" if plan else (todo or T("stuck.todo_self"))
     log("stuck", app=app, step=step, reason=str(why)[:200], fix=fix if plan else None, todo=todo_txt[:200])
     _live(stucks=1)
     msg = f"卡在:{app} {step} 原因:{why} 怎么办:{todo_txt}"
     if os.environ.get("SEEU_NO_WATCH"):
         return msg
+    why_s, todo_s, step_s = str(why), todo_txt, step
+    if lang() == "en":                   # 卡片和提示条给人看,英文模式翻成英文(给 AI 的 msg 照旧)
+        try:
+            from seeu.reason_en import to_en
+            why_s, todo_s, step_s = to_en(why_s), to_en(todo_s), _step_name(step)
+        except Exception:
+            pass
     try:
         from seeu_lib import watch_window as ww
         if getattr(ww, "stuck", None):
-            ww.stuck(app, step, str(why)[:120], todo_txt[:160], False)
+            ww.stuck(app, step, why_s[:120], todo_s[:160], False)
     except Exception:
         pass
     try:
         import subprocess
-        subprocess.Popen([sys.executable, "-m", "seeu_lib.cursor_overlay", "toast", f"SeeU 卡住了 · {app}",
-                          f"{step}:{str(why)[:60]}", "8"],
+        subprocess.Popen([sys.executable, "-m", "seeu_lib.cursor_overlay", "toast", T("toast.stuck", app=app),
+                          f"{step_s}{': ' if lang() == 'en' else ':'}{why_s[:60]}", "8"],
                          cwd=os.path.dirname(HERE), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         if open_page and plan and plan["open"]:
             subprocess.Popen(["open", plan["open"]])
@@ -552,10 +560,19 @@ def _expired_notice():
         except Exception:
             pass
         return
+    if sys.platform.startswith("linux"):  # Linux 上 seeu_lib.cursor_overlay 起不来,原来到期了什么都不弹
+        try:
+            from seeu.linux import shell
+            from seeu.i18n import T
+            shell.toast(T("toast.isee_off"), 8000)
+        except Exception:
+            pass
+        return
     try:
         import subprocess
-        subprocess.Popen([sys.executable, "-m", "seeu_lib.cursor_overlay", "toast", "SeeU · I See 已到期关闭",
-                          "Safari / Chrome 的「允许来自 Apple 事件的 JavaScript」还开着的话,不用了记得关", "8"],
+        from seeu.i18n import T          # 原来 Mac 这边写死中文(Windows 分支早有英文)
+        subprocess.Popen([sys.executable, "-m", "seeu_lib.cursor_overlay", "toast", T("toast.isee_off"),
+                          T("toast.isee_off_mac"), "8"],
                          cwd=os.path.dirname(HERE), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     except Exception:
         pass

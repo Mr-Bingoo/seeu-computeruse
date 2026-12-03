@@ -92,7 +92,9 @@ UI_EN = {
     "不知道在操作哪个窗口,看不了画面": "Unknown window, no screen to show",
 }
 STEP_EN = {"点击": "Clicking", "打字": "Typing", "按键": "Pressing keys", "读网页": "Reading page", "勾选": "Checking",
-           "选下拉框": "Choosing option", "滚动": "Scrolling", "长按": "Long-pressing", "开标签页": "Opening tab", "列标签页": "Listing tabs"}
+           "选下拉框": "Choosing option", "滚动": "Scrolling", "长按": "Long-pressing", "开标签页": "Opening tab", "列标签页": "Listing tabs",
+           # 漏了这几个(Windows seeu_open_app;Linux 的开网页、点菜单也用这张表)
+           "打开 App": "Opening app", "开网页": "Opening page", "点菜单": "Using menu", "隐身干活": "Working hidden"}
 _LANG = {"t": 0.0, "en": False}
 
 
