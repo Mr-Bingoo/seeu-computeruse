@@ -682,9 +682,23 @@ def nt_text(en):
     return "有新版", "发现新版 v{new} (当前为 v{cur})", "跟 AI 说 「更新 SeeU」即可自动完成！"
 
 
+# 用户挑定(小样,第 2 版 G):雅黑 UI 同为 15 号粗体时,中文笔画比「SeeU」高约 2 点、中心低 1 点,
+# 看着又大又往下坠 → 中文改 13.5 号粗体(比英文高约 1 点),往上提 0.95 点对齐「SeeU」的中心。只在 Windows(雅黑 UI 量的);
+# 英文「NEW」照旧 15 号。Linux 字体不同,没量,不改。
+NT_CJK_SIZE, NT_CJK_UP = 13.5, 0.5 + 0.5 * 13.5 / 15
+
+
+def nt_suffix_font(suffix):
+    """「有新版 / NEW」用的 (字号, 往上提几点)。"""
+    if sys.platform == "win32" and any("\u4e00" <= ch <= "\u9fff" for ch in suffix or ""):
+        return NT_CJK_SIZE, NT_CJK_UP
+    return 15, 0.0
+
+
 def nt_full_w(measure, label, suffix):
     """伸长后的悬浮标宽(同 Mac 算法:字起点 + 字宽 + 右边留白)。"""
-    return max(CAP_W, 32 + measure(label + " " + suffix, 15, True) + 14)
+    sz = nt_suffix_font(suffix)[0]
+    return max(CAP_W, 32 + measure(label + " ", 15, True) + measure(suffix, sz, True) + 14)
 
 
 class NtCtl:
@@ -902,7 +916,8 @@ def scene(k, t, theme, measure, info, hover=False, ui=None):
             prims.append(("dot", x + 16.75, y + 16, 6 * bs, _a(dotc, 255 * a0 * ba)))
         prims.append(("txt", x + 32, y + 16.25, "I See" if isee_on else "SeeU", 15, True, _a(ink, 255 * a0), "l"))
         if nq_ > 0 and suffix:                    # 「有新版 / NEW」+ 淡紫细边
-            prims.append(("txt", x + 32 + measure(label + " ", 15, True), y + 16.25, suffix, 15, True,
+            sz_, up_ = nt_suffix_font(suffix)
+            prims.append(("txt", x + 32 + measure(label + " ", 15, True), y + 16.25 - up_, suffix, sz_, True,
                           _a(NT_HL.get(theme, NT_HL["dark"]), 255 * a0 * min(1.0, nq_)), "l"))
             prims.append(("ring", x, y, w, h, r, _a(NT_HL.get(theme, NT_HL["dark"]), 255 * 0.55 * a0 * min(1.0, nq_)), 1.0))
         if a0 > 0.9 and not nq_:

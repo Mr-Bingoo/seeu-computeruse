@@ -4,6 +4,18 @@
 
 Plain talk about each release, no scapegoats to sacrifice here! What's new, what changed, and whether you need to do anything. To update or check your version, just tell the AI "update SeeU" or "check SeeU's version", or run it yourself (`python3` on the Mac and Linux, `python` on Windows): update with `python3 -m seeu update`, check the version with `python3 -m seeu version`.
 
+## v1.9.1 (2026-12-03)
+
+This release mostly cuts down on false blocks and missed key presses: on Windows, typing "sudo" is allowed in more places, and on the Mac ⌘ shortcuts land more reliably; SeeU also no longer runs a mix of old and new code while updating.
+
+- **sudo is only blocked where it can run commands** (Windows): now the same as the Mac and Linux. A line like "sudo apt install …" in Notepad, Word or a chat box used to be refused; now it's only blocked in programs that can run commands, such as terminals, editors, AI clients and browsers. Other dangerous commands (like download-and-run) are still blocked everywhere.
+- **⌘ shortcuts land more reliably** (Mac): for background shortcuts like ⌘A, ⌘C and ⌘Z, SeeU first looks for the matching item in the app's menus and clicks it, and only sends the key press if there isn't one. Separately, a background ⌘A in DeepSeek used to select nothing; it now selects the whole field's text directly, so select-all works. When an app is hidden, Select All in its menu is greyed out, so apps like TextEdit now select all the same way.
+- **Dragging in iPhone Mirroring tries the background first** (Mac): dragging in Mirroring used to always borrow your mouse; now SeeU drags in the background first and only borrows the mouse if the screen didn't change (if borrowing is set to "ask me", it asks first).
+- **No more mixing old and new code during updates** (all three systems): SeeU loads everything it needs as soon as it starts, so an update in the middle keeps using the version it started with until you reopen your AI client — no odd errors from half-old, half-new code.
+- **Small improvements**: on Windows, the Chinese and English parts of the floating badge's "new version" line no longer sit at different heights; the description of "your own mouse pointer" in the settings file is now accurate (black by default on the Mac, white on Windows, follows the desktop theme on Linux); one spot of mixed Chinese and English in English results is fixed; newer macOS versions renamed the Accessibility and Screen Recording permissions in Chinese, and the Chinese hints and docs now give both names.
+- **README**: the "SeeU or built-in Computer Use?" section now opens by spelling out how the two relate (Computer Use is the official, packaged tool; SeeU is both a tool and an open capability — not either-or, but working together and extending); point 7 now says it works with MCP, skills, several plugin marketplaces and many AI apps; and there's a new tenth point, "Your rules, your call": which sites it may touch, whether it may borrow your mouse, whether it checks for updates — you decide.
+- **What you need to do**: after updating, quit your AI client completely and reopen it.
+
 ## v1.9.0 (2026-11-30)
 
 This release can be installed with a single uvx line and works with Raycast; it also clears the backlog of known issues in one go: a batch of safety gaps closed, clicks into text fields twice as fast, and buttons that did get pressed are no longer reported as "can't verify".

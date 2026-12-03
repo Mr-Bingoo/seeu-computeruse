@@ -957,6 +957,11 @@ def _crash_log():
 
 def main():
     _crash_log()
+    try:                                # 后台把会用到的模块一次载入,服务开着时 SeeU 被更新也不会新旧混用(见 preload.py)
+        from seeu import preload
+        preload.start("seeu.mcp_server", log=lambda s: print(s, file=sys.stderr, flush=True))
+    except Exception:   # noqa: BLE001
+        pass
     try:                                # 插件版先把设置文件定下来(第一次从纸条记的老 git 版抄),再写新纸条
         from seeu.where import settings_file
         settings_file()

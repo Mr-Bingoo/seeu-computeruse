@@ -20,12 +20,12 @@ SeeU lets the AI agent on your device **perform actions and operate apps in the 
   - **AI clients**: connected via MCP and Skill, in three ways: one command (Claude, Codex, Cursor, Trae, VS Code, Kilo Code), added by hand in the client's own settings (WorkBuddy, Doubao, Qwen), or the AI adds SeeU to its own MCP settings (DeepSeek, Kimi Code, Zhipu ZCode and others). For which clients have been tested and how to connect each, see [README "Connect your AI client"](../README.en.md#connect-your-ai-client).
 - **SeeU for Windows** (preview)
   - **Requirements**: Windows 10 or 11, with Python 3.10 or later. Tested in virtual machines running Windows 10 x64 and Windows 11 ARM; on a physical Windows 11 x64 PC, only installing, viewing windows and typing have been tested. There's no test data yet for physical PCs from various makers or for multiple monitors.
-  - **What it can do**: the everyday things work: look at windows, click, type, press keys, scroll, long-press and drag (background first, borrowing your mouse for a few seconds if that doesn't work); web pages go through SeeU's background browser (Chrome or Edge); a floating badge, a proxy cursor and small banners show what's going on. It has a few things fewer than the Mac version (for example, no iPhone Mirroring, and apps built with web technology can't be run as a hidden separate instance).
+  - **What it can do**: the everyday things work: look at windows, click, type, press keys, scroll, long-press and drag (background first, borrowing your mouse for a few seconds if that doesn't work); web pages go through SeeU's background browser (Chrome or Edge); a floating badge, an agent cursor and small banners show what's going on. It has a few things fewer than the Mac version (for example, no iPhone Mirroring, and apps built with web technology can't be run as a hidden separate instance).
   - **System permissions**: nothing to turn on, unlike Accessibility and Screen & System Audio Recording on the Mac.
   - **AI clients**: connected the same way as on the Mac, and DeepSeek and Zhipu ZCode have been tested too; for Doubao install the x64 build, and Qwen needs updating to a newer build with the "Work" page; the Claude desktop app can be connected with one command but hasn't been tested yet. See [README "Connect your AI client"](../README.en.md#connect-your-ai-client).
 - **SeeU for Linux** (preview)
   - **Requirements**: GNOME 45 or later (roughly Ubuntu 24.04+, Fedora 39+, Debian 13+; Wayland recommended), with Python 3.10 or later. Tested so far in virtual machines running Ubuntu 26.04 x64 and ARM, Fedora 40, 43 and 45 ARM, and Debian 13 ARM; on KDE and other desktops it can't see windows or click buttons, so it doesn't work.
-  - **What it can do**: the everyday things work: look at windows, click by number, type into text boxes, scroll, pick menu items (where the interface can't be read, it borrows your mouse and keyboard for a few seconds; long-press and drag borrow them too); web pages go through SeeU's background browser (Chromium or Chrome); a floating badge, a proxy cursor and small banners show what's going on. It has a few things fewer than the Mac version (for example, no iPhone Mirroring, a covered window can't be seen in screenshots, text boxes in apps like VS Code need your keyboard, your own browser is look-only, and the AI doesn't open apps for you, so open them first).
+  - **What it can do**: the everyday things work: look at windows, click by number, type into text boxes, scroll, pick menu items (where the interface can't be read, it borrows your mouse and keyboard for a few seconds; long-press and drag borrow them too); web pages go through SeeU's background browser (Chromium or Chrome); a floating badge, an agent cursor and small banners show what's going on. It has a few things fewer than the Mac version (for example, no iPhone Mirroring, a covered window can't be seen in screenshots, text boxes in apps like VS Code need your keyboard, your own browser is look-only, and the AI doesn't open apps for you, so open them first).
   - **System permissions**: running `python3 -m seeu check --fix` pops up two system dialogs: click "Allow" for the screenshot one; for the remote desktop one, first turn on "Allow Remote Interaction", then click "Share"; after SeeU's GNOME extension is installed, log out and back in once.
   - **System packages**: git, the accessibility interface and the Pillow image library, installed with apt on Ubuntu / Debian or dnf on Fedora (commands in the README's "Install" section); for web pages you also need Chromium or Chrome.
   - **AI clients**: one command connects Claude Code (the terminal version; the Claude desktop app has no Linux version), Codex (the ChatGPT desktop app or the `codex` command), Cursor, VS Code + Copilot and Kilo Code; Trae, WorkBuddy, Doubao and Qwen have no Linux version. Tested so far: Codex inside the ChatGPT desktop app, and Kilo Code.
@@ -36,14 +36,14 @@ In Qwen, DeepSeek, Kimi, Zhipu ZCode, Doubao and WorkBuddy / CodeBuddy (Mac / Wi
 
 ## General abilities · point and it does
 It isn't picky about apps and needs no per-app setup. Tell it which app to open, which button to click, where to type, and it does it:
-- **Actions**: open apps, look at the screen, click (by finding text, or by screen position), type, scroll, press shortcuts, pick menu items and long-press, all in the background. **Dragging** works too, but can't be done in the background, so it borrows your mouse for a few seconds.
+- **Actions**: open apps, look at the screen, click (by finding text, or by screen position), type, scroll, press shortcuts, pick menu items and long-press, all in the background. **Dragging** works too: in iPhone Mirroring and on Windows it's tried in the background first and borrows your mouse for a few seconds only if that doesn't work; elsewhere it borrows your mouse for a few seconds.
 - **Finds its own targets**: first looks for controls in the interface; if none, it recognizes text on screen; failing that, it clicks by position.
 - **Checks its own work**: after every step it checks whether the screen changed; if the step didn't take effect, it tries another way (for example, if a background click doesn't land, it borrows your mouse for a few seconds). When it clicks on a button, the button's own response counts: if the screen doesn't change, it doesn't press again, so nothing gets pressed twice. After every click it tells the AI which control it hit, so a misread number is caught right away.
 
 ## Understands you · background and stepping aside
 | | Background mode (most of the time) | Step-aside mode (when borrowing your mouse) |
 |---|---|---|
-| When | Clicking, typing and scrolling all done in the background | Things like dragging that can't be done in the background, or when the background method stops working |
+| When | Clicking, typing and scrolling all done in the background | Things that can't be done in the background (such as most dragging), or when the background method stops working |
 | On screen | Purple agent cursor with a "SeeU" name tag | Bright orange agent cursor with the name you set (by default this computer's account name, such as "@UserName"); an orange glow around the screen edges reminds you "the computer is being controlled" |
 | While you're using the computer | No effect on each other | If you keep moving the mouse or typing for more than about 1.5 seconds, it pauses; it resumes about 3 seconds after you stop. If you're typing, it waits until you finish |
 | Afterwards | — | Restores your previous front app and mouse position |
@@ -112,7 +112,7 @@ On top of the general abilities, the scenarios below get extra handling to stay 
 - **Needs**: the Accessibility permission; launching apps without a window, hiding apps and opening a specific note also need the Automation permission (each app asks once, the first time).
 - **Limits**:
   - Where the interface has no readable controls, it can only recognize text on screen.
-  - When the app isn't in front, some menu items are greyed out and ⌘ shortcuts may not work (for example, TextEdit ignores ⌘ shortcuts in the background and Format → Font → Bold is greyed out). To clear a field, use Delete or the field's ⓧ rather than ⌘A.
+  - When the app isn't in front, some menu items are greyed out and ⌘ shortcuts may not work (SeeU first presses the matching menu item, so a greyed-out item may not work, e.g. Format → Font → Bold in TextEdit in the background). The most reliable way to clear a field is Delete or the field's ⓧ.
 
 ### 4. Electron apps (desktop software built with web tech; Electron, CEF and the like all count)
 - **Examples**: VS Code, GitHub Desktop, Chatbox.
@@ -137,12 +137,12 @@ On top of the general abilities, the scenarios below get extra handling to stay 
 ### 6. iPhone Mirroring
 - **Example**: macOS's built-in iPhone Mirroring.
 - **Can do**: click, type, scroll, swipe between pages, open apps, see the screen.
-- **How hidden**: clicking, typing, scrolling and page swipes all happen in the background, without moving your mouse or bringing the mirroring window to the front.
+- **How hidden**: clicking, typing, scrolling, page swipes and dragging all happen in the background, without moving your mouse or bringing the mirroring window to the front.
   - Background clicks use an interface macOS hasn't made public: fast and unobtrusive, but it may stop working after a system update. If it does, SeeU automatically switches to clicking with the system mouse (borrowing your mouse briefly, and still stepping aside while you're using the computer).
   - Buttons are found by recognizing on-screen text, which doesn't depend on that interface, so it keeps working even if the interface breaks.
-  - The live view uses frame capture of just the mirroring window rather than a traditional full-screen screenshot, so apps on the phone generally don't treat it as a screenshot and don't show share sheets or other screenshot reactions (none of the apps the author tested triggered it, but there's no guarantee every app can't detect it).
+  - The live view uses frame capture of just the mirroring window rather than a traditional full-screen screenshot, so apps on the phone generally don't treat it as a screenshot and don't show share sheets or other screenshot reactions (but there's no guarantee every app can't detect it).
 - **Needs**: the Accessibility and Screen & System Audio Recording permissions; any window size.
-- **Limits**: dragging (icons, sliders) borrows your mouse for a few seconds; swiping up or down on the phone's home screen opens Search, so avoid that on the home screen.
+- **Limits**: dragging (icons, sliders) is tried in the background first and borrows your mouse for a few seconds only if that has no effect; swiping up or down on the phone's home screen opens Search, so avoid that on the home screen.
 
 ## System permissions · explained plainly
 - **Accessibility**
@@ -190,7 +190,7 @@ Read and write ordinary web pages (read, click, fill in, drop-downs, checkboxes,
 | | Safari | Chrome |
 |---|---|---|
 | Read the selected cell and cell values | ✅ The page has `SpreadsheetApp`, which can be read | ❌ The page has no such object, so nothing can be read; the extension only sees the toolbar and sheet names |
-| Enter data | Can only send key presses to the browser, and only reliably when the page has focus: flaky on another desktop, and on the current desktop it collides with your own typing; with stealth Safari key presses don't interfere (tested entering data continuously for nearly an hour) | Not possible |
+| Enter data | Can only send key presses to the browser, and only reliably when the page has focus: flaky on another desktop, and on the current desktop it collides with your own typing; with stealth Safari key presses don't interfere, so it can enter data continuously for a long time | Not possible |
 | Known pitfalls | Key names get written in as text, such as "Tab" or "ArrowDown"; unfinished pinyin can get stuck in the edit box (Esc doesn't clear it; only clicking another cell ends editing) | — |
 | Current advice | Have your program put the data on the clipboard and paste with ⌘V yourself; SeeU only reads and checks | — |
 
@@ -200,8 +200,7 @@ Chromium-based browsers like Edge and Arc will most likely work the Chrome way d
 ### How to choose, in one line
 - Ordinary pages (read, fill in, click): **either works**; use the one you're used to. Chrome flashes briefly when it hides.
 - **No window at all**, or **entering data into Tencent Docs**: only **Safari**.
-- We suggest **keeping stealth Safari for SeeU only** and browsing with another browser yourself. If SeeU finds Safari already open at startup, it leaves it alone (`stealth.launch` raises `StealthBusy`).
-- Ready-made entry point: `seeu/stealth.py` (start with one line, self-check before typing, quit).
+- We suggest **keeping stealth Safari for SeeU only** and browsing with another browser yourself. If SeeU finds Safari already open at startup, it leaves it alone.
 
 ## I See · I-know-the-risks mode
 Read the tagline "You see SeeU, I know you see. I See." backwards and the first thing you run into is "I See": set the process aside for now, get the result first. That's what this mode does.
@@ -232,7 +231,7 @@ The "Safety rules", "Good to know" and "Troubleshooting" sections below match th
 **Hard-coded, the AI can't get around them:**
 
 - Never touches terminals, apps that run scripts directly (Script Editor, Automator, Shortcuts), the Privacy & Security pages of System Settings, system password / authorization dialogs, Keychain and password managers, or the AI client running SeeU itself (so the AI can't approve itself).
-- No dangerous shortcuts (empty trash, lock screen, log out, force quit…), no clicking buttons or menu items with those names (Empty Trash / Recycle Bin, Shut Down, Log Out…), and no dangerous commands (sudo, wiping a disk…).
+- No dangerous shortcuts (empty trash, lock screen, log out, force quit…), no clicking buttons or menu items with those names (Empty Trash / Recycle Bin, Shut Down, Log Out…), and no dangerous commands (wiping a disk…; sudo is only blocked where commands can run, such as terminals and editors).
 - Never types into password or verification-code fields; while the cursor is in one it also won't press character keys, Return or Delete, or paste (⌘V / Ctrl+V, Paste in a menu and on-screen buttons named "Paste" all count; keys for leaving the field — Tab, Esc, arrows — still work). It never fills bank-card fields on web pages. (In iPhone Mirroring, emulators and other picture-only scenes, and in Electron apps you installed yourself, SeeU can't tell what kind of field it is, so there this rule relies on the AI; in SeeU's background browser and the Electron apps it opens separately, only standard password inputs are recognised; a frame embedded from another site (common for payments and third-party sign-in) can't be looked into, so it is judged by the frame's own name and address, and one with a plain name is not recognised.)
 - No long-press in browsers: a long-press clicks by screen position, which would bypass the web allow list; things on a page are clicked by number only.
 - Windows only: never touches the Start menu or taskbar search box (typing a program name there and pressing Enter runs it); in the File Explorer address bar, only the path of an existing folder is typed; nothing at all while the screen is locked.
@@ -246,7 +245,7 @@ The "Safety rules", "Good to know" and "Troubleshooting" sections below match th
 
 **Borrowing your mouse:**
 
-- Your real mouse is borrowed for a few seconds only for steps that can't be done in the background (like dragging): it waits until you stop, restores everything afterwards, and shows a notice. This is on by default (you're notified before it borrows); to change it, tell the AI "set borrow-mouse to off" (never borrow) or "to ask" (ask every time), or run `python3 -m seeu set borrow-mouse off` or `ask` yourself.
+- Your real mouse is borrowed for a few seconds only for steps that can't be done in the background (like most dragging): it waits until you stop, restores everything afterwards, and shows a notice. This is on by default (you're notified before it borrows); to change it, tell the AI "set borrow-mouse to off" (never borrow) or "to ask" (ask every time), or run `python3 -m seeu set borrow-mouse off` or `ask` yourself.
 <!-- /sync:safety -->
 
 <!-- sync:notes -->
@@ -254,9 +253,11 @@ The "Safety rules", "Good to know" and "Troubleshooting" sections below match th
 
 - SeeU keeps its state and logs in `~/.seeu` (on Windows, `C:\Users\<your user name>\.seeu`); set the `SEEU_HOME` environment variable to move them (the website allow list and the extension relay don't move and always stay in `~/.seeu/seeu_web`: the extension relay for Chromium-based browsers, and the website allow list, which on the Mac is also shared with Safari).
 - SeeU may take screenshots and read on-screen text while judging and deciding, and these are sent to the AI provider you're using as part of the conversation. That's between you and your model provider, outside what SeeU can control.
+- I See (I-know-the-risks mode): when it's on, SeeU no longer stops to ask you midway and also works on sites outside the allow list, then gives you a report at the end; you take on the risks. It's off by default and only you can turn it on, with the I See button on the floating window — the AI won't turn it on for you. See "I See · I-know-the-risks mode" in "What is SeeU".
 
 **Mac only:**
 
+- Chrome pages: if you'd rather not turn on Chrome's "Allow JavaScript from Apple Events", install SeeU's Chrome extension instead (it only works on sites you've authorized in Chrome and added to the allow list). Tell the AI "install SeeU's Chrome extension" (or run `python3 -m seeu.web.install` yourself), then load it once on Chrome's extensions page as it explains.
 - Background clicking in iPhone Mirroring uses private macOS interfaces and may stop working after a system update. If that happens, SeeU borrows your mouse to carry on by default (it waits until you stop, shows a notice and restores everything afterwards) — it won't just take over your mouse. If you don't want the "borrow-mouse" setting on by default, you can change the setting (once it's off, some scenarios that must use the system mouse will get completely stuck!)
 
 **Windows only:**
@@ -284,17 +285,17 @@ The "Safety rules", "Good to know" and "Troubleshooting" sections below match th
 
 ### Extra notes
 
-- **Pop-up panels**: while you have "Apps" or "Spotlight" open (the only two that a background click would close), SeeU waits up to 15 seconds before clicking so you can finish; Notification Center and Control Center don't need the wait. If the wait times out it clicks anyway and saves a screenshot of the panel on your Mac, so you can check afterwards which one it was.
+- **Pop-up panels**: while you have "Apps" or "Spotlight" open (the only two that a background click would close), SeeU waits up to 15 seconds before clicking so you can finish; Notification Center and Control Center don't need the wait. When it starts waiting it saves a screenshot of the panel on your Mac, so you can check afterwards which one it was; if the wait times out it clicks anyway.
 - **Pop-up panels in iPhone Mirroring** (such as pop-up lists in mini programs inside an app): after one background click, the panel may stop scrolling. SeeU handles this automatically: on the first scroll after a click it compares the screen, and **only if it really didn't scroll does it add a small drag** (landing on blank space in the list, so nothing gets clicked by mistake).
 - **No typing while the Mac is locked**: SeeU never types while the screen is locked (a safety design, not a failure to type); clicks still work. If the display is off but not locked, typing works as usual. For scheduled tasks, we suggest checking for a locked screen first and skipping if it's locked.
 - **Two more safety details**: other AI apps can be operated (SeeU only stays away from the program that's running it, recognized by where the program really lives, so it still knows it even if it renamed its process; it also won't open other AI clients for you); SeeU never clicks its own floating window buttons either, so the AI can't turn on I See for itself.
-- **Device performance**: on very old devices or chips, SeeU can sometimes be fairly slow; running it in a virtual machine on an old computer stacks the two and was clearly slower in testing (whether the network also plays a part isn't clear yet).
+- **Device performance**: on very old devices or chips, SeeU can sometimes be fairly slow; running it in a virtual machine on an old computer stacks the two and is clearly slower (whether the network also plays a part isn't clear yet).
 
 ## Little things worth trying
 - Give SeeU a desktop of its own: put the apps it works on in the background there, work on another desktop yourself, and follow its progress in the floating window.
 
 ## Known open issues
-- After stealth Safari is called out, it may keep grabbing the keyboard: the cause isn't known yet and it didn't reproduce in retests. It now stops and records the scene as soon as it's called out; if you run into it, please send the recorded scene with your report.
+- After stealth Safari is called out, it may keep grabbing the keyboard: the cause isn't known yet. It now stops and records the scene as soon as it's called out; if you run into it, please send the recorded scene with your report.
 - Other pop-up panels in some apps in iPhone Mirroring may also stop scrolling: most likely the same cause as "Pop-up panels in iPhone Mirroring" above, not yet tested one by one.
 - Apps that draw their own interface, like WeChat for Mac 4.x (not built with web tech, no debugging port), haven't been tested yet.
 

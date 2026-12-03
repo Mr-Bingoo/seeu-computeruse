@@ -116,7 +116,8 @@ TOOLS = [
     _tool("seeu_windows", "List the open windows: program name, window number and title, and which ones SeeU won't touch.", {}, ()),
     _tool("seeu_see", "Look at a window (or a web page with tab). Returns a numbered list of its buttons, fields, links, tabs… "
           "and a screenshot.",
-          {"app": APP, "tab": TAB, "screenshot": {"type": "boolean", "description": "Include the screenshot (default true)"}}, ()),
+          {"app": APP, "tab": TAB, "screenshot": {"type": "boolean", "description": "Include the screenshot (default true)"},
+           "why": WHY}, ()),       # (北京):跟 Mac / Windows 一样收 why
     _tool("seeu_tap", "Click once: target = a number from the seeu_see list (most reliable; SeeU presses the control itself in "
           "the background), or px, py = a pixel on the latest screenshot (borrows the real mouse briefly, per the setting).",
           {"app": APP, "tab": TAB, "target": TARGET, "px": PX, "py": PY, "why": WHY, "allow_real": ALLOW}, ()),
@@ -1064,6 +1065,11 @@ def _wire(out):
 
 
 def main():
+    try:                                # 后台把会用到的模块一次载入,服务开着时 SeeU 被更新也不会新旧混用(见 preload.py)
+        from seeu import preload
+        preload.start("seeu.linux.mcp_server", log=lambda s: print(s, file=sys.stderr, flush=True))
+    except Exception:   # noqa: BLE001
+        pass
     try:                                # 插件版先把设置文件定下来(第一次从纸条记的老 git 版抄),再写新纸条
         from seeu.where import settings_file
         settings_file()

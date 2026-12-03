@@ -8,6 +8,9 @@ import re
 
 # (中文片段, 英文)。顺序无所谓,用的时候按中文长度从长到短换。
 PHRASES = [
+    # ——
+    ('按了对应的菜单项,但 App 迟迟没回话(多半弹了对话框或正忙),动作可能已经生效;没有再发一次按键(免得做两遍)。先 see 看一眼',
+     "Pressed the matching menu item, but the app didn't respond in time (it probably opened a dialog or is busy), so it may already have worked; SeeU didn't send the key press again (to avoid doing it twice). Call seeu_see first"),
     # —— (act.py 新句子;长句在前)
     ('后台点了这个按钮,但画面几乎没变(它不支持辅助功能直接按下,有的按钮点了本来就没变化)。没有再借鼠标点一遍(免得点两次);先 see 看一眼:生效了就别再点,没生效再点一次,SeeU 会借鼠标点',
      "Clicked this button in the background, but the screen barely changed (it can't be pressed directly via Accessibility, and some buttons don't change anything visible). SeeU didn't click again with the mouse (to avoid a double click); call seeu_see: if it worked, don't click again; if not, tap once more and SeeU will use the mouse"),
@@ -77,6 +80,12 @@ PHRASES = [
     ("给了 tab,但这条路线指定不了标签页:键发给了浏览器窗口当前显示的那个标签页(不一定是 tab 指的那个),先 see 核对",
      "tab was given, but this route can't target a tab: the key went to the tab currently shown in the browser window (maybe not the one tab points to); check with seeu_see"),
     ("这个菜单项的快捷键是「", "This menu item's shortcut is “"),
+    ("这个快捷键 SeeU 是按菜单「", "SeeU did this shortcut through the menu item “"),
+    ("全选是 SeeU 直接把输入框里的文字设成选中做的(这个 App 在后台时 ⌘A 不生效)",
+     "SeeU selected all by setting the field's selection directly (⌘A doesn't work in this app while it's in the background)"),
+    ("全选是 SeeU 直接把输入框里的文字设成选中做的(这时菜单里的「全选」是灰的,⌘A 不生效)",
+     "SeeU selected all by setting the field's selection directly (Select All in the menu is greyed out right now, so ⌘A doesn't work)"),
+    ("」做的(效果相同,后台更可靠)", "” (same effect, more reliable in the background)"),
     ("」,是危险操作,SeeU 不点(这一步请你自己来)", "”, a dangerous action, so SeeU won't click it (please do this step yourself)"),
     ("写值没写进去,把光标放进这个输入框也没成功;SeeU 没打字,先 see 再点一下这个框重试",
      "Setting the value didn't work and putting the cursor into this field failed too; SeeU typed nothing. See first, then tap the field and try again"),
@@ -183,7 +192,7 @@ PHRASES = [
     ("打开时自己跳到了最前面,没能切回 ", " jumped to the front by itself when opening; couldn't switch back to "),
     ("开起来了,但还没看到它的窗口。等一两秒再 seeu_see 看看", " has started but no window is visible yet. Wait a second or two, then call seeu_see"),
     ("已在后台打开 ", "opened in the background: "), ("(没拉到前台)。接下来用 seeu_see 看它的画面", " (not brought to the front). Next, call seeu_see on it"),
-    ("(新版 macOS 英文界面里「辅助功能」叫 Device Control and Data Access)", "(Accessibility is called “Device Control and Data Access” in newer macOS)"),
+    ("(新版 macOS 里「辅助功能」叫「设备控制和数据访问」(英文 Device Control and Data Access),「屏幕与系统录音」叫「录屏与系统录音」)", "(Accessibility is called “Device Control and Data Access” in newer macOS)"),
     # —— 千问:input_guard 让路的原话没收录,只换了「操作」→「用户正在operating电脑」
     ("用户正在操作电脑(", "the user is using the computer ("), ("),停下交还给用户", "), stopping and handing control back to the user"),
     ("s 前有鼠标/键盘动静", "s ago there was mouse/keyboard activity"),
@@ -293,9 +302,9 @@ PHRASES = [
     ("后台打了,但浏览器画面核实不到(可能已经打进去)。", "Typed in the background, but the browser screen can't verify it (it may have gone in). "),
     ("先 see 看框里的字;网页填表用 seeu.web.type(App, 编号, 文字) 才能核实,别重打",
      "see what's in the field first; on web pages fill in with seeu.web.type(App, number, text) so it can be verified — don't retype"),
-    ("拖动只能借用户的鼠标(macOS 没有后台拖动),设置.json「借用鼠标」= 关,没做。要拖请用户自己拖,或请用户把设置改成开",
-     "Dragging needs the user's mouse (macOS has no background drag) and the borrow-mouse setting is off, so nothing was done. Ask the user to drag it themselves, or to turn the setting on"),
-    ("本进程没有辅助功能权限(系统设置 → 隐私与安全性 → 辅助功能;新版 macOS 英文界面里叫 Device Control and Data Access)",
+    ("拖动要借用户的鼠标(这个 App 后台拖不动;只有 iPhone 镜像能后台拖),设置.json「借用鼠标」= 关,没做。要拖请用户自己拖,或请用户把设置改成开",
+     "Dragging needs the user's mouse (this app can't be dragged in the background; only iPhone Mirroring can) and the borrow-mouse setting is off, so nothing was done. Ask the user to drag it themselves, or to turn the setting on"),
+    ("本进程没有辅助功能权限(系统设置 → 隐私与安全性 → 辅助功能;新版 macOS 里叫「设备控制和数据访问」,英文 Device Control and Data Access)",
      "this process has no Accessibility permission (System Settings → Privacy & Security → Accessibility; called “Device Control and Data Access” in newer macOS)"),
     ("写入后读回没看到新字(AXSelectedText 不生效),这个控件要走下一级", "the new text wasn't there after writing (AXSelectedText had no effect); this control needs the next method"),
     ("窗口上弹着对话框,目标被挡住,拒绝(先处理对话框)", "a dialog is open over the window and covers the target — refused (deal with the dialog first)"),
@@ -490,10 +499,10 @@ PHRASES = [
     ("打开 Chrome 开关", "Turn on the Chrome setting"),
     ("Chrome 菜单 查看 → 开发者 → 勾「允许 Apple 事件中的 JavaScript」", "Chrome menu View → Developer → check \"Allow JavaScript from Apple Events\""),
     ("给辅助功能授权", "Grant Accessibility"),
-    ("系统设置 → 隐私与安全性 → 辅助功能(新版 macOS 英文界面里叫 Device Control and Data Access) → 打开运行 SeeU 的程序(终端 / Claude)",
+    ("系统设置 → 隐私与安全性 → 辅助功能(新版 macOS 里叫「设备控制和数据访问」,英文 Device Control and Data Access) → 打开运行 SeeU 的程序(终端 / Claude)",
      "System Settings → Privacy & Security → Accessibility (called “Device Control and Data Access” in newer macOS) → turn on the program running SeeU (Terminal / Claude)"),
     ("给屏幕录制授权", "Grant Screen Recording"),
-    ("系统设置 → 隐私与安全性 → 屏幕与系统录音 → 打开运行 SeeU 的程序", "System Settings → Privacy & Security → Screen & System Audio Recording → turn on the program running SeeU"),
+    ("系统设置 → 隐私与安全性 → 屏幕与系统录音(新版 macOS 里叫「录屏与系统录音」) → 打开运行 SeeU 的程序", "System Settings → Privacy & Security → Screen & System Audio Recording → turn on the program running SeeU"),
     ("允许控制这个 App", "Allow controlling this app"),
     ("系统设置 → 隐私与安全性 → 自动化 → 在运行 SeeU 的程序下面勾上要控制的 App(Safari / Chrome / 备忘录…,每个 App 单独一项)",
      "System Settings → Privacy & Security → Automation → under the program running SeeU, check the apps to control (Safari / Chrome / Notes…, one entry each)"),
@@ -504,7 +513,8 @@ PHRASES = [
     ("抹盘", "erase a disk"), ("格式化磁盘", "format a disk"), ("fork 炸弹", "fork bomb"),
     # —— 路线名(route / tried)
     ("后台点击", "background click"), ("后台打字", "background typing"), ("后台滚动", "background scroll"),
-    ("后台长按", "background long-press"), ("后台按键", "background key"), ("后台菜单", "background menu"), ("辅助功能按下", "accessibility press"), ("真鼠标拖动", "real-mouse drag"),
+    ("后台长按", "background long-press"), ("前台打字", "foreground typing"),   # 原来只翻了后半截(「前台typing」)
+     ("后台按键", "background key"), ("后台菜单", "background menu"), ("辅助功能按下", "accessibility press"), ("辅助功能全选", "accessibility select-all"), ("真鼠标拖动", "real-mouse drag"),
     ("真鼠标", "real mouse"), ("调试端口", "debug port"), ("辅助功能", "accessibility"), ("插件", "extension"),
     ("开关", "AppleScript"), ("菜单", "menu"), ("已是基准", "already at base size"),
     ("后台菜单没调到基准大小;按设置没借真键盘", "background menu didn't reach the base size; real keyboard not borrowed per settings"),

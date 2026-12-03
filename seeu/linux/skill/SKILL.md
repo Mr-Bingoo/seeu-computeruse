@@ -11,12 +11,12 @@ description: Use SeeU to see and operate apps on the user's Linux desktop (GNOME
 
 ## 0. Tools or command line
 - **If you have SeeU tools (MCP is connected; their names contain `seeu_`, and some clients add a prefix, e.g. `mcp__seeu__seeu_see`), use only the tools**: `seeu_check`, `seeu_windows`, `seeu_see`,
-  `seeu_tap`, `seeu_type`, `seeu_press`, `seeu_scroll`, `seeu_long_press`, `seeu_menu`, `seeu_probe`, and for web pages `seeu_web_open`, `seeu_web_tabs`, `seeu_web_read`,
+  `seeu_tap`, `seeu_type`, `seeu_press`, `seeu_scroll`, `seeu_long_press`, `seeu_menu`, `seeu_probe`, `seeu_open_app` (open a program in the background — use it instead of starting programs yourself), and for web pages `seeu_web_open`, `seeu_web_tabs`, `seeu_web_read`,
   `seeu_allow_site`, `seeu_manage`. Give every action a one-sentence `why` (it shows on SeeU's status badge).
 - SeeU checks for a new version about once a day; when a result says a newer SeeU is out, tell the user. To turn the check off when the user asks: `seeu_manage` action=update_check value=off, with their reply as `user_said`.
 - **Only without those tools** use the command line (run from the folder that contains the `seeu` folder):
   `python3 -m seeu windows | see <App> | tap <App> <number> | type <App> "text" [--enter] [--at <number>] | press <App> return | scroll <App> -300 | long_press <App> <number> [--ms 1500] | drag <App> x1 y1 x2 y2`.
-  To connect the tools: `python3 -m seeu install claude` (or `codex` / `cursor` / `vscode`), then `python3 -m seeu 检查 --fix`;
+  To connect the tools: `python3 -m seeu install auto` (detects the AI client you are running in; or name it: `claude` / `codex` / `cursor` / `vscode` / `kilo`), then `python3 -m seeu check --fix`;
   missing system packages need sudo, so give the user the apt / dnf command it prints to run themselves. Last, the user logs out and back in once
   (that ends this conversation), then starts a new one.
 
@@ -54,9 +54,14 @@ action=show_browser (a normal window opens, the user signs in themselves), and a
 
 ## 4. Outcomes
 delivered = done and verified · unverified = done, check with seeu_see · ineffective = nothing changed, try once more with another
-target, then stop and tell the user · refused = safety rule, the screen is locked, a system dialog is open, the user is busy
-(code user_busy) or no permission (code need_grant): stop and pass the reason on · busy = another task is using the same window,
-SeeU browser or the borrowed mouse: wait a few seconds and retry · ask_user = see 2 · failed = call seeu_see first.
+target, then stop and tell the user · partial = only part of the text was typed (another window came to the front): seeu_see
+before going on · refused = safety rule, the screen is locked, a system dialog is open or no permission (code need_grant): stop
+and pass the reason on; with code user_busy the user is using the computer right now — pass on the reason, wait a moment, then
+retry · busy = another task is using the same window, SeeU browser or the borrowed mouse: wait a few seconds and retry ·
+ask_user = see 2 · failed = call seeu_see first · failed with code focus_moved = another task changed the app's focus after your
+last step: redo it passing `target` (the field's number) · failed with code stale = you waited in the queue and the window moved
+or changed: seeu_see again before tapping.
+With several sub-agents at once, always pass `target` to seeu_type: sub-agents share one SeeU task and are not queued against each other.
 
 ## 5. Off limits (SeeU blocks them; don't try to get around it)
 Terminals, the GNOME shell itself, Settings, password and key managers, admin password prompts (polkit), system permission dialogs,

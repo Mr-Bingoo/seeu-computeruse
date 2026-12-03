@@ -5,6 +5,8 @@
 > The diagrams show "what's there and how it flows"; the docs explain "why, and which pitfalls we hit". The diagrams are written in Mermaid: change a line of text and the diagram follows, and GitHub renders them directly.
 > Five kinds: ① overview (what it's made of) ② capability matrix (how far each scenario goes) ③ swimlane diagrams (for one step: who does what, how it decides, how it returns; one per action)
 > ④ state diagrams (which states it can be in and how it switches) ⑤ mind map (all features at a glance).
+> Permission names: "Accessibility" in the diagrams and tables is called "Device Control and Data Access" on newer macOS.
+>
 > The diagrams only show SeeU's general approach; where a step was added because the author hit a problem in a real scenario, a short "Example:" paragraph under the diagram explains it.
 
 > 💡 Diagrams marked "Windows preview" or "Linux preview" are for those systems (one overview and one capability matrix each; swimlanes 3.6 and 3.7 are Windows, 3.8 and 3.9 are Linux); all the others show the Mac version. For how Windows and Linux differ, see the [README](../README.en.md).
@@ -103,7 +105,9 @@ Legend: ✅ background, no disturbance · ⚡ briefly borrows the front window o
 | Native apps (Notes…) | ✅ | ✅ | ✅ | ✅ | ✅ (opening a specific note flashes briefly) | Accessibility; control of that app when AppleScript is used |
 | Emulators (e.g. BlueStacks) | ✅ text recognition | ✅ background click (private interface) | ✅ | ✅ | ❌ (window must be there) | Accessibility, Screen & System Audio Recording |
 | iPhone Mirroring | ✅ text recognition | ✅ background click (private interface) | ✅ | ✅ (adds a small drag when stuck) | ❌ (window must be there, any size) | Accessibility, Screen & System Audio Recording |
-| Dragging (any scenario) | — | ⚡ borrows the real mouse | — | — | — | Same as above |
+| Dragging (not in browsers) | — | ✅ iPhone Mirroring tries the background first (private interface); ⚡ borrows the real mouse if that fails, and in other scenarios | — | — | — | Same as above |
+
+Dragging (same on all three systems): never in browsers (it works by screen position, which would bypass the allow list); the tools for the AI have no drag, it can only be called from Python or the command line.
 
 Every scenario goes through the safety rules first: Terminal, system permission prompts, the Privacy & Security part of System Settings, password apps (Keychain, Passwords, 1Password and so on), the AI client running SeeU itself (such as Claude or Codex), SeeU's own floating window buttons (so the AI can't turn on I See for itself), and dangerous shortcuts / commands / menu items are all blocked; password, verification-code and bank card fields are never touched. When opening apps in the background (a tool that only exists in clients such as Qwen, DeepSeek, Kimi, ZCode, Doubao and WorkBuddy), terminals, script apps, password apps, System Settings, browsers, other AI clients and remote-access apps are never opened.
 
@@ -119,7 +123,7 @@ For emulators we suggest ADB first (Android's official debugging tool, a public 
 | Chrome / Edge pages (background browser) | ✅ | ✅ | ✅ | ✅ | ✅ never shows a window; shown only when you need to sign in yourself | None; only sites on the allow list |
 | Your own Chrome or Electron apps (e.g. VS Code) | ✅ reads controls | ✅ background click | ✅ the input field must be named first | ✅ | ❌ when the window is covered, clicks don't reach the page (use the background browser for web pages) | None |
 | Emulators, custom-drawn apps | ✅ text recognition | ✅ background click | ✅ | ✅ | ❌ (window must be there, not minimized) | None; OCR needs a Windows text-recognition language pack |
-| Dragging (any scenario) | — | ✅ background first; ⚡ borrows the real mouse if that fails | — | — | — | — |
+| Dragging (not in browsers) | — | ✅ background first; ⚡ borrows the real mouse if that fails | — | — | — | — |
 
 Three more things on Windows: windows running as administrator can't be touched (a Windows rule); when a window is on another virtual desktop, SeeU won't borrow your mouse or switch you over; when the picture can't be trusted (window covered, machine busy, another desktop), it won't click by a position on the screenshot, but clicks the control instead or asks the AI to look again.
 
@@ -132,7 +136,7 @@ Three more things on Windows: windows running as administrator can't be touched 
 | VS Code and other web-technology apps | ✅ reads controls (start VS Code with the accessibility flag) | ✅ acts on the control | ⚡ borrows the keyboard for a few seconds | ⚡ borrows the mouse | ❌ to borrow the keyboard or mouse the window must be on the current workspace, not minimized | Accessibility master switch, started with ACCESSIBILITY_ENABLED=1, remote-control permission |
 | Your own browser (Firefox, Chrome…) | ✅ look only | ❌ | ❌ | ❌ | — | Not touched: it would bypass the allow list and carries your logins; web pages go through the background browser |
 | Emulators, custom-drawn apps | ✅ text recognition (needs Tesseract) | ⚡ borrows the real mouse | ⚡ borrows the keyboard | ⚡ borrows the mouse | ❌ (window must be visible) | Screenshot and remote-control permissions |
-| Long-press, dragging (any scenario) | — | ⚡ borrows the real mouse | — | — | — | Remote-control permission |
+| Long-press, dragging (not in browsers) | — | ⚡ borrows the real mouse | — | — | — | Remote-control permission |
 
 More things on Linux: only GNOME 45 or later is supported (Wayland recommended), and after SeeU's GNOME extension is installed or updated you need to log out and back in once; nothing happens while the screen is locked, and SeeU won't borrow your mouse or keyboard while a system dialog (password, authorization) is open; when clicking by screen position, it won't click if that point is covered by another window.
 
@@ -179,6 +183,7 @@ sequenceDiagram
       E-->>AI: unverified<br/>(the button's response counts, no re-press with the real mouse,<br/>so nothing is pressed twice, the AI looks first)
     else No effect
       E->>R: Route 2: background click<br/>(compare screenshots after the click,<br/>no change = record the scene, next route)
+      E->>E: Two checks before borrowing the mouse:<br/>a text field with the cursor already in it → delivered<br/>a button that can't be "pressed", no visible change<br/>→ unverified, the AI looks first
       E->>R: Route 3: borrow the real mouse
       R->>S: May I borrow it?
       loop You're typing,<br/>or kept using the mouse/keyboard<br/>for more than about 1.5 s (with a limit)
@@ -214,7 +219,7 @@ Fallback: after 60 s idle it shrinks to the badge, then fades after another 60 s
 **Several tasks at once**
 
 - What SeeU does:
-  - Only one task acts on the same app at a time (on Windows, the same window); after a step it keeps the app for a few seconds for its next step. The others queue for up to 30 seconds; if their turn doesn't come, the AI is told "busy, try again shortly" — nobody barges in. Several conversations in one AI client and different clients such as Claude and Codex all queue the same way.
+  - Only one task acts on the same app at a time (on Windows and Linux, the same window); after a step it keeps the app for a few seconds for its next step. The others queue for up to 30 seconds; if their turn doesn't come, the AI is told "busy, try again shortly" — nobody barges in. Several conversations in one AI client and different clients such as Claude and Codex all queue the same way.
   - Slow work such as typing a long passage keeps reporting "still working", so nobody cuts in; a step that was stopped because another task had just touched the app, so nothing was done, gives the app up right away.
   - If a click by position had to queue for more than 3 seconds and meanwhile the window moved or the picture near the click point changed, SeeU doesn't click and asks the AI to look again; if another task moved the focus in the same app, typing or a key press without a target field is skipped this time and the AI is asked to name the field (tapping the field and typing then happen in one go, with nobody in between).
   - Only one task borrows the real mouse at a time; the others queue. If a borrow had to wait, SeeU takes a fresh "before" picture after the wait, so a screen that changed by itself while waiting isn't mistaken for a successful click.
@@ -226,7 +231,7 @@ Fallback: after 60 s idle it shrinks to the badge, then fades after another 60 s
   - Give SeeU a desktop of its own and work on another one, so you don't get in each other's way;
   - Use background routes wherever possible (ADB first for emulators, SeeU's own copy for Electron apps); the fewer mouse borrows the better.
 
-Example: the author runs several automation projects at once (a phone app, an Android emulator, web form filling) and wrote a set of cross-project rules for them: who's using the mouse, who should give way, how scheduled tasks are staggered, how a crashed program's claim is taken over. The queue above is the smallest piece taken from those rules.
+Example: running several automation projects at once (a phone app, an Android emulator, web form filling) needs a set of cross-project rules: who's using the mouse, who should give way, how scheduled tasks are staggered, how a crashed program's claim is taken over. The queue above is the smallest piece taken from those rules.
 
 ### 3.2 Typing
 
@@ -287,7 +292,7 @@ sequenceDiagram
   E->>R: Is the private interface still there?
   alt No (changed by a system update)
     R-->>E: Unavailable
-    E->>S: Go straight to the real mouse<br/>(step aside + mouse queue,<br/>see 3.1)
+    E->>S: Click → go straight to the real mouse<br/>(step aside + mouse queue,<br/>see 3.1)<br/>Scroll → report failure right away
   else Yes
     E->>F: Card says "Clicking 'OK'"<br/>("…near" when next to the text)<br/>/ "Scrolling down"
     opt You have Apps<br/>or Spotlight open<br/>(a background click would close them)
@@ -311,10 +316,10 @@ sequenceDiagram
   end
 ```
 
-There's no background way to drag; it always borrows the real mouse (see 3.1).
+Dragging: in iPhone Mirroring SeeU drags in the background first (the same private interface — the author's phone-app gesture unlocks and panel flipping rely on it), and borrows the real mouse only if the screen doesn't change or the private interface is gone (see 3.1); in other Mac scenarios there's no background drag, so it borrows the real mouse right away. If it can't tell whether a drag worked, it doesn't drag a second time (gesture unlocks only allow a few wrong tries).
 
 Example: when the author used iPhone Mirroring on mini program pages inside an app (web pages embedded in the app), they found that after one background click, pop-up panels stopped scrolling; the "small drag" above was added for that, landing on blank space in the list so nothing gets clicked by mistake.
-The author's own automation also needs the mirroring window fixed at 391×859, so it turns on the "fixed size" switch (`SEEU_BASELINE=1`); SeeU doesn't pin the size by default, and any window size works.
+When an automation needs the mirroring window fixed at 391×859, it can turn on the "fixed size" switch (`SEEU_BASELINE=1`); SeeU doesn't pin the size by default, and any window size works.
 
 ### 3.4 Stealth browser at work, then called out
 
@@ -366,8 +371,8 @@ sequenceDiagram
   AI->>E: Change some text in VS Code and save
   alt It's the copy you have open yourself
     E->>A: Can't connect to the debugging port, use the old way<br/>(Accessibility → background typing)
-    E->>A: Things like saving briefly borrow the front window<br/>(see stepping aside in 3.1)
-    E-->>AI: Success,<br/>noting "this step borrowed the front window"
+    E->>A: ⌘S and the like press the matching menu item<br/>(File → Save), done in the background
+    E-->>AI: Success,<br/>noting which menu item was pressed
   else Left to SeeU on its own
     alt SeeU's own copy is already running
       E->>C: Connect directly
@@ -442,10 +447,14 @@ sequenceDiagram
           loop You're moving the mouse or typing (waits about 3 s at most)
             S->>S: Wait until you stop
           end
-          F-->>U: Cursor keeps its color, " · borrowing focus" added to its name
-          E->>R: Step 2: borrow the front and press
-          R->>A: Front for about 0.03–0.2 s,<br/>then handed straight back
-          E-->>AI: Once pressed, the button's response counts<br/>(unverified if the screen didn't change,<br/>no going on to the real mouse)
+          alt Still in use after 3 s
+            E-->>AI: refused (user_busy)<br/>"You're using the computer, not borrowing the front"
+          else You stopped
+            F-->>U: Cursor keeps its color, " · borrowing focus" added to its name
+            E->>R: Step 2: borrow the front and press
+            R->>A: Front for about 0.03–0.2 s,<br/>then handed straight back
+            E-->>AI: Once pressed, the button's response counts<br/>(unverified if the screen didn't change,<br/>no going on to the real mouse)
+          end
         end
         E->>R: Step 3: borrow the real mouse<br/>(when it's not a button,<br/>or the press didn't work)
         R->>S: Are you using the computer?
@@ -645,7 +654,7 @@ stateDiagram-v2
   NotOpen --> Hidden: Launch in stealth (left alone if you have it open)
   Hidden --> Hidden: Read / click / type
   Hidden --> Out: You click the Dock icon or live view
-  Out --> Stopped: Noticed within about 0.24 s; window expands + toast + evidence
+  Out --> Stopped: Noticed within about 0.24 s, window expands + toast + evidence
   Stopped --> Stopped: Any further action refused (even if hidden again)
   Stopped --> Hidden: You run the one-command reopen (tabs as they were)
   Hidden --> NotOpen: Quit when done
@@ -705,7 +714,7 @@ stateDiagram-v2
   Off: Off
   On: On
   [*] --> Off
-  Off --> On: You click the floating window button yourself (SeeU never clicks its own; the AI won't turn it on for you) / you turn it on from the command line
+  Off --> On: You click the floating window button yourself (SeeU never clicks its own, and the AI won't turn it on for you) / you turn it on from the command line
   On --> Off: You turn it off
   On --> Off: Turns off automatically after 24 h by default (reminds you if the browser's extra permission is still on)
   state On {
@@ -723,7 +732,7 @@ stateDiagram-v2
   note right of Off
     When off, anything it can't do is reported straight away:
     where it's stuck, why, what to do
-    Web pages only; stepping aside, password fields and safety rules still apply when on
+    Web pages only · stepping aside, password fields and safety rules still apply when on
   end note
 ```
 
@@ -742,7 +751,7 @@ mindmap
       Click · long-press
       Type · keys · menus
       Scroll · unstick with a drag
-      Dragging borrows the mouse
+      Dragging: background in Mirroring · mouse elsewhere
     Six scenarios
       Safari
       Chrome and others
@@ -776,7 +785,7 @@ mindmap
     Who uses it
       Python programs
       AI · MCP plus Skill
-      One command for five, Claude, Codex and more
+      One command for Claude, Codex, Cursor and more
       Add WorkBuddy, Doubao, Qwen by hand
       AI adds it itself · DeepSeek, Kimi, ZCode and more
       Opens apps in the background · Qwen, DeepSeek and more

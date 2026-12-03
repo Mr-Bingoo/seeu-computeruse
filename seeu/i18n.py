@@ -112,7 +112,7 @@ TEXT = {
                  "  Codex:codex mcp add seeu -- uvx seeu-computeruse@latest\n"
                  "  Mac 上的 Claude(桌面版、Claude Code)请改用插件装:用 uvx 的话权限会记在「uv」这个通用工具上。\n"
                  "  其他客户端:{\"command\": \"uvx\", \"args\": [\"seeu-computeruse@latest\"]}\n"
-                 "  只支持 Mac / Windows(Linux 请照 README 用 git clone 装)。Mac 上接好后,在那家客户端里让 AI 调一次 seeu_check,它会说要给哪个程序打开辅助功能和屏幕与系统录音。",
+                 "  只支持 Mac / Windows(Linux 请照 README 用 git clone 装)。Mac 上接好后,在那家客户端里让 AI 调一次 seeu_check,它会说要给哪个程序打开辅助功能(新版 macOS 里叫「设备控制和数据访问」)和屏幕与系统录音(新版叫「录屏与系统录音」)。",
                  "This copy of SeeU was installed from PyPI, so there is no install command: add a local (STDIO) server in your AI client's "
                  "MCP settings with command uvx and argument seeu-computeruse@latest (install uv first: https://docs.astral.sh/uv/; if a desktop "
                  "client can't find uvx, use the full path that which uvx prints).\n"
@@ -152,7 +152,7 @@ TEXT = {
     "upd.new": ("有新版:{n} 个更新\n{log}", "New version available: {n} change(s)\n{log}"),
     "upd.done": ("✅ 更新好了:v{oldv} → v{newv}({old} → {new})", "✅ Updated: v{oldv} → v{newv} ({old} → {new})"),
     "upd.pull_fail": ("拉取新版失败,这次没更新(原因:{err})。", "Pulling the new version failed, nothing was updated ({err})."),
-    "upd.launcher": ("SeeU 小程序有改动,已经重新生成。⚠️ 系统会把它当成新程序:请到「系统设置 → 隐私与安全性」的「辅助功能」(新版 macOS 英文界面里叫 Device Control and Data Access)和「屏幕与系统录音」里,把 SeeU 关掉再打开一次。",
+    "upd.launcher": ("SeeU 小程序有改动,已经重新生成。⚠️ 系统会把它当成新程序:请到「系统设置 → 隐私与安全性」的「辅助功能」(新版 macOS 里叫「设备控制和数据访问」,英文 Device Control and Data Access)和「屏幕与系统录音」(新版叫「录屏与系统录音」)里,把 SeeU 关掉再打开一次。",
                      "The SeeU helper app changed and was rebuilt. ⚠️ macOS treats it as a new app: in System Settings → Privacy & Security, turn SeeU off and on again under Accessibility (called “Device Control and Data Access” in newer macOS) and Screen & System Audio Recording."),
     "upd.launcher_fail": ("SeeU 小程序有改动,但重新生成失败(原因:{err})。可以手动运行:sh {path}",
                           "The SeeU helper app changed but rebuilding it failed ({err}). You can run it yourself: sh {path}"),

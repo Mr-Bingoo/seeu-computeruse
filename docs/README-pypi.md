@@ -122,7 +122,7 @@ codex mcp add seeu -- uvx seeu-computeruse@latest
 
 **On a Mac, use the plugin above for Claude (desktop app and Claude Code)**, not uvx: there macOS would record the permissions on “uv”, a general tool (anything you run with uv later would get them), and SeeU's check warns you not to grant them. The uvx method suits clients such as Raycast, Cursor and VS Code, where the permissions go to the client itself.
 
-The first start downloads about 60 MB of dependencies and your client may time out, so run `uvx --from seeu-computeruse@latest seeu version` once in Terminal first. If a desktop client can't find `uvx`, set `command` to the full path that `which uvx` prints. On a Mac, also grant the permissions in "3. Check and grant permissions" below (ask the AI in your client to check SeeU; it tells you which app to grant). Linux can't use this method; use "By hand".
+The first start downloads dependencies (about 60 MB on a Mac) and your client may time out, so run `uvx --from seeu-computeruse@latest seeu version` once in Terminal first. If a desktop client can't find `uvx`, set `command` to the full path that `which uvx` prints. On a Mac, also grant the permissions in "3. Check and grant permissions" below (ask the AI in your client to check SeeU; it tells you which app to grant). Linux can't use this method; use "By hand".
 
 ### By hand
 
@@ -177,7 +177,7 @@ python3 -m seeu check             # shows what this computer is still missing an
 
 The Mac needs some permissions turned on (nothing to set up on Windows): on the Mac, ask the AI to "check what permissions SeeU is missing" (or run `python3 -m seeu check` yourself). It tells you which app to grant (your AI client, or the SeeU helper app); turn on **Accessibility** (called **Device Control and Data Access** in newer macOS) and **Screen & System Audio Recording** for it in System Settings → Privacy & Security. Once connected, when the AI runs the check, SeeU opens the settings page for whatever is missing (when you check in a terminal yourself, add `--open`); you flip the switch yourself. Quit the AI client completely and reopen it afterwards, or the new permissions won't take effect.
 
-SeeU's messages (check results, floating badge, prompts) are in Chinese by default. To switch to English, set the environment variable `SEEU_LANG=en`, or change `"语言"` (language) in SeeU's settings file `设置.json` to `"English"` (plugin install: `~/.seeu/设置.json`; git install: `seeu/设置.json` in the SeeU folder) (or `"自动"` to follow your system language).
+SeeU's messages (check results, floating badge, prompts) are in Chinese by default. To switch to English, set the environment variable `SEEU_LANG=en`, or change `"语言"` (language) in SeeU's settings file `设置.json` to `"English"` (plugin, uvx or pip install: `~/.seeu/设置.json`, which stays there even if you set `SEEU_HOME`; git install: `seeu/设置.json` in the SeeU folder) (or `"自动"` to follow your system language).
 
 Linux needs you to run `python3 -m seeu check --fix`. It installs SeeU's GNOME extension (it draws the floating badge and proxy cursor) and turns on the system's accessibility switch; while it runs, the system pops up two dialogs right away: click "Allow" for the screenshot one; for the remote desktop one, first turn on "Allow Remote Interaction", then click "Share" (SeeU only borrows the mouse and keyboard when the background can't do it). Afterwards, **log out and back in once**, then run `python3 -m seeu check` again; when everything is ✅ you're done. `--fix` doesn't install missing system packages — run the sudo command it shows you.
 
@@ -238,7 +238,7 @@ Different editions from the same maker (such as Kimi Code and Kimi Work, Doubao 
 **Hard-coded, the AI can't get around them:**
 
 - Never touches terminals, apps that run scripts directly (Script Editor, Automator, Shortcuts), the Privacy & Security pages of System Settings, system password / authorization dialogs, Keychain and password managers, or the AI client running SeeU itself (so the AI can't approve itself).
-- No dangerous shortcuts (empty trash, lock screen, log out, force quit…), no clicking buttons or menu items with those names (Empty Trash / Recycle Bin, Shut Down, Log Out…), and no dangerous commands (sudo, wiping a disk…).
+- No dangerous shortcuts (empty trash, lock screen, log out, force quit…), no clicking buttons or menu items with those names (Empty Trash / Recycle Bin, Shut Down, Log Out…), and no dangerous commands (wiping a disk…; sudo is only blocked where commands can run, such as terminals and editors).
 - Never types into password or verification-code fields; while the cursor is in one it also won't press character keys, Return or Delete, or paste (⌘V / Ctrl+V, Paste in a menu and on-screen buttons named "Paste" all count; keys for leaving the field — Tab, Esc, arrows — still work). It never fills bank-card fields on web pages. (In iPhone Mirroring, emulators and other picture-only scenes, and in Electron apps you installed yourself, SeeU can't tell what kind of field it is, so there this rule relies on the AI; in SeeU's background browser and the Electron apps it opens separately, only standard password inputs are recognised; a frame embedded from another site (common for payments and third-party sign-in) can't be looked into, so it is judged by the frame's own name and address, and one with a plain name is not recognised.)
 - No long-press in browsers: a long-press clicks by screen position, which would bypass the web allow list; things on a page are clicked by number only.
 - Windows only: never touches the Start menu or taskbar search box (typing a program name there and pressing Enter runs it); in the File Explorer address bar, only the path of an existing folder is typed; nothing at all while the screen is locked.
@@ -252,12 +252,14 @@ Different editions from the same maker (such as Kimi Code and Kimi Work, Doubao 
 
 **Borrowing your mouse:**
 
-- Your real mouse is borrowed for a few seconds only for steps that can't be done in the background (like dragging): it waits until you stop, restores everything afterwards, and shows a notice. This is on by default (you're notified before it borrows); to change it, tell the AI "set borrow-mouse to off" (never borrow) or "to ask" (ask every time), or run `python3 -m seeu set borrow-mouse off` or `ask` yourself.
+- Your real mouse is borrowed for a few seconds only for steps that can't be done in the background (like most dragging): it waits until you stop, restores everything afterwards, and shows a notice. This is on by default (you're notified before it borrows); to change it, tell the AI "set borrow-mouse to off" (never borrow) or "to ask" (ask every time), or run `python3 -m seeu set borrow-mouse off` or `ask` yourself.
 <!-- /sync:safety -->
 
 ## SeeU or built-in Computer Use?
 
-It's not either-or. SeeU works alongside the model to give you a better "CU" experience.
+**Computer Use is the official, packaged tool; SeeU is both a tool and an open capability.**
+
+It's not either-or — it's about working together and extending, so you get a better "Computer Use" experience!
 
 Almost every model maker is building stronger "AI operates the computer" abilities into their models. SeeU builds on those abilities and tries to do some scenarios better:
 
@@ -267,18 +269,21 @@ Almost every model maker is building stronger "AI operates the computer" abiliti
 4. **You know what it's doing**: a purple proxy cursor on the desktop, steps and a live view in the floating window, and you can stop it any time.
 5. **Tells you at key moments**: it alerts you when it needs to borrow your mouse or has to stop, and can light up the screen edges while it takes over or is in control (optional).
 6. **Picks its own strategy**: it chooses the approach for each situation; if it can't work in the background while you're using the mouse, it waits and gets out of your way!
-7. **Easy to start, not picky**: one-command setup, MCP and a skill, not tied to any one client.
+7. **Easy to start, not picky**: one-command setup; works with MCP, skills, several plugin marketplaces and many AI apps, without being tied to any one client.
 8. **Nothing bundled, nothing hidden**: no sign-up, no login, local permissions, logic you can read… use it if you like it, remove it with one command if you don't.
 9. **Open source, with firm limits**: what it may and may not do is hard-coded, not left to the AI's good judgment!
+10. **Your rules, your call**: which sites it may touch, whether it may borrow your mouse, whether it checks for updates — you decide.
 
 <!-- sync:notes -->
 ## Good to know
 
 - SeeU keeps its state and logs in `~/.seeu` (on Windows, `C:\Users\<your user name>\.seeu`); set the `SEEU_HOME` environment variable to move them (the website allow list and the extension relay don't move and always stay in `~/.seeu/seeu_web`: the extension relay for Chromium-based browsers, and the website allow list, which on the Mac is also shared with Safari).
 - SeeU may take screenshots and read on-screen text while judging and deciding, and these are sent to the AI provider you're using as part of the conversation. That's between you and your model provider, outside what SeeU can control.
+- I See (I-know-the-risks mode): when it's on, SeeU no longer stops to ask you midway and also works on sites outside the allow list, then gives you a report at the end; you take on the risks. It's off by default and only you can turn it on, with the I See button on the floating window — the AI won't turn it on for you. See "I See · I-know-the-risks mode" in "What is SeeU".
 
 **Mac only:**
 
+- Chrome pages: if you'd rather not turn on Chrome's "Allow JavaScript from Apple Events", install SeeU's Chrome extension instead (it only works on sites you've authorized in Chrome and added to the allow list). Tell the AI "install SeeU's Chrome extension" (or run `python3 -m seeu.web.install` yourself), then load it once on Chrome's extensions page as it explains.
 - Background clicking in iPhone Mirroring uses private macOS interfaces and may stop working after a system update. If that happens, SeeU borrows your mouse to carry on by default (it waits until you stop, shows a notice and restores everything afterwards) — it won't just take over your mouse. If you don't want the "borrow-mouse" setting on by default, you can change the setting (once it's off, some scenarios that must use the system mouse will get completely stuck!)
 
 **Windows only:**

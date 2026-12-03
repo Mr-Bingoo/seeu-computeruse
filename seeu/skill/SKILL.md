@@ -14,15 +14,12 @@ description: Use SeeU to see and operate apps on the user's Mac in the backgroun
 - **If you have SeeU tools (MCP is connected; their names contain `seeu_`, and some clients add a prefix, e.g. `mcp__seeu__seeu_see`), use only the tools**, not the command line. They map one to one:
   `check`→`seeu_check`, `probe`→`seeu_probe`, `see`→`seeu_see`, `tap`→`seeu_tap`, `type`→`seeu_type`, `scroll`→`seeu_scroll`, `press`→`seeu_press`,
   `menu`→`seeu_menu`, `home`/`open` (iPhone Mirroring)→`seeu_mirror_home`/`seeu_mirror_open`, web `seeu.web.open/tabs/read`→`seeu_web_open/tabs/read`,
-  `allow`→`seeu_allow_site`. Two more have no command of the same name: `seeu_long_press` (press and hold), `seeu_manage` (restart a hidden browser, borrow-mouse setting, automatic update check, Chrome extension, turn I See off).
+  `allow`→`seeu_allow_site`. Three more have no command of the same name: `seeu_long_press` (press and hold), `seeu_open_app` (open an app in the background, behind the user's window — use it instead of `open -a`), `seeu_manage` (restart a hidden browser, borrow-mouse setting, automatic update check, Chrome extension, turn I See off, show the website allow list `list_sites`, take a site off it `remove_site`).
   With the tools you can tap a pixel on the screenshot (`px`, `py`) and SeeU converts it; give every action a one-sentence `why`.
 - **Only without those tools** use the command line below (you need to be able to run commands). To connect the tools: if `/usr/bin/python3 -c "import Quartz, ScreenCaptureKit, cv2, numpy"` fails, first run `/usr/bin/python3 -m pip install --user --only-binary=:all: "pyobjc-core<12" "pyobjc-framework-Cocoa<12" "pyobjc-framework-Quartz<12" "pyobjc-framework-ScreenCaptureKit<12" "pyobjc-framework-CoreMedia<12" opencv-python-headless numpy`; then `python3 -m seeu install auto` (detects which AI client is running it; start a new conversation afterwards).
 
 ## 1. Before you start (first use in a conversation)
 1. **Check permissions**: `python3 -m seeu check`. It lists anything missing and how to enable it (`python3 -m seeu check --open` opens those settings pages); pass its message to the user word for word and wait for them to switch it on. Never click or change anything in System Settings yourself.
-2. **Before a full-screen screenshot**, check whether iPhone Mirroring is on the current desktop:
-   `python3 -c "from seeu_lib import mac_input as m; print(m.win_geo('iPhone Mirroring'))"` — only take a full-screen shot if it prints None.
-   SeeU's own `see` only captures the target window and is not affected.
 
 ## 2. Basic loop: look, act, look again
 ```bash
@@ -33,7 +30,7 @@ python3 -m seeu scroll <App> <dy> [dx]     # negative dy = down; on the iPhone h
 python3 -m seeu press <App> <key> [cmd shift …]
 python3 -m seeu menu <App> Menu Submenu …
 ```
-- **App not running**: `open -g -j -a <App>` launches it hidden (no focus change, no window shown); you launched it, so quit it when done (`osascript -e 'tell application "<App>" to quit'`).
+- **App not running**: with the tools, `seeu_open_app`; on the command line, `open -g -j -a <App>` launches it hidden (no focus change, no window shown); you launched it, so quit it when done (`osascript -e 'tell application "<App>" to quit'`).
   ⚠️ Apps read by screenshot + OCR (iPhone Mirroring, emulators) can't be captured while hidden (you get "app is hidden"); show it without taking focus:
   `osascript -e 'tell application "System Events" to set visible of process "<App>" to true'`.
 - **Unfamiliar app**: `python3 -m seeu probe <App>` first (read-only) — it tells you the engine, how many controls are readable, whether background screenshots work, and which route SeeU will take.
@@ -44,7 +41,7 @@ python3 -m seeu menu <App> Menu Submenu …
   **To append after existing text**: first `press <App> down cmd` (or `end cmd`) to move to the end, then `type`. 🔴 Never select all and retype the original (long or formatted documents lose content).
 - Long press, drag and web-specific actions are one line of Python (run from the same folder):
   `python3 -c "import seeu; print(seeu.long_press('iPhone Mirroring', 'Taobao', ms=1000))"` (not available in browsers — use `tap` by number there);
-  `seeu.drag(App, [(x1,y1),(x2,y2)])` **borrows the real mouse** (macOS has no background drag), following the borrow-mouse setting below.
+  `seeu.drag(App, [(x1,y1),(x2,y2)])`: in iPhone Mirroring it tries a background drag first; otherwise (and in other apps) it **borrows the real mouse**, following the borrow-mouse setting below.
 
 ## 3. By scenario
 | Scenario | How | Notes |
@@ -65,17 +62,18 @@ Every action prints one result line (in Python: `outcome` in the returned dict):
 | `ineffective` | Done, the screen didn't change | Try **once** more with a different target or wording |
 | `ask_user` | Needs to borrow the real mouse/keyboard and the setting says ask | Ask the user: just this once / allow for this session / refuse. In Python pass `allow="once"` or `allow="auto"` (MCP: `allow_real`) and repeat the step; if refused, stop |
 | `partial` | Only part of the text was typed | `see` what's in the field, then finish typing or clear and retype |
-| `refused` | Blocked by a safety rule or the allow list, or the target window is on another desktop (borrowing the mouse would switch the user there) | **Stop**, pass the reason line to the user, don't try to work around it (allow list: ask the user whether to add the site, see web pages above; other desktop: ask the user to switch there or move the window here, then `see` again) |
+| `refused` | Blocked by a safety rule or the allow list, or the target window is on another desktop (borrowing the mouse would switch the user there), or the user is using the computer right now (code `user_busy`) | **Stop**, pass the reason line to the user, don't try to work around it (allow list: ask the user whether to add the site, see web pages above; other desktop: ask the user to switch there or move the window here, then `see` again; `user_busy`: wait a moment for the user to stop, then retry) |
 | `failed` | Error | Read the error; if the target wasn't found, `see` first |
 | `busy` | Another task is using the same app and the wait ran out (several AI tasks at once) | Not blocked: wait a few seconds and retry, or do something else first; if it keeps happening, tell the user |
 
 With several AI tasks at once, a few results carry a `code` that says what to do next: `focus_moved` (another task changed the app's focus after your last step) → for typing, repeat with the field's number as target (SeeU taps it and types in one go); for a key press, tap the spot first, then press · `stale` (you waited in the queue and the window moved or changed) → `see` again before tapping · `wrong_window` (the focused field is in another window of the same app) → tap the field in the right window first · `no_reply` (the app didn't answer, it may be hung; nothing was pressed) → wait a few seconds, then `see` before trying again; if it keeps happening, tell the user the app may be hung (don't retry with just the app name) · `busy_after_try` (outcome `ineffective`: the background route already ran once, the real-mouse step couldn't get a turn) → `see` before repeating, it may already have worked.
+If you work with several sub-agents at once, always pass the field's number as target when typing: sub-agents share one SeeU task and are not queued against each other.
 The reason line has three parts — where it is stuck, why, what to do. Pass it to the user in plain language.
 
 ## 5. When stuck
 - **If the same step has no effect twice in a row, stop** and tell the user which step is stuck and what the screen looks like (with the screenshot path). Don't keep clicking.
 - The borrow-mouse setting decides what happens when a background action has no effect: **on (default)** — SeeU borrows the real mouse/keyboard for a few seconds; **ask** — you get `ask_user`, ask the user; **off** — you get `ineffective` with a reason. Before borrowing, a tap on a text field that didn't change the screen is checked: if the cursor is already in that field it counts as done.
-- While the user is using the mouse or keyboard, steps that borrow the real mouse wait for the user to stop (pauses after ~1.5 s of activity, resumes after 3 s idle). That's normal — don't rush the user. Change the setting with `python3 -m seeu set borrow-mouse on|ask|off` only when the user asks.
+- While the user is using the mouse or keyboard, steps that borrow the real mouse wait for the user to stop (pauses after ~1.5 s of activity, resumes after 3 s idle). That's normal — don't rush the user. Change the setting only when the user asks: `seeu_manage` with their reply as `user_said` (command line: `python3 -m seeu set borrow-mouse on|ask|off --user-said "…"`).
 - SeeU checks GitHub for a new version about once a day (only the version number, nothing about the user). When a result says a newer SeeU is out, tell the user and ask whether to update. If the user asks to turn the check off, use `seeu_manage` action=update_check value=off with their reply as `user_said` (or `python3 -m seeu set update-check off --user-said "…"`); suggest keeping it on, since they could miss bug-fix releases.
 - When something odd happens (typing lands elsewhere, the browser gets brought forward, the keyboard is taken), run `python3 -m seeu evidence --shot` to keep a record, then tell the user.
 
@@ -91,4 +89,4 @@ The reason line has three parts — where it is stuck, why, what to do. Pass it 
 - Say in plain language what you did and how it turned out, e.g. "Added a new note with 3 lines in Notes, verified." Don't paste `outcome` or route words.
 - When the user needs to act (grant a permission, click submit, look at the screen), ask for one thing at a time and say exactly where to click.
 - I See mode (relaxed limits) is turned on only by the user, with the I See button on the SeeU overlay; never turn it on yourself (`isee on` refuses when an AI client runs it). You may turn it off: `python3 -m seeu isee off`.
-- Don't hand the user Terminal commands. When SeeU's "what to do" names a command (restart a hidden browser, `set borrow-mouse`, `python3 -m seeu.web.install`, `allow` / `disallow <url>`; `allowed` just shows the list, no need to ask), ask the user in plain words and, if they agree, run it yourself (`allow` and `set borrow-mouse` need `--user-said "their reply"` when an AI runs them); then pass on only the steps that need their own clicks (e.g. loading the extension in Chrome, system permissions).
+- Don't hand the user Terminal commands. When SeeU's "what to do" names a command (restart a hidden browser, `set borrow-mouse`, `python3 -m seeu.web.install`, `allow` / `disallow <url>`; `allowed` just shows the list, no need to ask), ask the user in plain words and, if they agree, do it yourself — with the tools use `seeu_allow_site` / `seeu_manage` (the allow list: `list_sites` / `remove_site`); only without them run the command (`allow` and `set borrow-mouse` need `--user-said "their reply"` when an AI runs them); then pass on only the steps that need their own clicks (e.g. loading the extension in Chrome, system permissions).

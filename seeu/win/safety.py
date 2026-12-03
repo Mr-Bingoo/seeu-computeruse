@@ -194,11 +194,60 @@ BLOCKED_TEXT = [
     ("fork 炸弹", r"%0\s*\|\s*%0"),
 ]
 _TEXT_RES = [(n, re.compile(p, re.I)) for n, p in BLOCKED_TEXT]
+# (照 Mac / Linux):「用管理员权限运行」(sudo、-Verb RunAs、runas /)只在打进去就可能被执行的程序里拦;
+# 记事本、Word、聊天软件里写「sudo apt install …」放行。别的危险命令(下载后运行、删盘、格式化…)照旧哪里都拦
+CMD_ONLY = {"用管理员权限运行"}
+# 能执行命令的程序(按程序名去掉 .exe 比):编辑器 / IDE(内置终端)、笔记本、能跑命令的编辑器、启动器、SSH 客户端。
+# openapp._BLOCK 里的(终端、AI 客户端、远程协助、VS Code 系 IDE、启动器、虚拟机…)另外借用,这里只补它没有的
+CMD_EXE_RE = re.compile(r"jupyter|rstudio|positron|matlab|mathematica|wolfram|spyder|thonny|"
+                        r"emacs|gvim|\bn?vim\b|neovide|nvim-qt|sublime_text|\bsubl\b|notepad\+\+|"
+                        r"windsurf|\bkiro\b|zcode|qoder|codebuddy|lingma|opencode|cursor|codex|claude|"
+                        r"\bssh\b|plink|winscp|termius|wave|tabby|hyper|"
+                        r"everything|powertoys|flow\.?launcher|wox|listary|keypirinha|autohotkey|launchy|"
+                        r"vmware|virtualbox|vmconnect|mstsc|msrdc|"
+                        r"xcode|jetbrains|idea64|pycharm|webstorm|goland|clion|rider|phpstorm|rubymine|datagrip|"
+                        r"rustrover|studio64|fleet|\bzed\b|devenv|\bcode\b|code - insiders|vscodium|trae", re.I)
 
 
-def check_text(text):
+def can_run_cmd(win):
+    """这个窗口里打的字有没有可能被当命令执行(给 sudo 那条用)。win = window.info()。
+    没给 / 读不到程序名 → True(拿不准就拦);浏览器(网页里可能是网页终端、云主机控制台)→ True。"""
+    if not win:
+        return True
+    e = str(win.get("exe") or "").strip().lower()
+    if e in ("", "?"):
+        return True
+    try:
+        if why_not(win):
+            return True
+    except Exception:   # noqa: BLE001
+        return True
+    if win.get("class") in CONSOLE_CLASSES:
+        return True
+    stem = e[:-4] if e.endswith(".exe") else e
+    if CMD_EXE_RE.search(stem):
+        return True
+    try:
+        from seeu.win import openapp
+        if openapp._BROWSER.search(stem) or openapp._BROWSER_NAME.search(stem):
+            return True
+        for rx, _why in openapp._BLOCK:
+            if rx.search(stem) or rx.search(e) or rx.search("\\" + e):
+                return True
+    except Exception:   # noqa: BLE001
+        return True                     # 名单读不到 → 拿不准就拦
+    return False
+
+
+def check_text(text, cmd=True, win=None):
+    """cmd=False:目标确定不会执行命令,sudo 那条不拦。给了 win 就按程序判断(can_run_cmd);
+    什么都不给 = 照旧全拦(拿不准的调用方别传)。"""
     t = str(text or "")
+    if cmd and win is not None:
+        cmd = can_run_cmd(win)
     for name, rx in _TEXT_RES:
+        if not cmd and name in CMD_ONLY:
+            continue
         if rx.search(t):
             raise Refused(f"要打的字里有危险命令(「{name}」),SeeU 不打(这一步请你自己来)")
 

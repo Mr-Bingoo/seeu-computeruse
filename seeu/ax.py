@@ -413,7 +413,7 @@ def _canon_name(app):
 def app_element(name_or_pid):
     """按显示名 / bundle id / pid 找 App,返回 (AX 元素, pid)。"""
     if not trusted():
-        raise AXError("本进程没有辅助功能权限(系统设置 → 隐私与安全性 → 辅助功能;新版 macOS 英文界面里叫 Device Control and Data Access)")
+        raise AXError("本进程没有辅助功能权限(系统设置 → 隐私与安全性 → 辅助功能;新版 macOS 里叫「设备控制和数据访问」,英文 Device Control and Data Access)")
     pid = None
     if isinstance(name_or_pid, int) or str(name_or_pid).isdigit():
         pid = int(name_or_pid)

@@ -10,12 +10,12 @@ description: Use SeeU to see and operate apps on the user's Windows PC in the ba
 
 ## 0. Tools or command line
 - **If you have SeeU tools (MCP is connected; their names contain `seeu_`, and some clients add a prefix, e.g. `mcp__seeu__seeu_see`), use only the tools**: `seeu_check`, `seeu_windows`, `seeu_see`,
-  `seeu_tap`, `seeu_type`, `seeu_press`, `seeu_scroll`, `seeu_long_press`, `seeu_probe` (read-only check of an unfamiliar program), and for web pages `seeu_web_open`, `seeu_web_tabs`, `seeu_web_read`,
+  `seeu_tap`, `seeu_type`, `seeu_press`, `seeu_scroll`, `seeu_long_press`, `seeu_probe` (read-only check of an unfamiliar program), `seeu_open_app` (open a program in the background — use it instead of starting programs yourself), and for web pages `seeu_web_open`, `seeu_web_tabs`, `seeu_web_read`,
   `seeu_allow_site`, `seeu_manage`. You can tap a pixel on the screenshot (`px`, `py`); give every action a one-sentence `why`.
 - SeeU checks for a new version about once a day; when a result says a newer SeeU is out, tell the user. To turn the check off when the user asks: `seeu_manage` action=update_check value=off, with their reply as `user_said`.
 - **Only without those tools** use the command line (run from the folder that contains the `seeu` folder):
   `python -m seeu windows | see <App> | tap <App> <number> | type <App> "text" [--enter] [--at <number>] | press <App> <key> [ctrl|shift|alt] | scroll <App> -600 | longpress <App> <number> [ms] | drag <App> x1 y1 x2 y2 … | probe <App>`.
-  To connect the tools: `python -m pip install comtypes`, then `python -m seeu install auto` (detects the AI client you are running in; or name it: `install claude` / `codex` / `cursor` / `trae` / `vscode`), then start a new conversation (Codex, Cursor, Trae, VS Code: quit and reopen it).
+  To connect the tools: `python -m pip install comtypes`, then `python -m seeu install auto` (detects the AI client you are running in; or name it: `install claude` / `codex` / `cursor` / `trae` / `vscode` / `kilo`), then start a new conversation (Codex, Cursor, Trae, VS Code: quit and reopen it).
 
 ## 1. Basic loop: look, act, look again
 1. `seeu_check` once per conversation; `seeu_windows` to see what's open and what to call it (program name like `Notepad`, `chrome`,
@@ -26,11 +26,13 @@ description: Use SeeU to see and operate apps on the user's Windows PC in the ba
 
 ## 2. Outcomes
 delivered = done and verified · unverified = done, check with seeu_see · ineffective = nothing changed, try once more with another
-target, then stop and tell the user · partial = only part typed, look before retyping · refused = safety rule / user is busy: stop and
-pass the reason on · busy = another task is using the same window or the same SeeU browser (or borrowing the mouse) and the wait ran out: not blocked,
+target, then stop and tell the user · partial = only part typed, look before retyping · refused = safety rule: stop and
+pass the reason on; with code user_busy the user is using the computer right now — wait a moment, then retry · busy = another task is using the same window or the same SeeU browser (or borrowing the mouse) and the wait ran out: not blocked,
 wait a few seconds and retry or do something else first; if it keeps happening, tell the user · failed with code stale = you waited
-in the queue and the window moved or changed: seeu_see again before clicking · ask_user = the next fallback borrows the user's mouse/keyboard (or the foreground for ~0.2 s): ask
+in the queue and the window moved or changed: seeu_see again before clicking · failed with code focus_moved = another task
+changed the window's focus after your last step: redo it passing `target` (the field's number) · ask_user = the next fallback borrows the user's mouse/keyboard (or the foreground for ~0.2 s): ask
 "just this once / allow for this session / refuse", then repeat with `allow_real` = `once` / `auto`.
+With several sub-agents at once, always pass `target` to seeu_type / seeu_press: sub-agents share one SeeU task and are not queued against each other.
 
 ## 3. Off limits (SeeU blocks them; don't try to get around it)
 Command prompts, PowerShell, terminals, Registry Editor, Task Manager, password managers, Windows Security, credential prompts,

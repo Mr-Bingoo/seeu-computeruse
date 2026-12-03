@@ -1270,7 +1270,7 @@ def type(app, text, enter=False, at=None, allow=None):
     核实:读得回文字就看里面有没有打的字,读不回看画面。回车只在核实打进去后单独按。"""
     try:
         win = _win(app)
-        safety.check_text(text)
+        safety.check_text(text, win=win)     # sudo 那条按目标程序能不能执行命令判断(照 Mac)
     except safety.Refused as ex:
         return _refused(ex)
     h = win["hwnd"]

@@ -1,8 +1,8 @@
 # seeu-computeruse (launcher)
 
-A tiny launcher for **[SeeU](https://github.com/Mr-Bingoo/seeu-computeruse)** — background Computer Use for your Mac (Windows preview).
+A tiny launcher for **[SeeU](https://github.com/Mr-Bingoo/seeu-computeruse)** — background Computer Use for your Mac (Windows preview). Not for Linux: there, connect SeeU with `python3 -m seeu mcp` instead.
 
-Some AI apps only accept MCP servers started with `npx` (for example **Qwen / 千问** desktop 5.2+, on Mac and Windows). This package lets them start the SeeU you have already installed. It has no dependencies and downloads nothing else.
+Some AI apps and MCP marketplaces only accept MCP servers started with `npx` (for example **Qwen / 千问** desktop 5.2+, on Mac and Windows). This package lets them start the SeeU you have already installed. It has no dependencies and downloads nothing else.
 
 1. Install SeeU and [Node.js](https://nodejs.org) first (see the [README](https://github.com/Mr-Bingoo/seeu-computeruse/blob/main/README.en.md#install)), then run once: `python3 -m seeu install qianwen` (Windows: `python -m seeu install qianwen`).
 2. In the AI app, add an MCP server — name `seeu`, type STDIO, command:

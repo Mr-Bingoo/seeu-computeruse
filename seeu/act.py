@@ -16,7 +16,7 @@
   镜像点击:    后台点击 → 真鼠标
   打字:        后台 → 前台打字(拿桌面锁 + 让路 + 切到前台投给目标进程 + 还原前台;BlueStacks 不走,见 NO_FRONT_TYPING)
   长按/滚动:   后台
-  拖动:         直接真鼠标(macOS 没有后台拖动的路)
+  拖动:         iPhone 镜像先后台拖 → 真鼠标;别的 App 直接真鼠标
 命令行:python3 -m seeu see|tap|type|scroll|press|menu|base|home|open <App> ...
 镜像:默认不动窗口大小(钉 391×859 只是个别调用方要的,它们自己调尺寸);要每个进程第一次动作前自动钉,设 SEEU_BASELINE=1。
 """
@@ -3735,6 +3735,178 @@ TAB_IGNORED = "给了 tab,但这条路线指定不了标签页:键发给了浏�
 TAB_NOT_BROWSER = "给了 tab,但 tab 只对浏览器有用,这个 App 不是浏览器:没用上,键照常发给了这个 App"
 
 
+# 带 ⌘ 的快捷键先按「快捷键正好是它」的菜单项。
+#   DeepSeek Harness(网页壳)后台发 ⌘A 不全选(只有删除生效,只删了一个字)—— 网页壳 App 的 ⌘ 快捷键靠菜单栏接,
+#   后台发给进程的键盘事件进不了菜单。按菜单项是辅助功能直接按下,后台可用、能确认按到;菜单里没有这个快捷键就照旧发按键。
+#   只管:单个字符的键 + 带 ⌘、没指明窗口(菜单只作用于 App 的当前窗口)、不是浏览器 / 镜像 / 模拟器。SEEU_NO_MENU_KEY=1 关掉。
+MENU_KEY_CACHE_S = 60.0       # 一个 App 的「快捷键 → 菜单路径」记这么久
+MENU_KEY_MAX_ITEMS = 1500     # 一次最多看这么多个菜单项(防菜单巨大的 App 拖慢)
+MENU_KEY_DEPTH = 2            # 顶层菜单 + 一层子菜单(「格式 › 字体 › 粗体」这种)
+_MENU_KEYS = {}               # 进程号 → (时间, {(字符, 修饰位): 菜单路径})
+MENU_KEY_NOTE = "这个快捷键 SeeU 是按菜单「{path}」做的(效果相同,后台更可靠)"
+MENU_KEY_TIMEOUT = "按了对应的菜单项,但 App 迟迟没回话(多半弹了对话框或正忙),动作可能已经生效;没有再发一次按键(免得做两遍)。先 see 看一眼"
+_MOD_BITS = {"shift": 1, "alt": 2, "ctrl": 4}     # 跟 AXMenuItemCmdModifiers 一样(8 = 不带 ⌘)
+
+
+def _menu_key_bits(mods):
+    """press 的修饰键 → (带不带 ⌘, 菜单那套修饰位)。"""
+    from seeu import safety
+    m = set(safety.norm_mods(mods))
+    return "cmd" in m, sum(b for n, b in _MOD_BITS.items() if n in m)
+
+
+def _menu_shortcuts(pid):
+    """这个 App 菜单栏里「(小写字符, 修饰位) → 菜单路径(标题元组)」。跳过苹果菜单(第一个)。读不出返回 {}。纯读,不按。"""
+    now = time.time()
+    hit = _MENU_KEYS.get(pid)
+    if hit and now - hit[0] < MENU_KEY_CACHE_S:
+        return hit[1]
+    out, n = {}, [0]
+    try:
+        bar = ax.attr(ax.app_element(pid)[0], "AXMenuBar")
+    except Exception:   # noqa: BLE001
+        bar = None
+
+    def walk(box, path, depth):
+        items = ax.attr(box, "AXChildren") or []
+        if len(items) == 1 and ax.attr(items[0], "AXRole") == "AXMenu":
+            items = ax.attr(items[0], "AXChildren") or []
+        for it in items:
+            n[0] += 1
+            if n[0] > MENU_KEY_MAX_ITEMS:
+                return
+            title = str(ax.attr(it, "AXTitle") or "")
+            if not title:
+                continue
+            ch = str(ax.attr(it, "AXMenuItemCmdChar") or "")
+            if len(ch) == 1 and ch.isprintable() and not ch.isspace():
+                try:
+                    bits = int(ax.attr(it, "AXMenuItemCmdModifiers") or 0)
+                except (TypeError, ValueError):
+                    bits = 0
+                if not bits & 8:
+                    out.setdefault((ch.lower(), bits & 7), path + (title,))
+            if depth < MENU_KEY_DEPTH and ax.attr(it, "AXChildren"):
+                walk(it, path + (title,), depth + 1)
+
+    if bar is not None:
+        for top in (ax.attr(bar, "AXChildren") or [])[1:]:       # [0] 是苹果菜单(锁屏、关机、强制退出这些),不碰
+            t = str(ax.attr(top, "AXTitle") or "")
+            if t:
+                walk(top, (t,), 1)
+    _MENU_KEYS[pid] = (now, out)
+    return out
+
+
+def _press_via_menu(app, key, mods, check):
+    """能按对应菜单项就按,返回结果;不归这条路管 / 菜单里没有 / 菜单按之前就失败 → None(调用方照旧发按键)。
+    菜单已经按下去的(哪怕画面没变)不再退回发按键,免得 ⌘V 这类按两次。"""
+    from seeu import safety
+    if os.environ.get("SEEU_NO_MENU_KEY") == "1" or check is not None or _is_canvas(app):
+        return None
+    k = safety.norm_key(key)
+    has_cmd, bits = _menu_key_bits(mods)
+    if not has_cmd or len(k) != 1:
+        return None
+    try:
+        from seeu import web
+        if web.is_browser(web.canon(bg.split_target(app)[0])):
+            return None
+        path = _menu_shortcuts(_pid(app)).get((k.lower(), bits))
+    except Exception:   # noqa: BLE001
+        return None
+    if not path:
+        return None
+    r = menu(app, *path)
+    oc = r.get("outcome")
+    # 菜单项打开的是独占对话框 / App 正卡着时,按下去要等超时才返回 -25204(做不完),
+    #   但动作多半已经发生 → 不再退回发按键(免得同一个快捷键做两遍),报 unverified 让 AI 先看一眼
+    if oc == "failed" and any("-25204" in str(s) for _, s in (r.get("tried") or [])):
+        r.update(outcome="unverified", reason=MENU_KEY_TIMEOUT)
+    elif oc == "failed" and not any(str(s).startswith("delivered") or s == "unverified" for _, s in (r.get("tried") or [])):
+        _MENU_KEYS.pop(_pid(app), None)          # 菜单变了(灰了、没了):下次重新找,这次照旧发按键
+        return None
+    if oc == "ineffective":
+        r.update(outcome="unverified", reason=KEY_NO_CHANGE)
+    note = MENU_KEY_NOTE.format(path=" › ".join(path))
+    r["note"] = ((r.get("note") or "") + ";" + note).lstrip(";")
+    return r
+
+
+# DeepSeek 真机:网页壳 App 在后台时 ⌘A 走菜单、直接发键都不全选(菜单的全选只发给「有焦点的窗口」,App 不在前台时没有)。
+#   名单里的 App:打开它的辅助功能树(AXManualAccessibility),找有焦点的文本框,直接把选中范围写成全文,读回核对。
+#   🔴 名单要逐个真机核对再加:这个开关在 VS Code 上会弹「检测到读屏软件」、进读屏模式(这类 App 不开)。
+#   DeepSeek Harness 开过:没弹提示、窗口没多。SEEU_NO_AX_SELECT_ALL=1 关掉。
+AX_SELECT_ALL_APPS = {"com.deepseek.dsh"}
+AX_SELECT_ALL_WAIT_S = 2.5       # 开关写下去后,文本框出现在树里要 1~2 秒
+AX_SELECT_ALL_READBACK_S = 1.0   # 写完立刻读回可能还是旧值
+AX_SELECT_ALL_NOTE = "全选是 SeeU 直接把输入框里的文字设成选中做的(这个 App 在后台时 ⌘A 不生效)"
+# 文本编辑隐藏真机,用户「加上」:App 隐藏时没有当前窗口,「编辑 → 全选」是灰的、直接发 ⌘A 也不认。
+#   → 菜单那条路走不通时,原生 App 也直接设选中范围(fallback=True):不开 AXManualAccessibility(VS Code 会进读屏模式),
+#   找不到有焦点的文本框就算了;浏览器、画布类不走(照旧发键)。读回核对上才算 delivered。
+AX_SELECT_ALL_FALLBACK_NOTE = "全选是 SeeU 直接把输入框里的文字设成选中做的(这时菜单里的「全选」是灰的,⌘A 不生效)"
+_AX_SELALL_ON = set()            # 已经开过开关的进程号
+
+
+def _bundle_of(pid):
+    from AppKit import NSRunningApplication
+    ra = NSRunningApplication.runningApplicationWithProcessIdentifier_(pid)
+    return str(ra.bundleIdentifier() or "") if ra is not None else ""
+
+
+def _focused_text_el(app):
+    for e in ax.elements(app, include_menu=False):
+        if e["role"] in ax.TEXT_ROLES and ax.attr(e["el"], "AXFocused"):
+            return e["el"]
+    return None
+
+
+def _select_all_ax(app, key, mods, check, fallback=False):
+    """⌘A 在名单里的 App 上:直接设选中范围,核对过返回 delivered;不归这条路管 / 找不到框 / 没核对上 → None(照旧走菜单 / 发键)。
+    fallback=True:菜单那条路没走成时给所有原生 App 用(不看名单、不开辅助功能树开关、不等框出现)。"""
+    from seeu import safety
+    if os.environ.get("SEEU_NO_AX_SELECT_ALL") == "1" or check is not None:
+        return None
+    if safety.norm_key(key).lower() != "a" or set(safety.norm_mods(mods)) != {"cmd"}:
+        return None
+    try:
+        safety.check_app(app)              # 宿主 / 终端这些照旧由后面的正常流程拒绝
+        el, pid = ax.app_element(_pid(app))
+        if fallback:
+            from seeu import web
+            if web.is_browser(web.canon(bg.split_target(app)[0])) or _is_canvas(app):
+                return None
+        elif _bundle_of(pid) not in AX_SELECT_ALL_APPS:
+            return None
+        if not fallback and pid not in _AX_SELALL_ON:
+            try:
+                ax.set_attr(el, "AXManualAccessibility", True)
+            except Exception:   # noqa: BLE001
+                pass
+            _AX_SELALL_ON.add(pid)
+        t0 = time.time()
+        f = _focused_text_el(app)
+        while f is None and not fallback and time.time() - t0 < AX_SELECT_ALL_WAIT_S:
+            time.sleep(0.25)
+            f = _focused_text_el(app)
+        if f is None:
+            return None
+        n = len(ax.attr(f, "AXValue") or "")
+        ax.set_attr(f, "AXSelectedTextRange", ax._AX["AXValueCreate"](ax.kAXValueCFRangeType, (0, n)))
+        t0 = time.time()
+        while True:
+            got = ax._axvalue(ax.attr(f, "AXSelectedTextRange"), ["location", "length"])
+            if got and int(got[0]) == 0 and int(got[1]) == n:
+                break
+            if time.time() - t0 > AX_SELECT_ALL_READBACK_S:
+                return None
+            time.sleep(0.1)
+    except Exception:   # noqa: BLE001
+        return None
+    return dict(outcome="delivered", route="辅助功能全选", tried=[("辅助功能全选", "delivered")], png=None,
+                note=AX_SELECT_ALL_FALLBACK_NOTE if fallback else AX_SELECT_ALL_NOTE)
+
+
 def _press_native(app, key, *mods, window=None):
     """press 去掉调试端口那条路之后的部分(按键发给 App 的进程 / 窗口)。"""
     from seeu import safety
@@ -3765,6 +3937,15 @@ def _press_native(app, key, *mods, window=None):
                       f"焦点在浏览器自己的按钮「{name}」上(不在网页里),SeeU 不替你按回车 / 空格"
                       f"(这一步请你自己来;只想关掉弹窗可以按 Esc)")
             return dict(outcome="refused", route=None, tried=[], png=None, reason=reason)
+    sr = _select_all_ax(app, key, mods, check)      # 名单里的网页壳 App,⌘A 直接设选中范围
+    if sr:
+        return sr
+    mr = _press_via_menu(app, key, mods, check)      # ⌘ 快捷键先按对应菜单项(上面那些安全检查都过了才到这)
+    if mr:
+        return mr
+    sr = _select_all_ax(app, key, mods, check, fallback=True)   # 菜单灰了(App 隐藏)/ 没有全选菜单 → 直接设选中
+    if sr:
+        return sr
 
     def act():
         g = _geo(app, by_title=True) if check else _geo(app)
@@ -3868,7 +4049,9 @@ DRAG_SAME_PT = 5     # 起点终点相差几点以内算「同一处」(松手�
 
 
 def drag(app, pts, hold_ms=0, allow=None):
-    """拖动:macOS 没有后台拖动的路,直接走真鼠标。pts = 屏幕点列表。"""
+    """拖动。pts = 屏幕点列表。
+    iPhone 镜像先后台拖(bgclick.drag 私有接口;镜像里后台画手势解锁、翻面板 11 月起一直在用),
+    画面没变 / 私有接口失效再借真鼠标,跟 Windows 一样。别的 App 后台拖不动,照旧直接真鼠标。"""
     x0, y0 = pts[0]
     from seeu import web as _web
     if _web.is_browser(_web.canon(app)):     # 跟长按同一个口子(起点终点同一处的拖动就是按屏幕位置点一下,绕开允许名单)
@@ -3903,11 +4086,42 @@ def drag(app, pts, hold_ms=0, allow=None):
             mi.qdrag(pts, hold_ms=hold_ms)
         ig.guarded(x0, y0, ax.local_name(bg.split_target(app)[0]), do=do, check_modal=not inside)
         _cursor(app, "move", *pts[-1], mode="real", force=True)
+    r = None
+    if _bg_drag_ok(app):
+        rel = [_rel(app, x, y) for x, y in pts]
+
+        def bg_drag():
+            ab = [_abs(app, rx, ry) for rx, ry in rel]      # 按窗口当时位置换算(排队时窗口可能被挪)
+            _cursor(app, "move", *ab[0])
+            try:
+                bg.drag(app, ab, hold_ms=hold_ms)
+            finally:
+                _cursor(app, "move", *ab[-1])
+        r = _ladder(app, [("后台拖动", bg_drag)])
+        # 同点击:全是出错(私有接口失效)才算「后台走不通」;画面变了、拿不准、被拒都不再借真鼠标拖第二遍
+        broke = (r["outcome"] == "failed" and r["tried"] and all(str(t[1]).startswith("error:") for t in r["tried"]))
+        if r["outcome"] != "ineffective" and not broke:
+            return r
     if not real_allowed(allow):
+        if r is not None:          # 后台拖过了、没效果
+            if real_mode() == "ask":
+                return _ask_user(r, "ask.drag", app)
+            r["reason"] = NO_REAL_NOTE
+            return r
         r = dict(outcome="refused", route=None, tried=[], png=None,
-                 reason="拖动只能借用户的鼠标(macOS 没有后台拖动),设置.json「借用鼠标」= 关,没做。要拖请用户自己拖,或请用户把设置改成开")
+                 reason="拖动要借用户的鼠标(这个 App 后台拖不动;只有 iPhone 镜像能后台拖),设置.json「借用鼠标」= 关,没做。要拖请用户自己拖,或请用户把设置改成开")
         return _ask_user(r, "ask.drag", app) if real_mode() == "ask" else r
-    return _ladder(app, [("真鼠标拖动", _real_mouse(app, act, modal=lambda: (list(pts), None)))])
+    r2 = _ladder(app, [("真鼠标拖动", _real_mouse(app, act, modal=lambda: (list(pts), None)))])
+    if r is not None:
+        r2["tried"] = r["tried"] + r2["tried"]
+    return r2
+
+
+def _bg_drag_ok(app):
+    """这个 App 先试后台拖吗:只有 iPhone 镜像(bgclick.PRIME_APPS)。SEEU_NO_BG_DRAG=1 关掉(直接真鼠标,老做法)。"""
+    if os.environ.get("SEEU_NO_BG_DRAG") == "1":
+        return False
+    return bg.split_target(app)[0] in bg.PRIME_APPS
 
 
 # ---------------------------------------------------------------- 镜像固定动作(自带状态检查)
