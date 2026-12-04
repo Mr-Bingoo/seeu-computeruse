@@ -122,7 +122,8 @@ TOOLS = [
           "the background), or px, py = a pixel on the latest screenshot (borrows the real mouse briefly, per the setting).",
           {"app": APP, "tab": TAB, "target": TARGET, "px": PX, "py": PY, "why": WHY, "allow_real": ALLOW}, ()),
     _tool("seeu_type", "Type text into a field in the background and read it back. Pass target (the field's number). "
-          "enter=true confirms after the text is verified (single-line field: its confirm action; multi-line: a new line).",
+          "enter=true confirms after the text is verified (single-line field: its confirm action; multi-line: a new line). "
+          "For a web dropdown (select), text = the option to pick.",
           {"app": APP, "tab": TAB, "text": {"type": "string"}, "target": TARGET, "enter": {"type": "boolean"}, "why": WHY,
            "allow_real": ALLOW}, ("text",)),
     _tool("seeu_press", "Press a key: letters, digits, return, tab, escape, backspace, delete, space, arrows, home, end, "
@@ -943,18 +944,24 @@ def _show_step(name, a):
     """动手前悬浮标上写这一步(后台紫色;真借鼠标时 real.borrow 会换成橙色)。只是显示,出错不管。
     改用能点能拖的悬浮标(linux/floatwin.py,同 Windows _show_float);小插件老版本(没有 Float)退回老的右上角提示。"""
     step = STEP.get(name)
+    if name == "seeu_see":      # C:看画面也写 AI 的原因(没给就清空)
+        step = "读网页" if a.get("tab") else "看画面"
     if not step:
         return
     try:
         from seeu.linux import floatwin, real, shell
+        if name == "seeu_see" and (shell.api() < 3 or not floatwin._running()):
+            return                  # 看画面本来不拉起悬浮标;老小插件只有右上角提示,看画面不弹
         web = bool(a.get("tab") or name == "seeu_web_open")
         app = "Chromium" if web else str(a.get("app") or "")
         if name == "seeu_tap" and isinstance(a.get("target"), str) and a["target"].strip() and not a["target"].strip().isdigit():
             step = "点「%s」" % a["target"].strip()[:12]
         if shell.api() < 3:
             client = os.environ.get("SEEU_TASK_CLIENT") or "AI"
-            shell.badge(f"SeeU · {client} · {app[:24]}", f"{step}" + (f":{str(a.get('why'))[:60]}" if a.get("why") else ""),
-                        real.color("bg"), 8000)
+            from seeu.linux.lang import step_tx
+            # 只翻步骤名,AI 写的 why 照原话(Mac / Windows 卡片也不翻 why)
+            shell.badge(f"SeeU · {client} · {app[:24]}", step_tx(step) + (f":{str(a.get('why'))[:60]}" if a.get("why") else ""),
+                        real.color("bg"), 8000, raw=True)
             return
         try:
             from seeu import sched
@@ -962,7 +969,8 @@ def _show_step(name, a):
             floatwin.tint(sched.cursor_hex())
         except Exception:   # noqa: BLE001
             pass
-        floatwin.browser(app or "SeeU", step, note=str(a.get("why") or ""), web=web, wid=_float_wid(a, web))
+        floatwin.browser(app or "SeeU", step, note=str(a.get("why") or ""), web=web, wid=_float_wid(a, web),
+                         quiet=name == "seeu_see")
     except Exception:   # noqa: BLE001
         pass
 

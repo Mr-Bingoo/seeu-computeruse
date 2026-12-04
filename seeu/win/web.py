@@ -411,6 +411,36 @@ def _res(outcome, reason=None, **kw):
     return r
 
 
+def _keep_numbers(cur, browser, it=None, verify=False):
+    """同 Mac web._keep_numbers:勾选框点完重读同一页,控件和顺序一点没变就换上新清单(编号接着能用),
+    变了 / 读不了 / 网址变了就照旧作废。"""
+    tid = cur["tab"]["id"]
+    _last.pop(tid, None)
+    time.sleep(_mweb.KEEP_WAIT_S)          # 先等一下,再隔一会儿连读两次,两次都一样才保留
+    try:
+        _wait_loaded(_load(browser), tid, timeout=3.0)
+    except Exception:   # noqa: BLE001
+        pass
+    last = []
+    for k in range(2):
+        if k:
+            time.sleep(_mweb.KEEP_GAP_S)
+        try:
+            new = see(tid, browser)
+        except Exception:   # noqa: BLE001 —— 读不了就当变了
+            _last.pop(tid, None)
+            return False
+        rc = _mweb._recheck(cur["items"], new["items"], it, verify) if new.get("url") == cur.get("url") else "changed"
+        if rc in ("changed", "changed_unv"):   # 同 Mac _recheck(长得一样的项、别的项状态变了也作废)
+            _last.pop(tid, None)
+            return "unverified" if rc == "changed_unv" else False
+        last.append(rc)
+    v = _mweb._keep_verdict(None, last)      # 同 Mac:都没变 = 没勾上;最后一次没变 = 没法确认
+    if v == "unverified":
+        _last.pop(tid, None)
+    return v
+
+
 def tap(target, tab=None, browser="chrome"):
     d = _load(browser) or start(browser)
     cur, it = _pick(tab, target, browser)
@@ -420,7 +450,15 @@ def tap(target, tab=None, browser="chrome"):
     _last.pop(tid, None)
     if it.get("checked") is not None:
         ok = st.get("checked") != it["checked"] or it["role"] == "input:radio" and st.get("checked")
-        return _res("delivered" if ok else "ineffective", None if ok else "点了但勾选状态没变")
+        r = _res("delivered" if ok else "ineffective", None if ok else "点了但勾选状态没变")
+        k = _keep_numbers(cur, browser, it, not isinstance(st.get("checked"), bool)) if ok else False   # 没勾上不重读
+        if k == "untoggled":            # 回执没勾选状态(自定义框),重读发现其实没变
+            return _res("ineffective", "点了但勾选状态没变")
+        if k == "unverified":
+            return _res("unverified", _mweb.UNV_NOTE)
+        if k:
+            r["note"] = _mweb.KEEP_NOTE
+        return r
     time.sleep(0.6)
     _wait_loaded(d, tid)
     try:
@@ -444,8 +482,10 @@ def type(target, text, tab=None, browser="chrome", mode="replace", enter=False):
     st = _act(d, cur, it, "type", str(text), mode)
     _last.pop(cur["tab"]["id"], None)
     ok = _mweb._typed_ok(st, text)
-    r = _res("delivered" if ok else "ineffective", None if ok else "写完读回没看到这段字")
-    if enter:
+    r = _mweb._fuzzy_note(_res("delivered" if ok else "ineffective", None if ok else "写完读回没看到这段字"), st, text)
+    if enter and _mweb._is_select(it):    # 下拉框选完不按回车(可能弹出菜单或提交表单)
+        r["enter"] = "skipped"
+    elif enter:
         if ok:
             key("return", tab=cur["tab"]["id"], browser=browser)
             r["enter"] = "sent"

@@ -27,6 +27,7 @@
 import builtins
 import json
 import os
+import re
 import socket
 import time
 
@@ -208,7 +209,7 @@ def call(app, cmd, timeout=30, **args):
         s.close()
     rep = json.loads(buf.decode() or "{}")
     if not rep.get("ok"):
-        raise WebError(rep.get("error") or "插件没回话", rep.get("code") or "error")
+        raise WebError(_defang(rep.get("error"), 400) or "插件没回话", rep.get("code") or "error")   # 插件报错里可能有网页的字
     return rep.get("result")
 
 
@@ -652,6 +653,111 @@ TAP_RECHECK_N = 4           # 再读的次数上限
 TAP_RECHECK_GAP_S = 0.35
 
 
+KEEP_NOTE = "页面上的控件没变(只是勾选状态变了),原来的编号接着能用,不用先 see"
+KEEP_WAIT_S = 0.6           # 勾完先等这么久再重读(跟点普通按钮后等页面一样)
+KEEP_GAP_S = 0.4            # 两次重读之间隔多久
+
+
+RADIO_ROLES = ("input:radio", "radio", "menuitemradio")    # 单选:点完应是选着(已选着再点也算对)
+
+
+def _sig(items):
+    """清单的「样子」:每项的种类、名字、链接、框种类、提示字,按顺序。勾选状态、框里的值、在不在屏幕里不算。"""
+    return [(i.get("role"), i.get("text"), i.get("href"), i.get("secret"), i.get("hint")) for i in items]
+
+
+def _recheck(old, new, it=None, verify=False):
+    """勾完重读的清单跟原来比,回:
+    "same"(编号接着能用)/ "changed"(作废)/ "untoggled"(页面别处没变,只是这一项没勾上)/ "changed_unv"(作废,且这一项看着没变)。
+    作废:样子不同;有两个以上长得一样的可勾选项(行换了位置看不出,按旧编号会点到别的行);
+    除了刚点的这一项,别的项勾选状态也变了(「全选」这类)。作废的判断优先(先判没勾上会盖掉作废、AI 再点会点错行)。
+    verify:点完的回执里没有勾选状态(只有 aria-checked 的自定义框),拿重读到的这一项核对有没有真变。"""
+    so, sn = _sig(old), _sig(new)
+    if so != sn:
+        return "changed"
+    tid = (it or {}).get("id")
+    untog = False
+    if verify and it is not None:
+        nb = next((b for a, b in zip(old, new) if a.get("id") == tid), None)
+        now = (nb or {}).get("checked")
+        want = True if it.get("role") in RADIO_ROLES else (not it.get("checked"))
+        untog = now is not None and bool(now) != want
+    chk = [s for s, i in zip(so, old) if i.get("checked") is not None]
+    others = it is not None and any(a.get("id") != tid and a.get("checked") != b.get("checked") for a, b in zip(old, new))
+    if len(set(chk)) != len(chk) or others:
+        return "changed_unv" if untog else "changed"
+    return "untoggled" if untog else "same"
+
+
+def _keep_numbers(app, cur, it=None, verify=False):
+    """勾选框点完重读同一页;控件和顺序一点没变就换上新清单(编号接着能用),变了照旧作废。
+    原来每勾一个编号就作废,Gmail 连勾 16 封要 see → tap 来回 16 轮。读不了、换了页 / 标签、清单有一点不同都当变了。"""
+    _last.pop(app, None)
+    tb = cur.get("tab") or {}
+    if cur.get("route") == "调试端口":
+        arg = None if tb.get("active") else tb.get("id")
+    elif cur.get("route") == "插件":
+        arg = tb.get("id")                  # 插件的标签编号是整数,后台标签也能直接读
+    else:
+        arg = cur.get("asked_tab")          # 开关:see 带过 tab 才有;没带 = 当前标签。辅助功能没有标签
+    # 勾完立刻读可能还是旧样子(网页晚一两帧 / 防抖后才重画)→ 先等一下,再隔一会儿连读两次,
+    # 两次都跟原来一样才保留(有一次不同、读不了就作废)
+    time.sleep(KEEP_WAIT_S)
+    if cur.get("route") in ("开关", "调试端口") and tb.get("id") is not None:
+        try:
+            _loaded(app, cur["route"], tb["id"], timeout=3.0)
+        except Exception:   # noqa: BLE001
+            pass
+    last = []
+    for k in range(2):
+        if k:
+            time.sleep(KEEP_GAP_S)
+        try:
+            new = see(app, tab=arg)
+        except Exception:   # noqa: BLE001 —— 读不了就当变了(编号作废,跟原来一样)
+            _last.pop(app, None)
+            return False
+        same = (new.get("route") == cur.get("route") and new.get("url") == cur.get("url")
+                and (new.get("tab") or {}).get("id") == tb.get("id"))
+        rc = _recheck(cur["items"], new["items"], it, verify) if same else "changed"
+        if rc in ("changed", "changed_unv"):
+            _last.pop(app, None)
+            return "unverified" if rc == "changed_unv" else False
+        last.append(rc)
+    return _keep_verdict(app, last)
+
+
+def _keep_verdict(app, last):
+    """两次重读的结论(三系统共用):都 untoggled = 没勾上;最后一次 untoggled(先变后又变回)= 没法确认,编号作废;
+    最后一次 same = 编号接着能用(第一次没变是网页慢)。"""
+    if last == ["untoggled", "untoggled"]:
+        return "untoggled"
+    if last and last[-1] == "untoggled":
+        if app is not None:
+            _last.pop(app, None)
+        return "unverified"
+    return True
+
+
+UNV_NOTE = "点了,但重读时这一项看着没变(网页可能还在更新,或页面别处也变了);先 see 一次核对,别直接再点"
+
+
+def _checked_result(app, cur, route, ok, reason, it=None, **kw):
+    r = _result(route, "delivered" if ok else "ineffective", None if ok else reason, **kw)
+    if not ok:                  # 没勾上不重读,编号照旧作废
+        _last.pop(app, None)
+        return r
+    verify = not isinstance((kw.get("state") or {}).get("checked"), bool)   # 回执里没勾选状态 → 拿重读的核对
+    k = _keep_numbers(app, cur, it, verify)
+    if k == "untoggled":
+        return _result(route, "ineffective", reason, **kw)
+    if k == "unverified":
+        return _result(route, "unverified", UNV_NOTE, **kw)
+    if k:
+        r["note"] = KEEP_NOTE
+    return r
+
+
 @_guard
 def tap(app, target, tab=None):
     cur, it = _pick(app, target, tab)
@@ -661,7 +767,7 @@ def tap(app, target, tab=None):
         st = call(app, "act", tab=tid, i=it["id"] - 1, action="click")
         if it.get("checked") is not None:
             ok = st.get("checked") != it["checked"] or it["role"] == "input:radio" and st.get("checked")
-            return _result("插件", "delivered" if ok else "ineffective", None if ok else "点了但勾选状态没变", state=st)
+            return _checked_result(app, cur, "插件", ok, "点了但勾选状态没变", state=st, it=it)
         time.sleep(0.6)
         try:
             after = call(app, "read", tab=tid, max=20000)
@@ -678,7 +784,7 @@ def tap(app, target, tab=None):
         _last.pop(app, None)
         if it.get("checked") is not None:
             ok = st.get("checked") != it["checked"] or it["role"] == "input:radio" and st.get("checked")
-            return _result(rt, "delivered" if ok else "ineffective", None if ok else "点了但勾选状态没变", state=st)
+            return _checked_result(app, cur, rt, ok, "点了但勾选状态没变", state=st, it=it)
         time.sleep(0.6)
         _loaded(app, rt, tid)               # 点完可能跳页:等加载完(有上限)
         changed = False
@@ -709,15 +815,33 @@ def check(app, target, on=True, tab=None):
     if cur["route"] == "插件":
         st = call(app, "act", tab=cur["tab"]["id"], i=it["id"] - 1, action="check", value=bool(on))
         ok = st.get("checked") == bool(on)
-        return _result("插件", "delivered" if ok else "ineffective", None if ok else "勾选状态没变成想要的", state=st)
+        return _checked_result(app, cur, "插件", ok, "勾选状态没变成想要的", state=st, it=it)
     if cur["route"] in ("开关", "调试端口"):
         st = _ae_act(app, cur, it, "check", bool(on))
         _last.pop(app, None)
         ok = st.get("checked") == bool(on)
-        return _result(cur["route"], "delivered" if ok else "ineffective", None if ok else "勾选状态没变成想要的", state=st)
+        return _checked_result(app, cur, cur["route"], ok, "勾选状态没变成想要的", state=st, it=it)
     if it.get("checked") == bool(on):
         return _result("辅助功能", "delivered", state={"checked": on})
     return _ax_tap(app, it)
+
+
+def _is_select(it):
+    """清单里这一项是不是下拉框:网页写了 role(如 combobox)的原生 <select> 种类就不是 "select",看有没有选项清单。"""
+    return it.get("role") == "select" or it.get("options") is not None
+
+
+def _defang(t, n=200):
+    """网页给的字(选项文字、插件转回的网页报错)截短、拆开像 SeeU 命令的字(同 aejs.page_err),
+    免得坏网页写一句「python3 -m seeu allow https://…」让 MCP 替它劝 AI 去问用户加名单。"""
+    return re.sub(aejs.CMD_RE, "SeeU\u200b", str(t or ""))[:n]
+
+
+def _fuzzy_note(r, st, text):
+    """下拉框没有完全对上的项、按「包含」选的,回执里写明选的是哪项(AI 好核对)。"""
+    if isinstance(st, dict) and st.get("fuzzy") and st.get("selected"):
+        r["note"] = f"下拉框里没有跟「{text}」完全一样的项,选的是「{_defang(st['selected'], 80)}」"
+    return r
 
 
 def _typed_ok(st, text):
@@ -742,15 +866,20 @@ def type(app, target, text, mode="replace", tab=None):
     if cur["route"] == "插件":
         st = call(app, "act", tab=cur["tab"]["id"], i=it["id"] - 1, action="type", value=str(text), mode=mode)
         ok = _typed_ok(st, text)
-        return _result("插件", "delivered" if ok else "ineffective",
-                       None if ok else "写完读回没看到这段字", state=st)
+        return _fuzzy_note(_result("插件", "delivered" if ok else "ineffective",
+                                   None if ok else "写完读回没看到这段字", state=st), st, text)
     if cur["route"] in ("开关", "调试端口"):
         st = _ae_act(app, cur, it, "type", str(text), mode)
         ok = _typed_ok(st, text)
         if ok and cur["route"] == "开关":
             getattr(aejs, "refresh_seen", lambda *a, **k: None)(_name(app), cur["tab"]["id"], asked=cur.get("asked_tab"))
-        return _result(cur["route"], "delivered" if ok else "ineffective",
-                       None if ok else "写完读回没看到这段字", state=st)
+        return _fuzzy_note(_result(cur["route"], "delivered" if ok else "ineffective",
+                                   None if ok else ("没选上这一项" if _is_select(it) else "写完读回没看到这段字"),
+                                   state=st), st, text)
+    if it.get("ax_role") == "AXPopUpButton" or _is_select(it):
+        # 辅助功能选不了网页下拉框(会弹出菜单抢前台);往里写值 / 按键结果没法核实,宁可不做
+        return _result("辅助功能", "failed", "这是下拉框,网站不在 SeeU 名单里时选不了;"
+                       f"把这个网站加进名单后能直接按选项文字选(要用户同意),或请用户自己选「{text}」")
     return _ax_type(app, it, str(text), mode)
 
 
@@ -759,11 +888,15 @@ def select(app, target, option, tab=None):
     cur, it = _pick(app, target, tab)
     if cur["route"] in ("开关", "调试端口"):
         st = _ae_act(app, cur, it, "select", str(option))
-        return _result(cur["route"], "delivered", state=st)
-    if cur["route"] != "插件":
+        rt = cur["route"]
+    elif cur["route"] != "插件":
         raise WebError("辅助功能选不了网页下拉框(会弹出菜单抢前台)", "unsupported")
-    st = call(app, "act", tab=cur["tab"]["id"], i=it["id"] - 1, action="select", value=str(option))
-    return _result("插件", "delivered", state=st)
+    else:
+        st = call(app, "act", tab=cur["tab"]["id"], i=it["id"] - 1, action="select", value=str(option))
+        rt = "插件"
+    # 原来一律报 delivered;老插件不回 has 时照旧按值比(_typed_ok 的老路)
+    ok = _typed_ok(st, option) if isinstance(st.get("has"), bool) else True
+    return _fuzzy_note(_result(rt, "delivered" if ok else "ineffective", None if ok else "没选上这一项", state=st), st, option)
 
 
 def can_scroll(app, tab=None):
@@ -1019,6 +1152,7 @@ def _ax_see(app):
 
 def _ax_tap(app, it):
     from seeu import ax
+    cur0 = _last.get(app)
     before = it.get("checked")
     if it.get("ax_role") == "AXRadioButton" and before:
         return _result("辅助功能", "delivered", "本来就选着", state={"checked": True})
@@ -1030,32 +1164,28 @@ def _ax_tap(app, it):
     if before is not None:
         now = bool(ax.attr(it["el"], "AXValue"))
         ok = now != before or (it["ax_role"] == "AXRadioButton" and now)
-        _last.pop(app, None)
-        return _result("辅助功能", "delivered" if ok else "ineffective", None if ok else "按了但勾选状态没变",
-                       state={"checked": now})
+        if cur0 is None:
+            _last.pop(app, None)
+            return _result("辅助功能", "delivered" if ok else "ineffective", None if ok else "按了但勾选状态没变",
+                           state={"checked": now})
+        return _checked_result(app, cur0, "辅助功能", ok, "按了但勾选状态没变", state={"checked": now}, it=it)
     _last.pop(app, None)
     return _result("辅助功能", "unverified", "按下了(网页按钮没法直接核实,需要的话再 see 一次看页面)")
 
 
 def _ax_type(app, it, text, mode):
-    """先直接写值(读回核实),不行再聚焦 + 后台键盘(跟 seeu.type 同一条路)。两条都能进中文。"""
+    """先聚焦(读回核实)→ 直接写值(读回核实),不行再后台键盘(跟 seeu.type 同一条路)。两条都能进中文。
+    macOS 27.2 / Safari 27.2:网页框直接写 AXValue,字进的是「当前有焦点的那个框」,不一定是目标框
+    (mcpservers.org 投稿表单写简介,服务名也被改成简介)→ 必须先把焦点放进目标框、读回确认,再写值。"""
     from seeu import ax, bgkey as bk
     el = it["el"]
     old = str(ax.attr(el, "AXValue") or "")
     want = old + text if mode == "append" else text
     try:
-        ax.set_attr(el, "AXValue", want)
-        time.sleep(0.2)
-        if str(ax.attr(el, "AXValue") or "") == want:
-            _last.pop(app, None)
-            return _result("辅助功能", "delivered", state={"value": want})
-    except Exception:
-        pass
-    try:
         ax.set_attr(el, "AXFocused", True)
     except Exception:
         pass
-    # 原来不看焦点设没设上就往「当前焦点」里打,字可能进别的框(甚至密码框)→ 读回为真才打,打之前再查一遍密码框
+    # 原来不看焦点设没设上就往「当前焦点」里打,字可能进别的框(甚至密码框)→ 读回为真才写 / 打
     focused = False
     for _ in range(4):
         time.sleep(0.2)
@@ -1064,7 +1194,15 @@ def _ax_type(app, it, text, mode):
             break
     if not focused:
         _last.pop(app, None)
-        return _result("辅助功能", "failed", "写值没写进去,把光标放进这个输入框也没成功;SeeU 没打字,先 see 再点一下这个框重试")
+        return _result("辅助功能", "failed", "把光标放进这个输入框没成功;SeeU 没写字(免得写进别的框),先 see 再点一下这个框重试")
+    try:
+        ax.set_attr(el, "AXValue", want)
+        time.sleep(0.2)
+        if str(ax.attr(el, "AXValue") or "") == want:
+            _last.pop(app, None)
+            return _result("辅助功能", "delivered", state={"value": want})
+    except Exception:
+        pass
     if ax.attr(el, "AXRole") == "AXSecureTextField" or ax.attr(el, "AXSubrole") == "AXSecureTextField":
         return _result("辅助功能", "refused", "这是密码框,SeeU 不往里打字(这一步请你自己来)")
     try:
@@ -1074,6 +1212,21 @@ def _ax_type(app, it, text, mode):
         blk = None
     if blk:
         return _result("辅助功能", "refused", blk["reason"])
+    if ax.attr(el, "AXFocused") is not True:    # 写值没成、要改用键盘补打前,光标得还在这个框里
+        _last.pop(app, None)
+        return _result("辅助功能", "failed", "把光标放进这个输入框没成功;SeeU 没写字(免得写进别的框),先 see 再点一下这个框重试")
+    # 写值偶尔晚一拍才生效,读回没对上就键盘补打,结果字叠了一遍(「第二第二段」)→ 补打前再读一次:
+    # 已经对了就算成;框里已有别的字(键盘只能接着打、清不掉)就停手说清,不往上叠
+    time.sleep(0.3)
+    now = str(ax.attr(el, "AXValue") or "")
+    if now == want:
+        _last.pop(app, None)
+        return _result("辅助功能", "delivered", state={"value": want})
+    blank = not re.sub(r"[\s\u200b\u200c\u200d\ufeff]", "", now)     # 空的富文本框读出来可能是换行 / 零宽字符
+    if (now != old) if mode == "append" else not blank:    # 追加:框里得还是原来的字;替换:框得是空的(键盘清不掉旧字)
+        _last.pop(app, None)
+        return _result("辅助功能", "failed", "这个框里现在是「%s」,跟要写的对不上;SeeU 没再往里补打(免得字叠在一起),"
+                       "先 see 看看,需要的话请用户清空这一格" % now[:40], state={"value": now})
     bk.type_to(_name(app), text, enter=False)
     time.sleep(0.5)
     got = str(ax.attr(el, "AXValue") or "")

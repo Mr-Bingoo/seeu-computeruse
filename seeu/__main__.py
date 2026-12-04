@@ -42,7 +42,7 @@ def _ai_gate(args, what):
     try:
         if sys.platform.startswith("linux"):     # Linux 上 seeu_lib.cursor_overlay 起不来(Mac 专用),原来什么都不弹
             from seeu.linux import shell as _lsh
-            _lsh.toast(f"SeeU · " + (f"The AI did this for you: {what}" if en else f"AI 帮你做了:{what}"), 8000)
+            _lsh.toast("SeeU · " + (f"The AI did this for you: {what}" if en else f"AI 帮你做了:{what}"), 8000)
         else:
             from seeu_lib import cursor_overlay as co
             co.toast("SeeU", (f"The AI did this for you: {what}" if en else f"AI 帮你做了:{what}"), 8)

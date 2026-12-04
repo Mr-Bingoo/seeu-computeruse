@@ -85,11 +85,13 @@ def ensure_serve():
     _serve_fail[0] = time.time() + SERVE_COOLDOWN_S
 
 
-def browser(app, step="", who=None, note="", web=False, wid=0):
+def browser(app, step="", who=None, note="", web=False, wid=0, quiet=False):
     if _off():
         return
     ensure_serve()
-    send("browser", app, step, who_name(who), note or "", bool(web), int(wid or 0))
+    # quiet = 看画面送原因,只在浮标正显示着时换字,不弹出来、不亮光圈(同 Mac 的 why 消息)
+    m = ("browser", app, step, who_name(who), note or "", bool(web), int(wid or 0)) + ((True,) if quiet else ())
+    send(*m)
 
 
 def stuck(app, step, why, todo, who=None):
@@ -558,6 +560,9 @@ def serve():
         if not m:
             return
         if m[0] == "browser" and len(m) >= 3:
+            quiet = len(m) > 7 and m[7] is True
+            if quiet and not st["shown"]:
+                return                            # 浮标收起了就不为看画面弹出来,也不续空闲计时
             t_ = task(m[3] if len(m) > 3 else "", m[1], now)
             if m[2] and (not t_["steps"] or t_["steps"][0] != m[2]):
                 t_["steps"].insert(0, m[2])
@@ -570,7 +575,8 @@ def serve():
             if not st["shown"]:
                 st["open"], st["a_from"], st["a_t0"] = False, 0.0, -9.0
             show(True)
-            glow_on("bg", 2.5)
+            if not quiet:
+                glow_on("bg", 2.5)
         elif m[0] == "stuck" and len(m) >= 5:
             t_ = task(m[5] if len(m) > 5 else "", m[1], now)
             t_.update(step=m[2], why=m[3], todo=m[4], ack=False)

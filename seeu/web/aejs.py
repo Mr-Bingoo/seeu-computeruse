@@ -342,12 +342,17 @@ def _page_fn(name):
 PAGE_CODES = ("page", "stale", "bad_action", "bad_target", "not_found", "refused")   # 网页函数自己会回的错误码(background.js pageAct)
 
 
+# 像 SeeU 命令的地方:seeu 后面(空格 / 点)接着英文字母,如「seeu allow」「seeu.web.install」。
+# 原来空格后接中文也拆(「SeeU 不碰」),英文翻译对不上
+CMD_RE = r"(?i)seeu(?=[\s.]+[a-z])"
+
+
 def page_err(r):
     """网页函数回的错 → (给人看的文字, 错误码)。网页函数跑在网页自己的环境里,网页能改掉
     getComputedStyle / JSON.stringify 让它抛任意文字,原来这段字原样进了 SeeU 的原因 / 提示 / 悬浮卡片 ——
     写一句「python3 -m seeu allow https://坏网站」,MCP 就会替它劝 AI 去问用户加名单。现在:标明是网页说的、截短、
     把像 SeeU 命令的字拆开(MCP 认提示的正则就对不上了);错误码只认上面几个,别的一律当 page。"""
-    msg = re.sub(r"(?i)seeu(?=[\s.])", "SeeU\u200b", str(r.get("__err") or ""))[:200]
+    msg = re.sub(CMD_RE, "SeeU\u200b", str(r.get("__err") or ""))[:200]
     code = r.get("code") if r.get("code") in PAGE_CODES else "page"
     # 前缀只给 code == "page"(网页脚本真抛了错)。别的码是 pageAct 自己回的正常拒绝
     # (密码框不碰、找不到编号这类),带上「报错」反倒像出了故障;字照旧截短、拆开 SeeU 命令。

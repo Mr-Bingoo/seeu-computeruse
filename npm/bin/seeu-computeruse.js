@@ -92,7 +92,9 @@ function serveSetupOnly() {
   process.stderr.write(setupText(""));
   let client = "";
   const PROTOCOLS = ["2024-11-05", "2025-03-26", "2025-06-18"];
-  const send = (o) => process.stdout.write(JSON.stringify(o) + "\n");
+  let out = null;                                                // 批量请求时先攒起来,最后整组回(JSON-RPC 批量)
+  const send = (o) => { if (out) out.push(o); else process.stdout.write(JSON.stringify(o) + "\n"); };
+  const BAD = { jsonrpc: "2.0", id: null, error: { code: -32600, message: "invalid request" } };
   process.stdout.on("error", () => process.exit(0));            // 客户端先关了管道(EPIPE)就安静退出,不带堆栈
   const reply = (msg) => {
     const id = msg.id, method = msg.method, params = (msg.params && typeof msg.params === "object") ? msg.params : {};
@@ -134,6 +136,19 @@ function serveSetupOnly() {
         send({ jsonrpc: "2.0", id: null, error: { code: -32700, message: "parse error" } });
         continue;
       }
+      // null / 数字这类不是请求的回 -32600(原来安静吞掉);批量(数组)逐个处理后整组回,空数组回 -32600
+      if (Array.isArray(msg)) {
+        if (!msg.length) { send(BAD); continue; }
+        out = [];
+        for (const m of msg) {
+          if (!m || typeof m !== "object" || Array.isArray(m)) { out.push(BAD); continue; }
+          try { reply(m); } catch (e) { /* never die on one bad message */ }
+        }
+        const got = out; out = null;
+        if (got.length) send(got);
+        continue;
+      }
+      if (!msg || typeof msg !== "object") { send(BAD); continue; }
       try { reply(msg); } catch (e) { /* never die on one bad message */ }
     }
   });

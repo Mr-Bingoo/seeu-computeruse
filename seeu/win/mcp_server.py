@@ -168,7 +168,7 @@ TOOLS = [
           "(per the borrow-mouse setting) and puts everything back.",
           {"app": APP, "tab": TAB, "target": TARGET, "px": PX, "py": PY, "why": WHY, "allow_real": ALLOW}, ()),
     _tool("seeu_type", "Type text in the background. Pass target (the field's number) to click into the field first — "
-          "required for Chrome / Edge / VS Code. enter=true presses Return after the text is verified.",
+          "required for Chrome / Edge / VS Code. enter=true presses Return after the text is verified. For a web dropdown (select), text = the option to pick.",
           {"app": APP, "tab": TAB, "text": {"type": "string"}, "target": TARGET, "enter": {"type": "boolean"}, "why": WHY,
            "allow_real": ALLOW}, ("text",)),
     _tool("seeu_press", "Press a key in the background. key: letters, digits, return, tab, escape, backspace, delete, "
@@ -908,6 +908,8 @@ FLOAT_ACT = {"seeu_tap": "点击", "seeu_type": "打字", "seeu_scroll": "滚动
 def float_step(name, a):
     """这次调用在浮标上显示成 (程序名, 步骤, 原因);不该显示的返回 None。纯计算,好离线测。"""
     step = FLOAT_ACT.get(name)
+    if name == "seeu_see":      # C:看画面也写 AI 的原因(没给就清空),标题写「读网页 / 看画面」
+        step = "读网页" if a.get("tab") else "看画面"
     if not step:
         return None
     if name == "seeu_tap" and isinstance(a.get("target"), str) and a["target"].strip() and not a["target"].strip().isdigit():
@@ -943,6 +945,10 @@ def _show_float(name, a):
     """动手前让浮标出现 / 换一步。浮标只是显示,出任何错都不能耽误干活。"""
     try:
         fs = float_step(name, a)
+        if fs and name == "seeu_see":
+            from seeu.win import floatwin
+            if not floatwin._running():      # 看画面本来不拉起浮标:没开着就不为送原因把它拉起来
+                return
         if fs:
             from seeu.win import floatwin
             try:            # 先分好任务显示名(Claude、Claude2…),浮标上这一行跟后面的排队、光标名牌是同一个任务
@@ -951,7 +957,7 @@ def _show_float(name, a):
                 floatwin.tint(sched.cursor_hex())
             except Exception:   # noqa: BLE001
                 pass
-            floatwin.browser(fs[0], fs[1], note=fs[2], web=fs[3], wid=_float_wid(a, fs[3]))
+            floatwin.browser(fs[0], fs[1], note=fs[2], web=fs[3], wid=_float_wid(a, fs[3]), quiet=name == "seeu_see")
     except Exception:   # noqa: BLE001
         pass
 

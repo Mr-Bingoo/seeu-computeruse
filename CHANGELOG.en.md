@@ -4,6 +4,17 @@
 
 Plain talk about each release, no scapegoats to sacrifice here! What's new, what changed, and whether you need to do anything. To update or check your version, just tell the AI "update SeeU" or "check SeeU's version", or run it yourself (`python3` on the Mac and Linux, `python` on Windows): update with `python3 -m seeu update`, check the version with `python3 -m seeu version`.
 
+## v1.9.3 (2026-12-04)
+
+This release is mostly about web pages: the AI can pick dropdowns, ticks boxes in a row faster, and no longer types into the wrong field in Safari. Also, SeeU follows your system language if you never chose one, and the floating window's reason matches the current step.
+
+- **No more text landing in the wrong field in Safari** (Mac): on sites not on SeeU's allow list, filling a web form field by field could also overwrite the field filled before it (e.g. typing the description also replaced the name). Now the text goes only into the field you picked.
+- **The AI can pick web dropdowns** (all three systems): dropdowns on web pages (such as "Category" in a form) used to be out of reach, so the AI had to ask you to pick; now it picks by the option's text, and lists the available options if there's no match. On sites not on SeeU's allow list it still can't, and says so.
+- **Faster checking of several boxes in a row** (all three systems): when ticking checkboxes one after another on a web page (e.g. a list of emails), the AI used to have to look at the page again after every tick; now, as long as nothing on the page changed except the ticks, it can go straight on. If the page did change (e.g. a new button appeared), it still looks first so it doesn't click the wrong thing.
+- **No language chosen? SeeU now follows your system** (all three systems): if you never picked a language in the settings (usual for plugin, uvx and pip installs), SeeU used to show Chinese; it now follows your system's preferred language — Chinese systems stay Chinese, others switch to English. To switch, just tell the AI "set SeeU's language to Chinese".
+- **The floating window's reason now matches the current step** (all three systems): when the AI looks at the screen or reads a page, the card's second line used to keep the previous step's reason (e.g. still saying "submit the form" while checking the result); now it shows the reason the AI gave for this step (e.g. "check that it was submitted"), or stays empty if none was given. Looking at the screen still doesn't open the floating window if it isn't showing.
+- **What you need to do**: after updating, quit your AI client completely and reopen it. If you use the Chrome extension, click "Reload" for "SeeU Browser Helper" on the Extensions page (extension updated to 0.1.2).
+
 ## v1.9.2 (2026-12-04)
 
 This release is mostly about language: SeeU's text now follows your system language by default, and the English UI is complete. It also tells you how to install SeeU when it's missing, and the floating window is clearer.

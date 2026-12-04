@@ -94,7 +94,8 @@ UI_EN = {
 STEP_EN = {"点击": "Clicking", "打字": "Typing", "按键": "Pressing keys", "读网页": "Reading page", "勾选": "Checking",
            "选下拉框": "Choosing option", "滚动": "Scrolling", "长按": "Long-pressing", "开标签页": "Opening tab", "列标签页": "Listing tabs",
            # 漏了这几个(Windows seeu_open_app;Linux 的开网页、点菜单也用这张表)
-           "打开 App": "Opening app", "开网页": "Opening page", "点菜单": "Using menu", "隐身干活": "Working hidden"}
+           "打开 App": "Opening app", "开网页": "Opening page", "点菜单": "Using menu", "隐身干活": "Working hidden",
+           "看画面": "Looking at the screen"}
 _LANG = {"t": 0.0, "en": False}
 
 
@@ -274,11 +275,13 @@ def who_name(who=None):
     return str(who if who is not None else (os.environ.get("SEEU_PROJECT") or os.environ.get("SEEU_TASK_DISPLAY") or "")).strip()
 
 
-def browser(app, step="", who=None, note="", web=False, wid=0):
+def browser(app, step="", who=None, note="", web=False, wid=0, quiet=False):
     """note = 这一步的原因(AI 填的 why),卡片上「正在…」下面一行灰字。
     web = 这是 SeeU 专用浏览器里的网页任务(按钮栏上才出 I See 按钮;I See 只管这条路,同 Mac「只在浏览器任务里出现」)。"""
     ensure_serve()
-    send("browser", app, step, who_name(who), note or "", bool(web), int(wid or 0))
+    # quiet = 看画面送原因,只在浮标正显示着时换字,不弹出来、不亮光圈(同 Mac 的 why 消息)
+    m = ("browser", app, step, who_name(who), note or "", bool(web), int(wid or 0)) + ((True,) if quiet else ())
+    send(*m)
 
 
 def queue(app, on=True, pos=1, holder="", who=None, color=None):
@@ -1951,6 +1954,9 @@ def serve():
             return t_
 
         if m[0] == "browser" and len(m) >= 3:
+            quiet = len(m) > 7 and m[7] is True
+            if quiet and not st["shown"]:
+                return                            # 浮标收起了就不为看画面弹出来,也不续空闲计时
             t_ = task(m[3] if len(m) > 3 else "", m[1])
             if m[2] and (not t_["steps"] or t_["steps"][0] != m[2]):
                 t_["steps"].insert(0, m[2])       # 最近几步(新的在前),岛的顶卡下面列已做完的
@@ -1963,7 +1969,8 @@ def serve():
             if not st["shown"]:
                 st["open"], st["a_from"], st["a_t0"] = False, 0.0, -9.0      # 每次都从胶囊开始(同 Mac)
             show(hwnd, True)
-            glow_on("bg", 2.5)
+            if not quiet:
+                glow_on("bg", 2.5)
         elif m[0] == "stuck" and len(m) >= 5:
             t_ = task(m[5] if len(m) > 5 else "", m[1])
             t_.update(step=m[2], why=m[3], todo=m[4], ack=False)

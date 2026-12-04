@@ -161,7 +161,7 @@ TOOLS = [
           {"app": APP, "target": TARGET, "px": PX, "py": PY, "x": {"type": "number"}, "y": {"type": "number"},
            "tab": TAB, "allow_real": ALLOW, "why": WHY}),
     _tool("seeu_type", "Type into the focused text field (tap the field first). In a browser a target (the field's number) "
-          "is required, so the result can be verified.",
+          "is required, so the result can be verified. For a web dropdown (select), text = the option to pick.",
           {"app": APP, "text": {"type": "string"}, "enter": {"type": "boolean", "description": "Press return after typing (not for browsers)"},
            "target": TARGET, "tab": TAB, "allow_real": ALLOW, "why": WHY}, ("app", "text")),
     _tool("seeu_scroll", "Scroll. Negative dy = scroll down; negative dx = next page to the left (iPhone home screen). "
@@ -788,7 +788,7 @@ WHY_ACT = {"seeu_type": "打字", "seeu_scroll": "滚动", "seeu_press": "按键
 
 
 def _show_why(name, a):
-    if name not in WHY_TOOLS:
+    if name not in WHY_TOOLS and name != "seeu_see":
         return
     try:
         from seeu import bgclick
@@ -796,9 +796,20 @@ def _show_why(name, a):
             return
         from seeu_lib import watch_window as ww
         f = getattr(ww, "why", None)          # 老版 watch_window 没有就不发
+        if name == "seeu_see":
+            # C:看画面也把 AI 的原因写上卡片第二行,没给就清空(原来留着上一步的原因,两行对不上)。
+            # 只在悬浮窗已经开着时发:原生 App 看画面本来不弹悬浮窗,别因为送原因把它拉起来
+            if not getattr(ww, "_running", lambda: False)():
+                return
         if f:
             app = a.get("app") or ("iPhone Mirroring" if name.startswith("seeu_mirror") else "")
             act_ = WHY_ACT.get(name, "")
+            if name == "seeu_see":
+                try:
+                    from seeu import web as _web
+                    act_ = "读网页" if (_web.is_browser(app) or _web.is_cdp(app)) else "看画面"
+                except Exception:
+                    act_ = "看画面"
             if name == "seeu_tap" and not act_:     # 浏览器里点按钮,卡片标题写「点击」(镜像等照旧认点击处的字)
                 try:
                     from seeu import web as _web

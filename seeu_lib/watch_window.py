@@ -723,7 +723,8 @@ def serve():
         """文字卡高度取决于这几样;任何一样变了就重排(原来只看原因 + 借鼠标,
         卡住 → 恢复时高度不缩,下面空一大块;说明条变多变少也不跟)。"""
         sk = card_info().get("stuck")
-        return (card_why(), borrowing(), bool(sk), (sk or {}).get("why"), len(card_notes()))
+        # 卡住的「怎么办」也算(原来不比:同一个原因换了怎么办,高度不跟着变,字被截或空一块)
+        return (card_why(), borrowing(), bool(sk), (sk or {}).get("why"), (sk or {}).get("todo"), len(card_notes()))
 
     def card_notes():
         """卡片步骤下面的小字说明:借鼠标一条;I See 开着一条;浏览器隐身(没开窗口/隐藏)一条。"""

@@ -212,10 +212,11 @@ def cursor_hide(key=""):
         pass
 
 
-def badge(title, text="", color="#7F77DD", ms=8000):
+def badge(title, text="", color="#7F77DD", ms=8000, raw=False):
+    """raw=True:text 调用方已经按语言处理好(里面有 AI 写的原话,别再按片段换)。"""
     try:
         from seeu.linux.lang import tx
-        _call("Badge", (tx(str(title)), tx(str(text)), str(color), int(ms)), "(sssu)")
+        _call("Badge", (tx(str(title)), str(text) if raw else tx(str(text)), str(color), int(ms)), "(sssu)")
     except Exception:   # noqa: BLE001
         pass
 

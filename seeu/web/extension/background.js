@@ -438,16 +438,34 @@ function pageAct(i, action, value, mode) {
     }
     return state();
   }
-  if (action === "select") {          // value = 选项文字或值
-    if (el.tagName !== "SELECT") return err("bad_target", "这不是下拉框");
-    const opt = [...el.options].find(o => o.text.trim() === String(value) || o.value === String(value)) ||
-      [...el.options].find(o => o.text.includes(String(value)));
-    if (!opt) return err("not_found", "下拉框里没有「" + value + "」");
-    el.value = opt.value;
+  // 往下拉框「打字」= 按选项文字(或值)选上(原来走输入框的写值,报 HTMLInputElement setter 错,AI 只能让用户点)
+  const pickOption = () => {
+    // 灰掉的下拉框选了也不算数;多选框写 value 会清掉别的已选项 → 都不做
+    if (el.disabled) return err("bad_target", "这个下拉框是灰的(现在不能选)");
+    if (el.multiple) return err("bad_target", "这是多选列表,SeeU 不替你改(会把别的已选项清掉),这一步请你自己来");
+    const v = String(value == null ? "" : value).trim(), lv = v.toLowerCase(), opts = [...el.options].filter(o => !o.disabled);
+    // 先比文字(全等 → 不分大小写),最后才比值(值是编号的网站,「1」别先对上值为 1 的「10」);
+    // 「包含」只在恰好一项对上时选,几项都包含就不猜、列出来让 AI 说清;按下标选(值重复的选项不会选到别的同值项)
+    const exact = opts.find(o => o.text.trim() === v) || opts.find(o => o.text.trim().toLowerCase() === lv);
+    const byVal = exact ? undefined : opts.find(o => o.value === v);
+    const part = exact || byVal || !v ? [] : opts.filter(o => o.text.includes(v));
+    if (part.length > 1) return err("not_found", "下拉框里有几项都包含「" + v.slice(0, 40) + "」,说清是哪一项(照选项的字原样写):" +
+      part.map(o => o.text.trim().slice(0, 40)).slice(0, 10).join(" / "));
+    const opt = exact || byVal || part[0];
+    if (!opt) return err("not_found", "下拉框里没有「" + v + "」,可选:" + opts.map(o => o.text.trim()).filter(Boolean).slice(0, 30).join(" / "));
+    el.focus();
+    el.selectedIndex = opt.index;
     el.dispatchEvent(new Event("input", { bubbles: true }));
     el.dispatchEvent(new Event("change", { bubbles: true }));
-    return state();
+    const now = el.options[el.selectedIndex];
+    return Object.assign(state(), { value: now ? now.text.trim().slice(0, 200) : "", has: now === opt, selected: now ? now.text.trim() : "",
+      fuzzy: !exact });   // 按值、按包含选上的都算 fuzzy:回执写明选的是哪项
+  };
+  if (action === "select") {          // value = 选项文字或值
+    if (el.tagName !== "SELECT") return err("bad_target", "这不是下拉框");
+    return pickOption();
   }
+  if (action === "type" && el.tagName === "SELECT") return pickOption();
   if (action === "type") {            // mode = replace(清空再写)/ append(接在后面)
     const text = String(value == null ? "" : value);
     el.focus();

@@ -111,9 +111,18 @@ CLI = [
     ("是虚拟机 / 容器 / 兼容层,能在里面运行任何程序", "is a virtual machine / container / compatibility layer that can run any program"),
     ("是浏览器,开网页请用 seeu_web_open(网址要过允许名单)", "is a browser; for web pages use seeu_web_open (the site must be on the allow list)"),
     ("没写要打开哪个 App", "no app name given"),
-    # 小插件老版本(<3)的右上角提示写步骤名,这几个原来没收录(放最后,别抢上面整句的匹配)
-    ("开网页", "Opening page"), ("点菜单", "Using menu"), ("打开 App", "Opening app"),
 ]
+
+# 小插件老版本(<3)的右上角提示写步骤名。原来放在片段表里按子串换,
+# 别的句子里带「打开 App」也会被换掉 → 挪出来,只在整个步骤名对上时换(step_tx)
+STEP_ONLY = {"开网页": "Opening page", "点菜单": "Using menu", "打开 App": "Opening app"}
+
+
+def step_tx(step):
+    """步骤名 → 当前语言:整名对上 STEP_ONLY 才换,别的照片段表。"""
+    if not is_en() or not isinstance(step, str):
+        return step
+    return STEP_ONLY.get(step.strip()) or tx(step)
 
 # 清单里的控件类别(see 列表):英文时按 AT-SPI 原来的叫法写
 ROLE_EN = {"按钮": "button", "开关按钮": "toggle", "勾选框": "checkbox", "单选": "radio", "输入框": "field", "密码框": "password",
@@ -168,6 +177,8 @@ def tx(text, force=None):
     """force=True / False:不看设置,强制转 / 不转(测试用)。"""
     if not (is_en() if force is None else force) or not isinstance(text, str):
         return text
+    if text.strip() in STEP_ONLY:           # 步骤名只在整段对上时换
+        return STEP_ONLY[text.strip()]
     from seeu.win import lang as WL
     return WL.tx(text, _table(), force=True)
 

@@ -76,6 +76,7 @@ TEXT = {
     "step.打字": ("打字", "Typing"),
     "step.按键": ("按键", "Pressing keys"),
     "step.读网页": ("读网页", "Reading page"),
+    "step.看画面": ("看画面", "Looking at the screen"),     # 看画面也写原因,卡片标题用
     "step.勾选": ("勾选", "Checking"),
     "step.选下拉框": ("选下拉框", "Choosing option"),
     "step.滚动": ("滚动", "Scrolling"),
@@ -98,7 +99,6 @@ TEXT = {
     "ask.title": ("SeeU 要借你的鼠标", "SeeU needs your mouse"),
     "ask.body": ("{what}:请回到 AI 对话里选「仅此一次 / 自动使用 / 拒绝」", "{what}: go back to the AI chat and choose \"just this once / allow for this session / refuse\""),
     "ask.tap": ("点一下", "A click"), "ask.type": ("打字", "Typing"), "ask.drag": ("拖动", "A drag"),
-    "ask.long_press": ("长按一下", "A long press"),        # Windows 借鼠标「问我」提示条
     # 网页卡住时卡片上「怎么办」那句(原来写死中文,英文模式也露中文)
     "stuck.todo_self": ("这一步你自己来", "Please do this step yourself"),
     "stuck.todo_ae": ("回对话里答应 AI 把这个网站加进名单;或点上面的「I See」",
@@ -215,10 +215,11 @@ def lang():
     if now - _C["t"] > 2.0:
         _C["t"] = now
         try:
+            # 定下「改成跟系统」:设置里没写语言 / 设置文件读不到 → 自动(原来兜底中文,跟说明「自动(默认)」对不上)
             with open(_SETTINGS, encoding="utf-8-sig") as f:       # 认记事本存的带 BOM 的
-                v = str(json.load(f).get("语言", "中文")).strip().lower()
+                v = str(json.load(f).get("语言", "自动")).strip().lower()
         except Exception:
-            v = "中文"
+            v = "自动"
         if v in ("english", "en", "英文"):
             _C["lang"] = "en"
         elif v in ("自动", "auto"):
@@ -262,9 +263,9 @@ def settings_line(en=False):
     """「设置」命令不带参数时列的那一行:设置里写的值 + 现在实际用的语言。"""
     try:
         with open(_SETTINGS, encoding="utf-8-sig") as f:
-            raw = str(json.load(f).get("语言", "中文")).strip()
+            raw = str(json.load(f).get("语言", "自动")).strip()
     except Exception:   # noqa: BLE001
-        raw = "中文"
+        raw = "自动"
     v = LANG_VALS.get(raw.lower(), raw)
     now = lang()
     env = (os.environ.get("SEEU_LANG") or "").strip().lower() in ("zh", "en")

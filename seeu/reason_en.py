@@ -529,9 +529,28 @@ PHRASES = [
     # —— (Mac / 共用,补)
     ("这个标签页刚换了位置或网址,这一步没做;先 tabs / see 一次再试",
      "This tab just moved or changed its address, so this step wasn't done; call seeu_web_tabs / seeu_see and try again"),
+    ("把光标放进这个输入框没成功;SeeU 没写字(免得写进别的框),先 see 再点一下这个框重试",
+     "Putting the cursor into this field failed, so SeeU typed nothing (so it doesn't land in another field). See first, then tap the field and try again"),
+    ("点了,但重读时这一项看着没变(网页可能还在更新,或页面别处也变了);先 see 一次核对,别直接再点",
+     "Clicked, but when re-read this item didn't look changed (the page may still be updating, or something else on it changed); see first to check — don't just click again"),
+    ("没选上这一项", "That option didn't get selected"),
+    ("这个下拉框是灰的(现在不能选)", "This dropdown is greyed out (can't be changed right now)"),
+    ("这是多选列表,SeeU 不替你改(会把别的已选项清掉),这一步请你自己来",
+     "This is a multi-select list; SeeU won't change it (it would clear the other selected items), please do this step yourself"),
+    ("页面上的控件没变(只是勾选状态变了),原来的编号接着能用,不用先 see",
+     "Nothing else on the page changed (only the check state), so the numbers from your last see still work; no need to see first"),
 ]
 # 句子中间夹着变量的,先按模式换(在片段表之前)
 PATTERNS = [
+    (r"下拉框里没有「([^」]*)」,可选:", r"The dropdown has no “\1”; options: "),
+    (r"这个框里现在是「(.*)」,跟要写的对不上;SeeU 没再往里补打\(免得字叠在一起\),先 see 看看,需要的话请用户清空这一格",
+     r"This field now contains “\1”, which doesn't match what was to be typed; SeeU didn't type on top of it (so the text doesn't pile up). See first, and ask the user to clear the field if needed"),
+    (r"下拉框里有几项都包含「([^」]*)」,说清是哪一项\(照选项的字原样写\):",
+     r"Several dropdown options contain “\1”; say which one (copy the option's text exactly): "),
+    (r"下拉框里没有跟「([^」]*)」完全一样的项,选的是「([^」]*)」", r"The dropdown has no option exactly matching “\1”; picked “\2”"),
+    (r"这是下拉框,网站不在 SeeU 名单里时选不了;把这个网站加进名单后能直接按选项文字选\(要用户同意\),或请用户自己选「([^」]*)」",
+     r"This is a dropdown; SeeU can't pick from it while the site isn't on SeeU's allow list. Once the site is added (ask the user first) "
+     r"SeeU can pick by the option's text; or ask the user to pick “\1” themselves"),
     (r"打字途中前台换成了「([^」]*)」,停了\(剩下的没打\)", r"The frontmost app changed to “\1” while typing; stopped (the rest was not typed)"),
     (r"(\S+) 在 \(([^)]*)\) 没有窗口", r"\1 has no window at (\2)"),
     (r"等 ([\d.]+) 秒画面没变", r"waited \1 s with no screen change"),
