@@ -12,7 +12,7 @@
   5. 正在运行 SeeU 的程序本身(往上找父进程;只拦这一个,别的 AI 桌面 App 照常能操作):
      不点、不打字(防 AI 自己批准自己)。Codex 命令行跑在终端里,第 3 条已拦。
   6. SeeU 自己的悬浮窗 / 悬浮标 / 多任务岛:借真鼠标点之前查那个位置最上层,是它们(而且没在让路)就不点。
-     不让路时真鼠标点得中按钮栏,能把 I See 点开 = AI 自己给自己放权。后台点击按名字找不到它们(只认普通窗口),不用拦。
+     不让路时真鼠标点得中按钮栏,能把 I See 点开 = AI 自己给自己放权。后台点击按名字找不到它们:认后台 App(Raycast 这类)时用 is_self_ui 排除了它们。
   另:菜单里的「清空废纸篓 / 立即删除 / 退出登录 / 锁定屏幕 / 关机 / 重新启动」也拦(跟快捷键同一件事)。
 🔴 写死、不留开关(开关一留,AI 就可能被网页上的字骗去打开)。
 快捷键先把键名 / 修饰键别名归一再查(backspace = delete、option = alt…);「看画面」(act.see)也过目标程序这一关;
@@ -199,6 +199,22 @@ TERMINALS = {
 TERMINAL_NAME_RE = re.compile(r"^(wave( ?terminal)?|rio|termius|electerm|securecrt|royal ?tsx|tabby|hyper|warp)$", re.I)
 
 
+# 定下「只看不动」:启动器能直接运行命令(清空废纸篓、关机、注销、跑脚本),
+# 开着时 AI 只能看画面,不能点、打字、按键、点菜单。SeeU 本来就不替 AI 打开它们(openapp.CAN_RUN)。
+# 用户「现在就加」:自动化工具 Keyboard Maestro / BetterTouchTool / Hammerspoon(编辑器里能建「运行脚本」动作,
+# Hammerspoon 控制台回车就执行代码)和新版 Spotlight(能跑快捷指令)同样只看不动。包名按公开资料写,本机没装、没核对(Spotlight 核对过)
+LAUNCHERS = {"Raycast": "com.raycast.macos", "Alfred": "com.runningwithcrayons.Alfred", "LaunchBar": "at.obdev.LaunchBar",
+             "Keyboard Maestro": "com.stairways.keyboardmaestro.editor", "Keyboard Maestro Engine": "com.stairways.keyboardmaestro.engine",
+             "BetterTouchTool": "com.hegenberg.BetterTouchTool", "Hammerspoon": "org.hammerspoon.Hammerspoon",
+             "Spotlight": "com.apple.Spotlight", "Siri": "com.apple.campo"}     # 新版系统的 Spotlight 面板挂在 Siri 进程(com.apple.campo)下,本机核对
+LAUNCHER_NAME_RE = re.compile(r"^(raycast( beta)?|alfred( \d+)?|launchbar|keyboard ?maestro( engine)?|bettertouchtool|hammerspoon|spotlight|聚焦(搜索)?|siri)$", re.I)
+
+
+def is_launcher(name, bundle=""):
+    return (bundle and (bundle in LAUNCHERS.values() or str(bundle).startswith(("com.raycast.", "com.runningwithcrayons.Alfred", "at.obdev.LaunchBar", "com.stairways.keyboardmaestro.", "com.hegenberg.BetterTouchTool")))) \
+        or bool(LAUNCHER_NAME_RE.search(str(name or "").strip()))
+
+
 def is_terminal(name, bundle=""):
     return name in TERMINALS or (bundle and bundle in TERMINALS.values()) or bool(TERMINAL_NAME_RE.search(str(name or "").strip()))
 # 能直接运行脚本 / 命令的系统自带 App,理由跟终端一样(往里打字、点「运行」= 执行任何命令)。
@@ -368,8 +384,8 @@ def _window_titles(pid):
     return [t for t in out if t]
 
 
-def why_not(pid):
-    """这个进程能不能碰:能 → None;不能 → 原因文字。"""
+def why_not(pid, look=False):
+    """这个进程能不能碰:能 → None;不能 → 原因文字。look=True = 只是看画面(启动器能看不能动)。"""
     if not pid:
         return None
     name, bundle = _info(pid)
@@ -383,6 +399,13 @@ def why_not(pid):
         return f"{PASSWORD_APPS[bundle]} 里存的是密码"
     if pid in host_pids():
         return f"{name or pid} 是正在运行 SeeU 的程序(防 AI 自己批准自己)"
+    # SeeU 自己的悬浮窗 / 悬浮标 / 多任务岛 / 代理光标,按进程号 / 名字都不碰(防 AI 自己给自己放权)。
+    # 它们都是 Python 进程(名字 Python;包名看装法:系统自带的是 com.apple.python3、Homebrew / python.org 是 org.python.python),
+    # 只对像 Python 的进程查命令行,别的 App 不多跑 ps
+    if ("python" in name.lower() or bundle.lower().startswith("org.python")) and is_self_ui(pid):
+        return "这是 SeeU 自己的悬浮窗 / 悬浮标(防 AI 自己给自己放权)"
+    if not look and is_launcher(name, bundle):
+        return f"{name} 是启动器 / 自动化工具,能直接运行命令(清空废纸篓、关机、跑脚本),只能看画面"
     if name in SETTINGS_APPS or bundle in ("com.apple.systempreferences", "com.apple.Settings"):
         if _lang_other():           # 隐私页按简体中文 / 英文标题认,别的语言(含繁体)认不出 → 整个不碰(跟终端一样)
             return "系统语言不是简体中文或英文,SeeU 认不出系统设置现在开着哪一页(可能是隐私与安全性),系统设置整个不碰"
@@ -424,14 +447,14 @@ def _lang_is_other(code):
     return True
 
 
-def check_pid(pid):
-    w = why_not(pid)
+def check_pid(pid, look=False):
+    w = why_not(pid, look)
     if w:
         raise Refused(f"{w},SeeU 不碰(这一步请你自己来)")
 
 
-def check_app(app):
-    """按 App 名(可带「窗口标题」)查;找不到进程就放过(交给后面的步骤报找不到)。"""
+def check_app(app, look=False):
+    """按 App 名(可带「窗口标题」)查;找不到进程就放过(交给后面的步骤报找不到)。look=True = 只是看画面。"""
     try:
         from seeu import bgclick as bg
         g = bg.main_window(app)
@@ -441,7 +464,7 @@ def check_app(app):
             pid = ax.app_element(bg.split_target(app)[0])[1]
     except Exception:
         return
-    check_pid(pid)
+    check_pid(pid, look)
 
 
 # ---------------------------------------------------------------- 菜单
@@ -522,6 +545,13 @@ def _cmdline(pid):
         out = ""
     _cmds[pid] = (time.time(), out)
     return out
+
+
+def is_self_ui(pid):
+    """这个进程是不是 SeeU 自己的悬浮窗 / 悬浮标 / 多任务岛 / 代理光标。它们是不进程序坞的后台进程、
+    窗口在浮动层,认后台 App(Raycast 这类)时要排除,不然 AI 按名字(如 Python)就能后台点到自己的浮标(含 I See)。"""
+    cmd = _cmdline(int(pid or 0))
+    return any(k in cmd for k in SELF_UI + SELF_SKIP)
 
 
 def check_point(x, y):

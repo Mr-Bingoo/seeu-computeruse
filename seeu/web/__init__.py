@@ -429,6 +429,10 @@ def describe(items):
             extra = f" = {it['value'][:30]!r}"
         elif it.get("hint"):
             extra = f" (提示:{it['hint'][:20]})"
+        if it.get("options"):
+            # 下拉框把选项列出来(前 8 项),AI 不用先猜一个字再从 not_found 里看可选项;网页给的字照样拆 SeeU 命令
+            op = [_defang(o, 20) for o in it["options"] if str(o).strip()]
+            extra += " 选项:" + " / ".join(op[:8]) + (f" …共 {len(op)} 项" if len(op) > 8 else "")
         lines.append(f"{it['id']:>3}. {it['role']:<14} {it['text'][:50]}{extra}")
     return "\n".join(lines)
 
@@ -656,6 +660,7 @@ TAP_RECHECK_GAP_S = 0.35
 KEEP_NOTE = "页面上的控件没变(只是勾选状态变了),原来的编号接着能用,不用先 see"
 KEEP_WAIT_S = 0.6           # 勾完先等这么久再重读(跟点普通按钮后等页面一样)
 KEEP_GAP_S = 0.4            # 两次重读之间隔多久
+KEEP_SLOW_S = 3.0           # 辅助功能路重读一次超过这么久就不保留编号(免得碰工具超时)
 
 
 RADIO_ROLES = ("input:radio", "radio", "menuitemradio")    # 单选:点完应是选着(已选着再点也算对)
@@ -712,9 +717,15 @@ def _keep_numbers(app, cur, it=None, verify=False):
     for k in range(2):
         if k:
             time.sleep(KEEP_GAP_S)
+        t0 = time.time()
         try:
             new = see(app, tab=arg)
         except Exception:   # noqa: BLE001 —— 读不了就当变了(编号作废,跟原来一样)
+            _last.pop(app, None)
+            return False
+        if cur.get("route") == "辅助功能" and time.time() - t0 > KEEP_SLOW_S and not verify:
+            # 辅助功能路大页面重读一次可能十几秒,连读两次会碰 AI 客户端的工具超时 →
+            # 第一次就慢就不再读第二次,编号作废(跟原来勾一下就作废一样,只是多 see 一次)。要靠重读核对勾没勾上的(verify)照旧读完
             _last.pop(app, None)
             return False
         same = (new.get("route") == cur.get("route") and new.get("url") == cur.get("url")
@@ -812,18 +823,28 @@ def tap(app, target, tab=None):
 @_guard
 def check(app, target, on=True, tab=None):
     cur, it = _pick(app, target, tab)
-    if cur["route"] == "插件":
-        st = call(app, "act", tab=cur["tab"]["id"], i=it["id"] - 1, action="check", value=bool(on))
-        ok = st.get("checked") == bool(on)
-        return _checked_result(app, cur, "插件", ok, "勾选状态没变成想要的", state=st, it=it)
-    if cur["route"] in ("开关", "调试端口"):
-        st = _ae_act(app, cur, it, "check", bool(on))
-        _last.pop(app, None)
+    if cur["route"] in ("插件", "开关", "调试端口"):
+        if cur["route"] == "插件":
+            st = call(app, "act", tab=cur["tab"]["id"], i=it["id"] - 1, action="check", value=bool(on))
+        else:
+            st = _ae_act(app, cur, it, "check", bool(on))
+            _last.pop(app, None)
+        if not isinstance(st.get("checked"), bool):
+            # 只有 aria-checked 的自定义框(Gmail 那种)回执没有勾选状态,原来恒报 ineffective。
+            # 网页里本来就是想要的状态时插件不点 → 直接算成;否则当点了,交给 _checked_result 重读核对这一项真变没变
+            if it.get("checked") == bool(on):
+                _last.pop(app, None)
+                return _result(cur["route"], "delivered", "本来就是这个状态,没点", state=st)
+            return _checked_result(app, cur, cur["route"], True, "勾选状态没变成想要的", state=st, it=it)
         ok = st.get("checked") == bool(on)
         return _checked_result(app, cur, cur["route"], ok, "勾选状态没变成想要的", state=st, it=it)
     if it.get("checked") == bool(on):
         return _result("辅助功能", "delivered", state={"checked": on})
     return _ax_tap(app, it)
+
+
+OLD_EXT_NOTE = ("选了,但浏览器里的 SeeU 插件是旧版(没回核对结果),没法确认选上的是哪项;先 see 看一眼。"
+                "请用户在扩展程序页给「SeeU 浏览器助手」点一下重新加载")
 
 
 def _is_select(it):
@@ -863,6 +884,14 @@ def type(app, target, text, mode="replace", tab=None):
     cur, it = _pick(app, target, tab)
     if it.get("secret"):
         return _result(cur["route"], "refused", f"{_secret_name(it)},SeeU 不碰")
+    if cur["route"] == "插件" and _is_select(it):
+        # 老插件(0.1.1,没在扩展程序页重新加载)对下拉框「打字」报浏览器内部错,看不出原因 →
+        # 下拉框一律发 select(老插件也认);新插件两种写法走同一个 pickOption
+        st = call(app, "act", tab=cur["tab"]["id"], i=it["id"] - 1, action="select", value=str(text))
+        if not isinstance(st.get("has"), bool):
+            return _result("插件", "unverified", OLD_EXT_NOTE, state=st)
+        return _fuzzy_note(_result("插件", "delivered" if st["has"] else "ineffective",
+                                   None if st["has"] else "没选上这一项", state=st), st, text)
     if cur["route"] == "插件":
         st = call(app, "act", tab=cur["tab"]["id"], i=it["id"] - 1, action="type", value=str(text), mode=mode)
         ok = _typed_ok(st, text)
@@ -878,8 +907,9 @@ def type(app, target, text, mode="replace", tab=None):
                                    state=st), st, text)
     if it.get("ax_role") == "AXPopUpButton" or _is_select(it):
         # 辅助功能选不了网页下拉框(会弹出菜单抢前台);往里写值 / 按键结果没法核实,宁可不做
-        return _result("辅助功能", "failed", "这是下拉框,网站不在 SeeU 名单里时选不了;"
-                       f"把这个网站加进名单后能直接按选项文字选(要用户同意),或请用户自己选「{text}」")
+        # 走到辅助功能不一定是名单的原因(没装插件、没开开关、Firefox 也走这里)→ 不写死「加名单」
+        return _result("辅助功能", "failed", "这是下拉框,SeeU 现在走的这条路(辅助功能)选不了网页下拉框;"
+                       f"请用户自己选「{text}」,或照 SeeU 给的提示换一条能选的路(装好浏览器插件 / 打开开关 / 把网站加进名单)再试")
     return _ax_type(app, it, str(text), mode)
 
 
@@ -894,8 +924,11 @@ def select(app, target, option, tab=None):
     else:
         st = call(app, "act", tab=cur["tab"]["id"], i=it["id"] - 1, action="select", value=str(option))
         rt = "插件"
-    # 原来一律报 delivered;老插件不回 has 时照旧按值比(_typed_ok 的老路)
-    ok = _typed_ok(st, option) if isinstance(st.get("has"), bool) else True
+    # 原来一律报 delivered。插件路不回 has = 插件是旧版,没法核对 → unverified + 提示重新加载;
+    # 开关 / 调试端口用的是包里的新网页脚本,一定回 has(老写法照旧当成功,不改)
+    if not isinstance(st.get("has"), bool) and rt == "插件":
+        return _result(rt, "unverified", OLD_EXT_NOTE, state=st)
+    ok = st["has"] if isinstance(st.get("has"), bool) else True
     return _fuzzy_note(_result(rt, "delivered" if ok else "ineffective", None if ok else "没选上这一项", state=st), st, option)
 
 
@@ -1173,6 +1206,51 @@ def _ax_tap(app, it):
     return _result("辅助功能", "unverified", "按下了(网页按钮没法直接核实,需要的话再 see 一次看页面)")
 
 
+# 「写值晚一拍 / 聚焦失败」真跑 7 次出 2 次,照原样跑 21 遍复现不出来 → 真用时碰上就自动记现场。
+# 只记长度、对没对上、焦点、前台 App、时间线,**不记写的字本身**(可能是私人内容)。只记不改,出错一律吞掉。
+AXTYPE_LOG = None
+AXTYPE_LOG_MAX = 300_000           # 超过就砍掉前一半
+
+
+def _axtype_log(rec):
+    global AXTYPE_LOG     # 注意:本模块有自己的 open(开标签页),写文件一律 builtins.open
+    try:
+        if AXTYPE_LOG is None:
+            from seeu_lib import home
+            AXTYPE_LOG = home("seeu_axtype.log")
+        try:
+            from AppKit import NSWorkspace
+            rec["front"] = str(NSWorkspace.sharedWorkspace().frontmostApplication().localizedName())
+        except Exception:    # noqa: BLE001
+            pass
+        try:
+            from seeu_lib import input_guard
+            rec["user_idle"] = round(input_guard.user_idle_seconds(), 1)
+        except Exception:    # noqa: BLE001
+            pass
+        rec["time"] = time.strftime("%Y-%m-%d %H:%M:%S", time.gmtime(time.time() + 8 * 3600)) + " 北京"
+        os.makedirs(os.path.dirname(AXTYPE_LOG), exist_ok=True)
+        if os.path.exists(AXTYPE_LOG) and os.path.getsize(AXTYPE_LOG) > AXTYPE_LOG_MAX:
+            with builtins.open(AXTYPE_LOG, encoding="utf-8", errors="replace") as fp:
+                lines = fp.readlines()
+            with builtins.open(AXTYPE_LOG, "w", encoding="utf-8") as fp:
+                fp.writelines(lines[len(lines) // 2:])
+        with builtins.open(AXTYPE_LOG, "a", encoding="utf-8") as fp:
+            fp.write(json.dumps(rec, ensure_ascii=False) + "\n")
+    except Exception:    # noqa: BLE001
+        pass
+
+
+def _axv(el, want, t0):
+    """时间线上的一个点:(秒, 框里字数, 是不是已对, 有没有焦点);只读,不带字本身。"""
+    from seeu import ax
+    try:
+        v = str(ax.attr(el, "AXValue") or "")
+        return [round(time.time() - t0, 3), len(v), v == want, ax.attr(el, "AXFocused") is True]
+    except Exception:    # noqa: BLE001
+        return [round(time.time() - t0, 3), None, None, None]
+
+
 def _ax_type(app, it, text, mode):
     """先聚焦(读回核实)→ 直接写值(读回核实),不行再后台键盘(跟 seeu.type 同一条路)。两条都能进中文。
     macOS 27.2 / Safari 27.2:网页框直接写 AXValue,字进的是「当前有焦点的那个框」,不一定是目标框
@@ -1186,6 +1264,7 @@ def _ax_type(app, it, text, mode):
     except Exception:
         pass
     # 原来不看焦点设没设上就往「当前焦点」里打,字可能进别的框(甚至密码框)→ 读回为真才写 / 打
+    t0 = time.time()
     focused = False
     for _ in range(4):
         time.sleep(0.2)
@@ -1194,15 +1273,21 @@ def _ax_type(app, it, text, mode):
             break
     if not focused:
         _last.pop(app, None)
+        _axtype_log(dict(app=_name(app), step="聚焦失败", mode=mode, old_len=len(old), want_len=len(want),
+                         role=str(ax.attr(el, "AXRole") or ""), after=_axv(el, want, t0)))
         return _result("辅助功能", "failed", "把光标放进这个输入框没成功;SeeU 没写字(免得写进别的框),先 see 再点一下这个框重试")
+    set_err = None
     try:
         ax.set_attr(el, "AXValue", want)
         time.sleep(0.2)
         if str(ax.attr(el, "AXValue") or "") == want:
             _last.pop(app, None)
             return _result("辅助功能", "delivered", state={"value": want})
-    except Exception:
-        pass
+    except Exception as e:    # noqa: BLE001
+        set_err = str(e)[:80]
+    # 走到这里 = 写值 0.2 秒后没对上(那两次就是这条),下面每一步都记进时间线
+    rec = dict(app=_name(app), step="写值没对上", mode=mode, old_len=len(old), want_len=len(want),
+               role=str(ax.attr(el, "AXRole") or ""), set_err=set_err, line=[_axv(el, want, t0)])
     if ax.attr(el, "AXRole") == "AXSecureTextField" or ax.attr(el, "AXSubrole") == "AXSecureTextField":
         return _result("辅助功能", "refused", "这是密码框,SeeU 不往里打字(这一步请你自己来)")
     try:
@@ -1214,17 +1299,23 @@ def _ax_type(app, it, text, mode):
         return _result("辅助功能", "refused", blk["reason"])
     if ax.attr(el, "AXFocused") is not True:    # 写值没成、要改用键盘补打前,光标得还在这个框里
         _last.pop(app, None)
+        rec.update(end="补打前焦点没了 → failed"); rec["line"].append(_axv(el, want, t0)); _axtype_log(rec)
         return _result("辅助功能", "failed", "把光标放进这个输入框没成功;SeeU 没写字(免得写进别的框),先 see 再点一下这个框重试")
     # 写值偶尔晚一拍才生效,读回没对上就键盘补打,结果字叠了一遍(「第二第二段」)→ 补打前再读一次:
     # 已经对了就算成;框里已有别的字(键盘只能接着打、清不掉)就停手说清,不往上叠
-    time.sleep(0.3)
+    # (这 0.3 秒拆成 6 次 × 0.05 秒记时间线,看晚多久才生效;总等待不变)
+    for _ in range(6):
+        time.sleep(0.05)
+        rec["line"].append(_axv(el, want, t0))
     now = str(ax.attr(el, "AXValue") or "")
     if now == want:
         _last.pop(app, None)
+        rec.update(end="晚一拍生效 → delivered"); _axtype_log(rec)
         return _result("辅助功能", "delivered", state={"value": want})
     blank = not re.sub(r"[\s\u200b\u200c\u200d\ufeff]", "", now)     # 空的富文本框读出来可能是换行 / 零宽字符
     if (now != old) if mode == "append" else not blank:    # 追加:框里得还是原来的字;替换:框得是空的(键盘清不掉旧字)
         _last.pop(app, None)
+        rec.update(end="框里有别的字 → failed", now_len=len(now), now_is_old=now == old); _axtype_log(rec)
         return _result("辅助功能", "failed", "这个框里现在是「%s」,跟要写的对不上;SeeU 没再往里补打(免得字叠在一起),"
                        "先 see 看看,需要的话请用户清空这一格" % now[:40], state={"value": now})
     bk.type_to(_name(app), text, enter=False)
@@ -1232,6 +1323,8 @@ def _ax_type(app, it, text, mode):
     got = str(ax.attr(el, "AXValue") or "")
     _last.pop(app, None)
     ok = text in got
+    rec.update(end="键盘补打 → " + ("delivered" if ok else "ineffective"), got_len=len(got), got_is_want=got == want)
+    rec["line"].append(_axv(el, want, t0)); _axtype_log(rec)
     return _result("辅助功能", "delivered" if ok else "ineffective", None if ok else "打完读回没看到这段字",
                    state={"value": got})
 

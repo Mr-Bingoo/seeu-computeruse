@@ -434,11 +434,45 @@ def app_element(name_or_pid):
                         break
                 if pid is not None:
                     break
+            if pid is None:
+                pid = _accessory_pid(owner)
     if pid is None:
         raise AXError(f"没找到正在运行的 App:{name_or_pid}")
     el = _AX["AXUIElementCreateApplication"](pid)
     _AX["AXUIElementSetMessagingTimeout"](el, MSG_TIMEOUT)
     return el, pid
+
+
+def _accessory_pid(owner):
+    """不进程序坞的后台 App(Raycast、Clash Verge 这类菜单栏 / 唤出式 App)原来一律认不出
+    (`_gui_apps` 只收普通 App,免得把登录窗口、控制中心、系统授权框这些系统组件当 App 操作)。
+    普通 App 里找不到时才来这里,三条都满足才认:名字(显示名或包名)完全对上、不是 com.apple.* 系统组件、
+    屏幕上正开着它像样的窗口(≥100×60)。找不到返回 None。只用于按名字找 App,不进 running_apps 名单。"""
+    try:
+        import Quartz
+        from AppKit import NSWorkspace
+        cand = {}
+        for a in NSWorkspace.sharedWorkspace().runningApplications():
+            if a.activationPolicy() != 1 or a.isTerminated():
+                continue
+            b = str(a.bundleIdentifier() or "")
+            if not b or b.startswith("com.apple."):
+                continue
+            if owner in (str(a.localizedName() or ""), b):
+                cand[int(a.processIdentifier())] = a
+        if cand:                    # SeeU 自己的浮标进程不算(safety 顶上 import 了 ax,这里现用现 import)
+            from seeu import safety
+            cand = {p: a for p, a in cand.items() if not safety.is_self_ui(p)}
+        if not cand:
+            return None
+        for w in Quartz.CGWindowListCopyWindowInfo(Quartz.kCGWindowListOptionOnScreenOnly, 0) or []:
+            p = int(w.get("kCGWindowOwnerPID") or 0)
+            bd = w.get("kCGWindowBounds") or {}
+            if p in cand and bd.get("Width", 0) >= 100 and bd.get("Height", 0) >= 60:
+                return p
+    except Exception:    # noqa: BLE001
+        pass
+    return None
 
 
 def split_window(name):

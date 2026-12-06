@@ -368,6 +368,9 @@ PHRASES = [
     ("是正在运行 SeeU 的程序(防 AI 自己批准自己)", "is the program running SeeU (prevents the AI approving itself)"),
     ("是正在运行 SeeU 的程序,安全底线不碰(防 AI 自己批准自己)", "is the program running SeeU; blocked by the safety rules (prevents the AI approving itself)"),
     ("是终端,往里打字等于能执行任何命令", "is a terminal; typing there could run any command"),
+    ("这是 SeeU 自己的悬浮窗 / 悬浮标(防 AI 自己给自己放权)", "This is SeeU's own floating window / badge (so the AI can't grant itself permission)"),
+    ("是启动器 / 自动化工具,能直接运行命令(清空废纸篓、关机、跑脚本),只能看画面",
+     "is a launcher / automation tool that can run commands directly (empty the Trash, shut down, run scripts); SeeU can only look at it"),
     ("是终端,安全底线不碰", "is a terminal; blocked by the safety rules"),
     ("里存的是密码", "stores passwords"),
     ("把这个网站加进 SeeU 允许名单(AI 问你时答应就行;也可以终端", "add this site to SeeU's allow list (just say yes when the AI asks; or in Terminal"),
@@ -539,6 +542,10 @@ PHRASES = [
      "This is a multi-select list; SeeU won't change it (it would clear the other selected items), please do this step yourself"),
     ("页面上的控件没变(只是勾选状态变了),原来的编号接着能用,不用先 see",
      "Nothing else on the page changed (only the check state), so the numbers from your last see still work; no need to see first"),
+    ("选了,但浏览器里的 SeeU 插件是旧版(没回核对结果),没法确认选上的是哪项;先 see 看一眼。请用户在扩展程序页给「SeeU 浏览器助手」点一下重新加载",
+     "Picked, but the SeeU browser extension is an old version (it didn't report back), so SeeU can't confirm which option got selected; see first. "
+     "Ask the user to click Reload on “SeeU 浏览器助手” (SeeU browser helper) in the browser's extensions page"),
+    ("本来就是这个状态,没点", "It was already in that state; nothing was clicked"),
 ]
 # 句子中间夹着变量的,先按模式换(在片段表之前)
 PATTERNS = [
@@ -551,6 +558,9 @@ PATTERNS = [
     (r"这是下拉框,网站不在 SeeU 名单里时选不了;把这个网站加进名单后能直接按选项文字选\(要用户同意\),或请用户自己选「([^」]*)」",
      r"This is a dropdown; SeeU can't pick from it while the site isn't on SeeU's allow list. Once the site is added (ask the user first) "
      r"SeeU can pick by the option's text; or ask the user to pick “\1” themselves"),
+    (r"这是下拉框,SeeU 现在走的这条路\(辅助功能\)选不了网页下拉框;请用户自己选「([^」]*)」,或照 SeeU 给的提示换一条能选的路\(装好浏览器插件 / 打开开关 / 把网站加进名单\)再试",
+     r"This is a dropdown; the route SeeU is using right now (Accessibility) can't pick from web dropdowns. Ask the user to pick “\1” "
+     r"themselves, or follow SeeU's hint to switch to a route that can (install the browser extension / turn on the setting / add the site to the allow list) and try again"),
     (r"打字途中前台换成了「([^」]*)」,停了\(剩下的没打\)", r"The frontmost app changed to “\1” while typing; stopped (the rest was not typed)"),
     (r"(\S+) 在 \(([^)]*)\) 没有窗口", r"\1 has no window at (\2)"),
     (r"等 ([\d.]+) 秒画面没变", r"waited \1 s with no screen change"),

@@ -712,16 +712,22 @@ QIANWEN_HOW = ("千问(5.2 起)的设置不在文件里,要在它界面上加一
                "  (要先装 Node.js:https://nodejs.org;千问只认 npx 启动的工具,这个小启动包会找到本机的 SeeU)")
 
 
-RAYCAST_HOW = (
-    "Raycast 的 MCP 设置不在文件里,要在它界面上加一次(要 Raycast Pro,有 7 天试用):\n"
-    "  按 Option+空格 唤出 Raycast → 搜「Install MCP Server」→ 名称 SeeU、Transport 选 Standard Input/Output、\n"
-    "  Command 填 npx、Arguments 填 -y seeu-computeruse → ⌘回车 安装\n"
-    "  (要先装 Node.js:https://nodejs.org;这个小启动包会找到本机的 SeeU)\n"
+RAYCAST_HOW = (   # 加「Search Servers 搜 seeu」装法(上架后表单自动填好);试用写法照 README
+    "Raycast 的 MCP 设置不在文件里,要在它界面上加一次(要 Raycast Pro,新用户有 7 天试用;要先装 Node.js:https://nodejs.org):\n"
+    "  最省事:按 Option+空格 唤出 Raycast → 输入「Search Servers」回车(第一次没有这个命令的话,先在 Raycast 商店里\n"
+    "  装「Model Context Protocol Registry」扩展)→ 搜 seeu → 选中 SeeU 按回车(Install Server…)\n"
+    "  → 选 Raycast → 表单已自动填好,⌘回车 保存(在扩展商店里搜不到,SeeU 不是扩展)\n"
+    "  也可以自己填:搜「Install MCP Server」→ 名称 SeeU、Transport 选 Standard Input/Output、\n"
+    "  Command 填 npx、Arguments 填 -y seeu-computeruse → ⌘回车 安装(这个小启动包会找到本机的 SeeU)\n"
     "  再给「Raycast」打开辅助功能(新版 macOS 里叫「设备控制和数据访问」)和屏幕与系统录音(新版叫「录屏与系统录音」)(系统问「绕过窗口选择器」时点允许),然后退出 Raycast 再打开。\n"
     "  用法:在 Raycast AI 里输入 @SeeU 再说要做什么;第一次说 SeeU 调不了的话,新开一个对话。\n"
-    "Raycast keeps MCP servers in its own UI (needs Raycast Pro; 7-day trial): open Raycast → Install MCP Server →\n"
-    "  Name SeeU, Transport Standard Input/Output, Command npx, Arguments -y seeu-computeruse → Cmd+Return.\n"
-    "  Needs Node.js (https://nodejs.org). Then give Raycast Accessibility and Screen & System Audio Recording\n"
+    "Raycast keeps MCP servers in its own UI (needs Raycast Pro; 7-day trial for new users; needs Node.js: https://nodejs.org).\n"
+    "  Easiest: open Raycast → type \"Search Servers\" and press Return (if that command isn't there yet, first install\n"
+    "  the \"Model Context Protocol Registry\" extension from the Raycast Store) → search seeu → select SeeU and press Return\n"
+    "  (Install Server…) → choose Raycast → the form is filled in for you, press Cmd+Return (the Store won't find it: SeeU is not an extension).\n"
+    "  Or fill it in yourself: Install MCP Server → Name SeeU, Transport Standard Input/Output, Command npx,\n"
+    "  Arguments -y seeu-computeruse → Cmd+Return.\n"
+    "  Then give Raycast Accessibility and Screen & System Audio Recording\n"
     "  (allow the screen-picker bypass prompt), quit and reopen Raycast, and type @SeeU in Raycast AI.")
 RAYCAST_REMOVE = ("Raycast 里删:唤出 Raycast → 搜「Manage MCP Servers」→ 选 SeeU → ⌘K →「Uninstall」。\n"
                   "In Raycast: Manage MCP Servers → select SeeU → Cmd+K → Uninstall.")

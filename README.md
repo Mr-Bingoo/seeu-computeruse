@@ -207,7 +207,7 @@ Linux 需要运行 `python3 -m seeu check --fix`，它会装上 SeeU 的 GNOME �
 | Kilo Code(VS Code 插件) | 一条命令 : `install kilo`；接完在 VS Code 里按 ⌘⇧P(Windows / Linux 是 Ctrl+Shift+P)，运行「Kilo Code: Reload Config and Skills」 | Mac / Windows / Linux |
 | WorkBuddy、豆包 | 在它的界面里新建自定义连接器(本机 / STDIO)，填 `python3 -m seeu mcp` | Mac / Windows |
 | 千问 | 步骤多一些，见下面「千问」一段 | Mac / Windows |
-| Raycast(要 Pro，有 7 天试用) | 运行一次 `python3 -m seeu install raycast`，照它打印的步骤在 Raycast 的「Install MCP Server」里填好(要先装 [Node.js](https://nodejs.org))，再给 Raycast 打开辅助功能(新版 macOS 里叫「设备控制和数据访问」)和屏幕与系统录音(新版叫「录屏与系统录音」) | 仅 Mac |
+| Raycast(要 Pro，新用户有 7 天试用) | 先装 [Node.js](https://nodejs.org)，运行一次 `python3 -m seeu install raycast`(让 Raycast 找得到 SeeU)。再在 Raycast 里输入「Search Servers」回车(第一次没有这个命令的话，先在 Raycast 商店里装「Model Context Protocol Registry」扩展)，搜 `seeu`，选中 SeeU 按回车(Install Server…)，选 Raycast，表单已自动填好，按 ⌘回车 保存(在扩展商店里搜不到，SeeU 不是扩展)；也可以照命令打印的步骤在「Install MCP Server」里自己填。最后给 Raycast 打开辅助功能(新版 macOS 里叫「设备控制和数据访问」)和屏幕与系统录音(新版叫「录屏与系统录音」) | 仅 Mac |
 | DeepSeek、Kimi Code、智谱 ZCode，以及其他支持 MCP 的 | 把「最省事」那句发给它，它会把 SeeU 加进自己的 MCP 设置；也可以自己在它的 MCP 设置里加一个本机(STDIO)服务，填 `python3 -m seeu mcp` | Mac / Windows(Kimi Code 只测了 Mac)；Linux 上也能这样加(还没测过) |
 
 - **仅 Windows** : Claude 桌面版能一键接入，还没测过；豆包现阶段(2026 年 11 月)请装 x64 版，ARM 版暂时接不了。
@@ -251,6 +251,7 @@ Linux 需要运行 `python3 -m seeu check --fix`，它会装上 SeeU 的 GNOME �
 **写死在代码里，AI 绕不过去 :**
 
 - 不碰终端和能直接运行脚本的 App(脚本编辑器、自动操作、快捷指令)、系统设置的「隐私与安全性」、系统密码和授权弹窗、钥匙串和密码类 App，也不碰正在运行 SeeU 的那个 AI 客户端本身(防止 AI 自己批准自己)。
+- Mac 上的启动器和自动化工具(Raycast、Alfred、LaunchBar、Spotlight(聚焦)、Keyboard Maestro、BetterTouchTool、Hammerspoon)只看画面，不点也不打字 : 它们能直接运行命令。
 - 不按危险快捷键(清空废纸篓、锁屏、注销、强制退出…)，也不点叫这些名字的按钮和菜单(清空废纸篓 / 回收站、关机、注销…)，不打危险命令(删整个磁盘…；sudo 只在终端、编辑器这类能执行命令的地方拦)。
 - 不往密码框、验证码框里打字，光标在里面时也不按字符键、回车、删除，不粘贴(⌘V / Ctrl+V、菜单里的粘贴、界面上叫「粘贴」的按钮都算；Tab、Esc、方向键这类用来离开的键照常)；网页里的银行卡框也不填。(iPhone 镜像、模拟器这类只有画面的场景，和你自己装的 Electron App 里，SeeU 认不出是什么框，这一条在那里靠 AI 遵守；SeeU 的后台浏览器和它另开的 Electron App 里，只认得出标准写法的密码框；别的网站嵌进网页的小框(支付、第三方登录常这样做)里面看不到，只能按框的名字和地址判断，名字看不出来的认不出。)
 - 浏览器里不长按 : 长按是按屏幕位置点，会绕开网页的允许名单；点网页上的东西只按编号。

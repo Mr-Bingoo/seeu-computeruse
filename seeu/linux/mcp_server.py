@@ -944,15 +944,15 @@ def _show_step(name, a):
     """动手前悬浮标上写这一步(后台紫色;真借鼠标时 real.borrow 会换成橙色)。只是显示,出错不管。
     改用能点能拖的悬浮标(linux/floatwin.py,同 Windows _show_float);小插件老版本(没有 Float)退回老的右上角提示。"""
     step = STEP.get(name)
-    if name == "seeu_see":      # C:看画面也写 AI 的原因(没给就清空)
-        step = "读网页" if a.get("tab") else "看画面"
+    if name in ("seeu_see", "seeu_web_read"):      # C:看画面也写 AI 的原因(没给就清空);读网页同样
+        step = "读网页" if a.get("tab") or name == "seeu_web_read" else "看画面"
     if not step:
         return
     try:
         from seeu.linux import floatwin, real, shell
-        if name == "seeu_see" and (shell.api() < 3 or not floatwin._running()):
+        if name in ("seeu_see", "seeu_web_read") and (shell.api() < 3 or not floatwin._running()):
             return                  # 看画面本来不拉起悬浮标;老小插件只有右上角提示,看画面不弹
-        web = bool(a.get("tab") or name == "seeu_web_open")
+        web = bool(a.get("tab") or name in ("seeu_web_open", "seeu_web_read"))
         app = "Chromium" if web else str(a.get("app") or "")
         if name == "seeu_tap" and isinstance(a.get("target"), str) and a["target"].strip() and not a["target"].strip().isdigit():
             step = "点「%s」" % a["target"].strip()[:12]
@@ -970,7 +970,7 @@ def _show_step(name, a):
         except Exception:   # noqa: BLE001
             pass
         floatwin.browser(app or "SeeU", step, note=str(a.get("why") or ""), web=web, wid=_float_wid(a, web),
-                         quiet=name == "seeu_see")
+                         quiet=name in ("seeu_see", "seeu_web_read"))
     except Exception:   # noqa: BLE001
         pass
 

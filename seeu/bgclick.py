@@ -1029,8 +1029,34 @@ def _match(w, app_name):
         same = same_app(w.get("kCGWindowOwnerName"), owner)
     except Exception:
         same = w.get("kCGWindowOwnerName") == owner
-    return same and w.get("kCGWindowLayer", 0) == 0 and \
+    lay = w.get("kCGWindowLayer", 0)
+    return same and (lay == 0 or (0 < lay < 25 and _accessory(w.get("kCGWindowOwnerPID")))) and \
         (title is None or (w.get("kCGWindowName") or "") == title)
+
+
+_ACC = {}     # pid -> (时间, 是不是不进程序坞的后台 App(Raycast 这类));10 秒有效,进程号会被重用
+_ACC_TTL_S = 10
+
+
+def _accessory(pid):
+    """Raycast 这类唤出式 App 的窗口是浮动层(层级 8),原来只认层级 0 → 后台按键 / 点击报「没有窗口」。
+    只给不进程序坞的后台 App(activationPolicy = 1、不是 com.apple.* 系统组件)放宽;普通 App 的浮动面板照旧不认。"""
+    try:
+        pid = int(pid or 0)
+        hit = _ACC.get(pid)
+        if hit and time.time() - hit[0] < _ACC_TTL_S:
+            return hit[1]
+        from AppKit import NSRunningApplication
+        ra = NSRunningApplication.runningApplicationWithProcessIdentifier_(pid)
+        ok = bool(ra) and ra.activationPolicy() == 1 and \
+            not str(ra.bundleIdentifier() or "com.apple.").startswith("com.apple.")
+        if ok:                      # SeeU 自己的悬浮窗 / 悬浮标 / 多任务岛 / 代理光标不算
+            from seeu import safety
+            ok = not safety.is_self_ui(pid)
+        _ACC[pid] = (time.time(), ok)
+        return ok
+    except Exception:    # noqa: BLE001
+        return False
 
 
 def main_window(app_name, min_w=50, min_h=50):

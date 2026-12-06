@@ -218,12 +218,17 @@ def _geo(app, by_title=False):
             same = []
             for w in Quartz.CGWindowListCopyWindowInfo(Quartz.kCGWindowListOptionOnScreenOnly, 0) or []:
                 b = w.get("kCGWindowBounds") or {}
-                if f and w.get("kCGWindowOwnerPID") == pid and w.get("kCGWindowLayer", 0) == 0 and \
+                # Raycast 这类唤出式面板在层级 8(浮在上面),原来只认层级 0 → 挑到屏幕外 500×500 的隐形窗口,
+                # 截图干等 10 秒失败。框跟辅助功能的窗口一模一样时,状态栏以下的浮动层也认;层级 0 的排前面(普通 App 照旧)
+                lay = w.get("kCGWindowLayer", 0)
+                # 浮动层只认后台 App(跟 bgclick._match 同一条件),普通 App 的浮动窗口照旧不认,免得截图按它、点击落到后面
+                if f and w.get("kCGWindowOwnerPID") == pid and (lay == 0 or (0 < lay < 25 and bg._accessory(pid))) and \
                         (round(b["X"]), round(b["Y"]), round(b["Width"]), round(b["Height"])) == tuple(round(v) for v in f):
-                    same.append((_browser_title(w.get("kCGWindowName")) == want,
+                    same.append((lay == 0 and _browser_title(w.get("kCGWindowName")) == want,
                                  dict(x=int(b["X"]), y=int(b["Y"]), w=int(b["Width"]), h=int(b["Height"]),
-                                      id=int(w["kCGWindowNumber"]))))
+                                      id=int(w["kCGWindowNumber"]), _lay=lay)))
             if same:
+                same.sort(key=lambda t: t[1].pop("_lay", 0) != 0)      # 层级 0 排前面(sort 稳定,同层保持前后顺序)
                 return next((g for hit, g in same if hit), same[0][1])
         except Exception:
             pass
@@ -286,8 +291,8 @@ def see(app, _note_modals=True):
     from seeu import web, safety
     app = web.canon(app)
     # 看画面也过安全底线(原来终端、密码 App、隐私设置页都能被截图 + 读文字发给 AI;probe 是跳过的)。
-    # 被拦抛 safety.Refused(= ax.AXRefused)。
-    safety.check_app(app)
+    # 被拦抛 safety.Refused(= ax.AXRefused)。look=True,启动器能看不能动
+    safety.check_app(app, look=True)
     if web.is_browser(app) or web.is_cdp(app):     # SeeU 专用那份网页壳 App(调试端口)也转过去
         return web.see(app)
     _ensure_base(app)

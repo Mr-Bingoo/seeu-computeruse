@@ -4,6 +4,19 @@
 
 Plain talk about each release, no scapegoats to sacrifice here! What's new, what changed, and whether you need to do anything. To update or check your version, just tell the AI "update SeeU" or "check SeeU's version", or run it yourself (`python3` on the Mac and Linux, `python` on Windows): update with `python3 -m seeu update`, check the version with `python3 -m seeu version`.
 
+## v1.9.4 (2026-12-07)
+
+This release is mostly about safety and polish: launchers and automation tools are now look-only, menu-bar apps can be operated, dropdowns and checkboxes on web pages are more reliable, and the Chrome extension has a new icon.
+
+- **Launchers and automation tools are look-only** (Mac): Raycast, Alfred, LaunchBar, Spotlight, Keyboard Maestro, BetterTouchTool and Hammerspoon can run commands directly (empty the Trash, shut down, run scripts), so the AI can now only look at them; clicking, typing and keys are refused, just as careful as with terminals.
+- **Menu-bar apps can be operated** (Mac): apps that aren't in the Dock (windows opened from a menu-bar icon, panels called up by a shortcut) used to be invisible to SeeU, and the AI said it couldn't find the app; now SeeU finds them and can look and act (except the launchers above). SeeU's own floating window is not among them, so the AI can't click it.
+- **More reliable dropdowns and checkboxes on web pages** (all three systems): dropdowns can be picked through the Chrome extension too, with a reminder to reload it if it's an old version; the list from looking at a page shows the dropdown's options; custom-drawn checkboxes (as in webmail) are read again after ticking to confirm they're ticked; very large pages are no longer read twice in a row until the client times out; when a dropdown can't be picked, SeeU says what to do instead of always suggesting the allow list.
+- **The floating window shows a reason while reading web pages too** (all three systems): the card's second line used to stay empty while the AI read a page; now it shows the reason the AI gave.
+- **Automatic notes when Safari types a beat late** (Mac): in rare cases text arrived a beat late; SeeU now records the state at that moment so the cause can be found later (only the state, never what you type).
+- **New Chrome extension icon**: the same purple cursor as the floating badge.
+- **Complete Raycast instructions**: added the first step of installing the "Model Context Protocol Registry" extension from the Raycast Store.
+- **What you need to do**: after updating, quit your AI client completely and reopen it. If you use the Chrome extension, click "Reload" for "SeeU Browser Helper" on the Extensions page (to get the new icon).
+
 ## v1.9.3 (2026-12-04)
 
 This release is mostly about web pages: the AI can pick dropdowns, ticks boxes in a row faster, and no longer types into the wrong field in Safari. Also, SeeU follows your system language if you never chose one, and the floating window's reason matches the current step.
