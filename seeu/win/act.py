@@ -232,11 +232,11 @@ def real_allowed(allow=None):
     return m == "on" or (m == "ask" and _SESSION_AUTO[0])
 
 
-def _win(app):
-    """找窗口 + 过安全底线 + 管理员窗口。返回 window.info。"""
+def _win(app, look=False):
+    """找窗口 + 过安全底线 + 管理员窗口。返回 window.info。look=True = 只是看画面(启动器 / 自动化工具能看不能动)。"""
     safety.check_unlocked()          # 锁屏时什么都不做(原来没查;判断出错当没锁)
     win = W.find(app)
-    safety.check_window(win)
+    safety.check_window(win, look)
     if win.get("elevated") and not W.self_elevated():
         # 系统规定:普通程序发不进管理员窗口(UIPI),后台消息、真输入都会被吞掉,干脆先说清楚
         raise safety.Refused(f"「{win['title'][:30]}」是以管理员身份运行的窗口,SeeU 没有管理员权限、碰不了(这一步请你自己来)")
@@ -595,7 +595,7 @@ def _ladder(hwnd, steps, near=None, read=None):
 
 def see(app):
     """返回 {png, items, windows}。items 每项:id、kind(uia)、text、role、x/y(屏幕点中心)、actions、uia(元素信息)。"""
-    win = _win(app)
+    win = _win(app, look=True)
     h = win["hwnd"]
     cap = _shot(h)
     png = _save_png(*cap) if cap else None
@@ -606,7 +606,8 @@ def see(app):
         elems = uia.elements(h)
     for e in elems:
         x, y, w, hh = e["rect"]
-        val = " ".join(str(e.get("value") or "").split())
+        # 多行框的换行显示成 ⏎(同 Linux;原来压成空格,AI 看不出换没换行)
+        val = " ⏎ ".join(" ".join(ln.split()) for ln in str(e.get("value") or "").splitlines() if ln.strip())
         if len(val) > 80:                       # 文档、长输入框的内容只给开头(记事本整篇 2 万字塞进了清单)
             val = val[:80] + f"…(共 {len(str(e['value']))} 字)"
         name = " ".join(e["name"].split())
@@ -640,14 +641,27 @@ def see(app):
         it["hwnd"] = int(h)          # 记下这一项是哪个窗口的(同程序两个窗口时,动作那次找到的可能是另一个)
     _last[app] = items
     same = [w for w in W.list_windows() if w["exe"].lower() == win["exe"].lower()]
+    # 安全底线不让碰的同程序窗口(「运行」框、设置…)不列出来引 AI 去试;当前这个照列
+    try:
+        same = [w for w in same if int(w["hwnd"]) == int(h) or not safety.why_not(w, look=True)]
+    except Exception:   # noqa: BLE001
+        pass
     wins = [w["title"] for w in same] if len(same) > 1 else []
+    win_ids = [int(w["hwnd"]) for w in same] if len(same) > 1 else []     # 每个窗口带上窗口号(两个窗口标题一样时,AI 只能靠 #窗口号 分清;原来只列标题)
     note = None
     stale = stale_why(h, cap) if cap else None
     if win.get("other_desktop"):
         note = ("这个窗口在另一个虚拟桌面上,控件可能读不全(有些程序只剩窗口边框那几项);可以看截图、按截图位置点(Chrome / Electron 类窗口除外)、"
                 "直接打字和按键,清单里有的输入框也能按编号打字;但后台点不动时 SeeU 不借鼠标(会把用户切过去)。清单里没有要操作的东西时,请用户切到那个桌面或把窗口挪过来。")
-    return {"png": png, "items": items, "windows": wins, "window": {k: win[k] for k in ("hwnd", "title", "exe", "rect")},
+    return {"png": png, "items": items, "windows": wins, "window_ids": win_ids, "window": {k: win[k] for k in ("hwnd", "title", "exe", "rect")},
             "cap": cap, "ocr_note": ocr_note, "note": note, "stale": stale}
+
+
+def windows_line(v):
+    """see 结果里「同一个程序的几个窗口」那一行:#窗口号 标题 | …(最上面的在前)。"""
+    ids = v.get("window_ids") or []
+    ts = v.get("windows") or []
+    return " | ".join(f"#{ids[i]} {t}" if i < len(ids) else t for i, t in enumerate(ts))
 
 
 def describe(items):
@@ -1740,7 +1754,7 @@ def main(argv=None):
             print(_lg.L("窗口: ", "Window: ") + f"{v['window']['title']}  ({v['window']['exe']}, #{v['window']['hwnd']})")
             print(describe(v["items"]))
             if v["windows"]:
-                print(_lg.L("这个程序开着好几个窗口:", "This program has several windows open:"), " | ".join(v["windows"]))
+                print(_lg.L("这个程序开着好几个窗口:", "This program has several windows open:"), windows_line(v))
             if v.get("note"):
                 _say(v["note"])
             if v.get("stale"):
@@ -1789,7 +1803,7 @@ def main(argv=None):
 def shoot(app):
     """排队前先截一张(轮到时比画面用)。返回 W.capture 的 (w, h, BGRA);截不到 None。"""
     try:
-        return _shot(_win(app)["hwnd"])
+        return _shot(_win(app, look=True)["hwnd"])
     except Exception:   # noqa: BLE001
         return None
 

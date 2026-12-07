@@ -93,8 +93,8 @@ EN = [
     ("Claude 桌面版:", "Claude desktop: "), ("Claude Code:", "Claude Code: "), ("Codex:", "Codex: "),
     ("没有 claude 命令", "no claude command"), ("已接 ✅", "connected ✅"), ("没装", "not installed"), ("没接", "not connected"),
     ("已有一条叫 seeu 的,不是这份 SeeU 接的", "there is an entry named seeu that this copy of SeeU didn't add"),
-    ("接入:python -m seeu 接入 claude|codex|cursor|trae|vscode|kilo    移除:python -m seeu 移除 claude|codex|cursor|trae|vscode|kilo",
-     "Connect: python -m seeu install claude|codex|cursor|trae|vscode|kilo    Remove: python -m seeu uninstall claude|codex|cursor|trae|vscode|kilo"),
+    ("接入:python -m seeu 接入 claude|codex|cursor|trae|vscode|kilo|antigravity    移除:python -m seeu 移除 claude|codex|cursor|trae|vscode|kilo|antigravity",
+     "Connect: python -m seeu install claude|codex|cursor|trae|vscode|kilo|antigravity    Remove: python -m seeu uninstall claude|codex|cursor|trae|vscode|kilo|antigravity"),
     ("① Claude 桌面版:已经接过了(", "① Claude desktop: already connected ("),
     ("① Claude 桌面版:已接上 ✅(改了 ", "① Claude desktop: connected ✅ (edited "), (",备份 ", ", backup "),
     ("   Claude 开着的话:托盘图标右键退出(要完全退出),再打开。",
@@ -139,10 +139,10 @@ EN = [
     ("· MCP 已拿掉,设置文件是接入时新建的,已删掉 ✅", "· MCP removed; the config file was created when connecting, so it was deleted ✅"),
     ("· MCP 已拿掉,设置文件恢复成接入前的原样 ✅(", "· MCP removed; the config file is back exactly as it was before connecting ✅ ("),
     ("· MCP 已拿掉(只删了 seeu 那一节,别的没动)→ ", "· MCP removed (only the seeu section was deleted, nothing else touched) → "),
-    ("认不出是在哪家 AI 里运行的,请写明:python -m seeu 接入 claude|codex|cursor|trae|vscode|kilo",
-     "Can't tell which AI client is running this; name it: python -m seeu install claude|codex|cursor|trae|vscode|kilo"),
-    ("Windows 预览版现在支持接 Claude、Codex、Cursor、Trae、VS Code、Kilo Code:python -m seeu 接入 claude|codex|cursor|trae|vscode|kilo    移除:python -m seeu 移除 claude|codex|cursor|trae|vscode|kilo",
-     "The Windows preview can connect Claude, Codex, Cursor, Trae, VS Code and Kilo Code: python -m seeu install claude|codex|cursor|trae|vscode|kilo    Remove: python -m seeu uninstall claude|codex|cursor|trae|vscode|kilo"),
+    ("认不出是在哪家 AI 里运行的,请写明:python -m seeu 接入 claude|codex|cursor|trae|vscode|kilo|antigravity",
+     "Can't tell which AI client is running this; name it: python -m seeu install claude|codex|cursor|trae|vscode|kilo|antigravity"),
+    ("Windows 预览版现在支持接 Claude、Codex、Cursor、Trae、VS Code、Kilo Code、Antigravity:python -m seeu 接入 claude|codex|cursor|trae|vscode|kilo|antigravity    移除:python -m seeu 移除 claude|codex|cursor|trae|vscode|kilo|antigravity",
+     "The Windows preview can connect Claude, Codex, Cursor, Trae, VS Code, Kilo Code and Antigravity: python -m seeu install claude|codex|cursor|trae|vscode|kilo|antigravity    Remove: python -m seeu uninstall claude|codex|cursor|trae|vscode|kilo|antigravity"),
     (QIANWEN_HOW_ZH, QIANWEN_HOW_EN), (QIANWEN_REMOVE_ZH, QIANWEN_REMOVE_EN),
 ]
 
@@ -531,14 +531,24 @@ def status():
             continue
         for app, cfg in apps:
             _status_json(key, c, cfg, _rec_for(_recs(st, key), cfg))
-    _p("接入:python -m seeu 接入 claude|codex|cursor|trae|vscode|kilo    移除:python -m seeu 移除 claude|codex|cursor|trae|vscode|kilo")
+    # 反重力:AI 跑了不带 auto 的「接入」只看到这张表,就去问用户接哪家 → 认得出在哪家里跑就直说(同 Mac)
+    cur = _auto()
+    if cur:
+        lb = {"claude": "Claude", "codex": "Codex"}.get(cur) or _json_clients().get(cur, {}).get("label", cur)
+        _pl(f"\n现在是在 {lb} 里运行。接这家:python -m seeu 接入 {cur}",
+            f"\nYou're running inside {lb}. To connect it: python -m seeu install {cur}")
+        return 0
+    _p("接入:python -m seeu 接入 claude|codex|cursor|trae|vscode|kilo|antigravity    移除:python -m seeu 移除 claude|codex|cursor|trae|vscode|kilo|antigravity")
     return 0
 
 
 def _status_json(key, c, cfg, rec):
     d = _json_read_safe(cfg)
     ent = ((d or {}).get(c["root"]) or {}).get(NAME) if isinstance((d or {}).get(c["root"]), dict) else None
-    if d is None:
+    if d is None and _json_denied(cfg):     # 反重力终端里读不了它的设置(原来报成「读不懂」)
+        _pl(f"{c['label']}:没有权限读设置文件(这家不让终端里的命令碰它)  ({cfg})",
+            f"{c['label']}: no permission to read the config (this client blocks its terminal from it)  ({cfg})")
+    elif d is None:
         _pl(f"{c['label']}:设置文件读不懂  ({cfg})", f"{c['label']}: can't parse the config  ({cfg})")
     elif not ent:
         _pl(f"{c['label']}:没接  ({cfg})", f"{c['label']}: not connected  ({cfg})")
@@ -941,10 +951,21 @@ def _json_clients():
                      variants=[("Kilo Code", os.path.join(home_, ".config", "kilo", "kilo.jsonc"), [])],
                      hint=("在 VS Code 里按 Ctrl+Shift+P,运行「Kilo Code: Reload Config and Skills」(或重开 VS Code),Kilo 才会读到 SeeU。",
                            "In VS Code press Ctrl+Shift+P and run \"Kilo Code: Reload Config and Skills\" (or reopen VS Code) so Kilo picks up SeeU.")),
+        # Google 反重力(独立 App 2.x),全局配置 %USERPROFILE%\.gemini\config\mcp_config.json(同 Mac;Win11
+        #   反重力首启自己建成空文件)。让 AI 自己装时它只装不接(问接哪家),接时偶尔写进 2.0 前的老位置 —— 一键接入直接写对。
+        "antigravity": dict(label="Antigravity", root="mcpServers", procs=("antigravity.exe",), cmd="antigravity",
+                            get="https://antigravity.google/download",
+                            variants=[("Antigravity", os.path.join(home_, ".gemini", "config", "mcp_config.json"),
+                                       [os.path.join(local, "Programs", "antigravity", "Antigravity.exe"),
+                                        os.path.join(home_, ".gemini", "antigravity")])],
+                            hint=("完全退出反重力再打开,然后新开一个对话(开着的老对话里没有 SeeU 的工具)。"
+                                  "在「Plugins → Installed → MCP Servers」里能看到 seeu 就是接上了。",
+                                  "Quit Antigravity fully and reopen it, then start a new conversation (an open old conversation "
+                                  "has no SeeU tools). seeu showing under \"Plugins → Installed → MCP Servers\" means it's connected.")),
     }
 
 
-JSON_KEYS = ("cursor", "trae", "vscode", "kilo")
+JSON_KEYS = ("cursor", "trae", "vscode", "kilo", "antigravity")
 
 
 def _kilo_json():
@@ -972,6 +993,27 @@ def _json_app(key):
     if shutil.which(c["cmd"]):                       # 装在别处但命令在:用第一种的位置
         return c["variants"][0][0], c["variants"][0][1]
     return None, None
+
+
+def _json_denied(path):
+    """这个设置文件是不是「没有权限读」(反重力的终端隔离环境不让碰 .gemini\\config)。"""
+    try:
+        with open(path, "rb"):
+            return False
+    except PermissionError as ex:
+        # 文件被别的程序占着(WinError 32)也是 PermissionError,那不算「不让碰」;只认「拒绝访问」(5)
+        return getattr(ex, "winerror", None) in (None, 5)
+    except OSError:
+        return False
+
+
+DENIED_ZH = ("{tag}没有权限碰这个设置文件:{cfg}。有的 AI 客户端(比如 Google 反重力)不让它终端里的命令碰它自己的设置文件。"
+             "请用你自己的改文件工具把下面这一条加进「{root}」(会弹批准框,请用户同意),别的不动:\n   {snip}\n"
+             "   加好后完全退出客户端再打开,新开一个对话,用 SeeU 的 seeu_check 工具核对。")
+DENIED_EN = ("{tag}No permission to touch this config file: {cfg}. Some AI clients (e.g. Google Antigravity) don't let commands in their "
+             "terminal touch their own config. Use your own file-editing tool to add the entry below under \"{root}\" (it will ask the "
+             "user to approve), leaving everything else alone:\n   {snip}\n"
+             "   Then quit the client completely, reopen it, start a new conversation and check with SeeU's seeu_check tool.")
 
 
 def _json_read_safe(path):
@@ -1015,11 +1057,20 @@ def _other_client_hint():
     snip = json.dumps({"mcpServers": {"seeu": {"command": _python(), "args": [SERVER]}}}, ensure_ascii=False)
     _pl("不在这几家(别的支持 MCP 的 AI 客户端,如 ZCode、DeepSeek、Kimi):不用问用户接哪家,直接把 SeeU 加进"
         "你自己这家的 MCP 设置(本机 stdio 服务,用户级),再按你那家的规矩重新加载或新开对话:\n"
-        f"  {snip}\n  设置文件在哪、外层键名叫什么以你那家的说明为准;只加 seeu 这一条,别动别的。",
+        f"  {snip}\n  设置文件在哪、外层键名叫什么以你那家的说明为准;只加 seeu 这一条,别动别的。\n"
+        # 反重力(同 Mac):写进这一版实际读的文件;重开后用工具核对,别在终端跑 check 代替
+        "  要写进你这一版实际在读的那个设置文件:拿不准就先查你自己的说明,别凭印象(同一家换过版本,位置可能变了)。\n"
+        "  加好后完全退出你这个客户端再打开,新开一个对话,用 SeeU 的 seeu_check 工具核对;你没有 seeu_ 开头的工具,"
+        "就是设置没生效(多半写错了文件),回去查设置文件的位置,别改在终端里跑 check 代替。",
         "Not one of these (another MCP client, e.g. ZCode, DeepSeek, Kimi)? Don't ask the user which one: add SeeU to "
         "your own client's MCP settings (a local stdio server, user level), then reload or start a new conversation:\n"
         f"  {snip}\n  Where the settings file is and what the outer key is called follow your client's docs; "
-        "add only the seeu entry and leave everything else alone.")
+        "add only the seeu entry and leave everything else alone.\n"
+        "  Write it to the settings file your version actually reads: if unsure, check your own docs first instead of going "
+        "from memory (the location may have changed between versions).\n"
+        "  Then quit your client completely, reopen it, start a new conversation and check with SeeU's seeu_check tool; if you "
+        "have no seeu_ tools, the settings didn't take effect (most likely the wrong file): go back and check the file location "
+        "instead of running check in a terminal.")
 
 
 def _stop_running(procs):
@@ -1098,8 +1149,12 @@ def _rec_for(recs, cfg):
 def _install_json_one(key, c, app, cfg, tag=""):
     """接一种。返回 ("new", 记录) / ("already", None) / ("fail", None)。tag = 好几种时每行前面写是哪一种。"""
     d = _json_read_safe(cfg)
+    snip = json.dumps({c["root"]: {NAME: _json_entry(key)}}, ensure_ascii=False)     # 给能直接抄的那段(Kilo 写法跟别家不同)
+    if d is None and _json_denied(cfg):
+        _pl("② " + DENIED_ZH.format(tag=tag, cfg=cfg, root=c["root"], snip=snip),
+            "② " + DENIED_EN.format(tag=tag, cfg=cfg, root=c["root"], snip=snip))
+        return "fail", None
     if d is None:
-        snip = json.dumps({c["root"]: {NAME: _json_entry(key)}}, ensure_ascii=False)     # 给能直接抄的那段(Kilo 写法跟别家不同)
         _pl(f"② {tag}设置文件读不懂(可能带注释),没动:{cfg}\n   请手动在「{c['root']}」里加上 seeu 这一条(别的不动):\n   {snip}",
             f"② {tag}Can't parse the config (it may have comments), left it alone: {cfg}\n"
             f"   Add the seeu entry under \"{c['root']}\" by hand (leave the rest alone):\n   {snip}")
@@ -1128,6 +1183,9 @@ def _install_json_one(key, c, app, cfg, tag=""):
         d[c["root"]] = {}
     d[c["root"]][NAME] = _json_entry(key)
     if not _json_write(cfg, d):
+        if _json_denied(cfg) or not os.access(os.path.dirname(cfg) or ".", os.W_OK):
+            _pl("   " + DENIED_ZH.format(tag=tag, cfg=cfg, root=c["root"], snip=snip),
+                "   " + DENIED_EN.format(tag=tag, cfg=cfg, root=c["root"], snip=snip))
         return "fail", None
     _pl(f"③ {tag}MCP 已接上 ✅ → {cfg}", f"③ {tag}MCP connected ✅ → {cfg}")
     return "new", rec
@@ -1238,6 +1296,10 @@ def uninstall_json(key):
 
 def _auto():
     """父进程链上认出是哪家在跑这条命令。"""
+    # 反重力把跑命令的终端放进隔离环境,往上只看得到 powershell,语言服务 / Antigravity.exe
+    #   在进程快照里看不到(链断了)→ 先认它给终端设的环境变量
+    if os.environ.get("ANTIGRAVITY_AGENT") or os.environ.get("ANTIGRAVITY_LS_ADDRESS"):
+        return "antigravity"
     try:
         from seeu.win import safety as S
         table = S._process_table()
@@ -1260,6 +1322,8 @@ def _auto():
             return "trae"
         if n == "code.exe":
             return "vscode"
+        if n == "antigravity.exe":                 # 反重力的命令挂在 language_server.exe 下,再往上是 Antigravity.exe
+            return "antigravity"
         cur = parent
     return None
 
@@ -1289,7 +1353,7 @@ def main(cmd, args):
     if which in ("自动", "auto"):
         which = _auto() or ""
         if not which:
-            _p("认不出是在哪家 AI 里运行的,请写明:python -m seeu 接入 claude|codex|cursor|trae|vscode|kilo")
+            _p("认不出是在哪家 AI 里运行的,请写明:python -m seeu 接入 claude|codex|cursor|trae|vscode|kilo|antigravity")
             _other_client_hint()
             return 2
     if cmd in ("接入", "install") and not args:
@@ -1308,7 +1372,20 @@ def main(cmd, args):
                 "· Another window is connecting / removing SeeU right now; run this again when it finishes (waited 15 s)")
             return 1
         except OSError as ex:
+            # 反重力终端的隔离环境连 SeeU 自己的状态文件夹(锁、接入记录)都不让写 → 接入没走到改设置那步。
+            #   接 JSON 这几家时直接给「用你自己的改文件工具加这一段」,别只报权限错
+            #   只在认出是反重力(环境变量 / 接的就是它)或确实是「拒绝访问」(WinError 5)时给;文件被占用照旧说「可能被占用」
+            if isinstance(ex, PermissionError) and inst and which in JSON_KEYS and (
+                    which == "antigravity" or os.environ.get("ANTIGRAVITY_AGENT") or os.environ.get("ANTIGRAVITY_LS_ADDRESS")
+                    or getattr(ex, "winerror", None) == 5):
+                c = _json_clients()[which]
+                apps = _json_apps(which)
+                cfg = apps[0][1] if apps else c["variants"][0][1]
+                snip = json.dumps({c["root"]: {NAME: _json_entry(which)}}, ensure_ascii=False)
+                _pl("· " + DENIED_ZH.format(tag="", cfg=cfg, root=c["root"], snip=snip),
+                    "· " + DENIED_EN.format(tag="", cfg=cfg, root=c["root"], snip=snip))
+                return 1
             _oserr(ex, "接入 / 移除", "Connecting / removing")
             return 1
-    _p("Windows 预览版现在支持接 Claude、Codex、Cursor、Trae、VS Code、Kilo Code:python -m seeu 接入 claude|codex|cursor|trae|vscode|kilo    移除:python -m seeu 移除 claude|codex|cursor|trae|vscode|kilo")
+    _p("Windows 预览版现在支持接 Claude、Codex、Cursor、Trae、VS Code、Kilo Code、Antigravity:python -m seeu 接入 claude|codex|cursor|trae|vscode|kilo|antigravity    移除:python -m seeu 移除 claude|codex|cursor|trae|vscode|kilo|antigravity")
     return 2

@@ -188,7 +188,7 @@ python3 -m seeu install auto      # 或指定:claude | codex | cursor | vscode |
 python3 -m seeu check             # 看这台电脑上还缺什么，缺的会写怎么办
 ```
 
-Mac 需要打开相关授权(Windows 无需单独设置) : 在 Mac 里跟 AI 说「检查一下 SeeU 还缺什么授权」(或自己运行 `python3 -m seeu check`)，它会告诉你该给谁开(可能是你的 AI 客户端，也可能是 SeeU 小程序)，照着在系统设置 → 隐私与安全性里打开**辅助功能**(新版 macOS 里叫「设备控制和数据访问」，英文界面里叫 Device Control and Data Access)和**屏幕与系统录音**(新版叫「录屏与系统录音」)就行。接上以后由 AI 检查时，缺哪项 SeeU 会直接打开那一页设置(自己在终端检查要加 `--open`)，开关要你亲手打开。开完授权要完全退出 AI 客户端再打开，才会生效。
+Mac 需要打开相关授权(Windows 无需单独设置) : 在 Mac 里跟 AI 说「检查一下 SeeU 还缺什么授权」(或自己运行 `python3 -m seeu check`)，它会告诉你该给谁开(可能是你的 AI 客户端，也可能是 SeeU 小程序)，照着在系统设置 → 隐私与安全性里打开**辅助功能**(新版 macOS 里叫「设备控制和数据访问」，英文界面里叫 Device Control and Data Access)和**屏幕与系统录音**(新版叫「录屏与系统录音」)就行。接上以后由 AI 检查时，缺哪项 SeeU 会直接打开那一页设置(自己在终端检查要加 `--open`)，开关要你亲手打开；系统设置一次只能显示一页，两项都缺时开好一项再检查一次，会打开下一项。开完授权要完全退出 AI 客户端再打开，才会生效。
 
 SeeU 显示的文字(检查结果、悬浮标、提示)默认跟着系统语言走 : 系统首选语言是中文就显示中文，否则显示英文。想固定成中文 : 跟 AI 说「把 SeeU 的语言改成中文」，或自己运行 `python3 -m seeu 设置 语言 中文`(改回跟系统走 : `设置 语言 自动`)。用插件或 uvx 装的，终端里没有这个命令，跟 AI 说就行。
 
@@ -196,7 +196,7 @@ Linux 需要运行 `python3 -m seeu check --fix`，它会装上 SeeU 的 GNOME �
 
 ## 接入 AI 客户端
 
-已测试过的 : Claude(Code 以及桌面版聊天页)、Codex、Cursor、Trae 国内版、VS Code + Copilot、Kilo Code、WorkBuddy、豆包、千问、DeepSeek、Kimi Code、智谱 ZCode。
+已测试过的 : Claude(Code 以及桌面版聊天页)、Codex、Cursor、Trae 国内版、VS Code + Copilot、Kilo Code、WorkBuddy、豆包、千问、DeepSeek、Kimi Code、智谱 ZCode、MiniMax Code、Google 反重力(Antigravity)、Gemini App(Mac 版，切换到内置的反重力)。
 
 同一家的不同版本(比如 Kimi Code 和 Kimi Work、豆包和豆包的工作版、WorkBuddy 和 CodeBuddy)大多是同一个内核换了个包装 : 测通一个，另一个一般也能用，只是装法可能不同，Mac 上权限也要给它另开一次。
 
@@ -208,10 +208,11 @@ Linux 需要运行 `python3 -m seeu check --fix`，它会装上 SeeU 的 GNOME �
 | WorkBuddy、豆包 | 在它的界面里新建自定义连接器(本机 / STDIO)，填 `python3 -m seeu mcp` | Mac / Windows |
 | 千问 | 步骤多一些，见下面「千问」一段 | Mac / Windows |
 | Raycast(要 Pro，新用户有 7 天试用) | 先装 [Node.js](https://nodejs.org)，运行一次 `python3 -m seeu install raycast`(让 Raycast 找得到 SeeU)。再在 Raycast 里输入「Search Servers」回车(第一次没有这个命令的话，先在 Raycast 商店里装「Model Context Protocol Registry」扩展)，搜 `seeu`，选中 SeeU 按回车(Install Server…)，选 Raycast，表单已自动填好，按 ⌘回车 保存(在扩展商店里搜不到，SeeU 不是扩展)；也可以照命令打印的步骤在「Install MCP Server」里自己填。最后给 Raycast 打开辅助功能(新版 macOS 里叫「设备控制和数据访问」)和屏幕与系统录音(新版叫「录屏与系统录音」) | 仅 Mac |
-| DeepSeek、Kimi Code、智谱 ZCode，以及其他支持 MCP 的 | 把「最省事」那句发给它，它会把 SeeU 加进自己的 MCP 设置；也可以自己在它的 MCP 设置里加一个本机(STDIO)服务，填 `python3 -m seeu mcp` | Mac / Windows(Kimi Code 只测了 Mac)；Linux 上也能这样加(还没测过) |
+| Google 反重力(Antigravity)、Gemini App(Mac 版，切换到内置的反重力) | 把「最省事」那句发给它，它会自己装好、加进 MCP 设置。它有时会写进老版本的位置 `~/.gemini/antigravity/mcp_config.json`，而现在的反重力读的是 `~/.gemini/config/mcp_config.json` : 重开后在「Plugins → Installed → MCP Servers」里看不到 seeu，就跟它说「把 seeu 移到 ~/.gemini/config/mcp_config.json」，再完全退出反重力重开。Mac 上最后给 Antigravity 打开辅助功能(新版 macOS 里叫「设备控制和数据访问」)和屏幕与系统录音(新版叫「录屏与系统录音」)。Mac 版 Gemini App 内置的反重力和它共用同一份 MCP 设置 : 在反重力里接好后，Gemini App 里直接能用，权限要给 Gemini 也开一次。Windows 上它有时只装好、没接到自己，跟它说「接到你自己身上」就行；它自己打开的程序没有窗口时，先自己把那个程序打开。Linux 上它只有 Request Review 和 Turbo 两种模式，打开程序都要走终端命令，要你点批准的次数会多一些 | Mac / Windows / Linux |
+| DeepSeek、Kimi Code、智谱 ZCode、MiniMax Code，以及其他支持 MCP 的 | 把「最省事」那句发给它，它会把 SeeU 加进自己的 MCP 设置；也可以自己在它的 MCP 设置里加一个本机(STDIO)服务，填 `python3 -m seeu mcp` | Mac / Windows(Kimi Code 只测了 Mac)；Linux 上也能这样加(还没测过) |
 
 - **仅 Windows** : Claude 桌面版能一键接入，还没测过；豆包现阶段(2026 年 11 月)请装 x64 版，ARM 版暂时接不了。
-- **仅 Linux** : Claude Code 要先装好终端里的 `claude` 命令(Claude 桌面版没有 Linux 版)，Codex 用 ChatGPT 桌面版里的或终端的 `codex` 命令；Trae、WorkBuddy、豆包、千问没有 Linux 版。目前测过的是 ChatGPT 桌面版里的 Codex 和 Kilo Code。Codex 第一次用 SeeU 看窗口时，可能会说「被 SeeU 拦了」，其实多半是 Codex 自己的「Approve for me」自动审核拦的，在对话里回一句「同意」就行。
+- **仅 Linux** : Claude Code 要先装好终端里的 `claude` 命令(Claude 桌面版没有 Linux 版)，Codex 用 ChatGPT 桌面版里的或终端的 `codex` 命令；Trae、WorkBuddy、豆包、千问没有 Linux 版。目前测过的是 ChatGPT 桌面版里的 Codex、Kilo Code 和 Google 反重力。Codex 第一次用 SeeU 看窗口时，可能会说「被 SeeU 拦了」，其实多半是 Codex 自己的「Approve for me」自动审核拦的，在对话里回一句「同意」就行。
 - **仅 Mac** : 习惯用技能市场的，也可以 `npx skills add Mr-Bingoo/seeu-computeruse`。它装的只是给 AI 看的使用说明，第一次用时 AI 会照着说明把 SeeU 装好、接上。
 - **让 AI 自己加的那几家** : 常把 SeeU 下载到当前的项目 / 工作区文件夹里，删了这个文件夹 SeeU 就断了；装依赖时可能不先问你就装。Mac 上照「3. 检查和授权」给它开权限，列表里没有它时点「+」手动加上。
 - **后台打开 App** : 千问、DeepSeek、Kimi、智谱 ZCode、豆包、WorkBuddy / CodeBuddy 自己打开 App 不方便，在它们里面 SeeU 会多一个「后台打开 App」的工具 : App 开在你当前窗口后面，不切走你正在用的程序；终端、能跑脚本的 App、密码类 App、系统设置、浏览器(开网页请用 SeeU 的网页工具)、别的 AI 客户端和远程协助程序不替你打开。按品牌认，同一家的其他版本(Work / Code 之类)也算。
@@ -251,7 +252,7 @@ Linux 需要运行 `python3 -m seeu check --fix`，它会装上 SeeU 的 GNOME �
 **写死在代码里，AI 绕不过去 :**
 
 - 不碰终端和能直接运行脚本的 App(脚本编辑器、自动操作、快捷指令)、系统设置的「隐私与安全性」、系统密码和授权弹窗、钥匙串和密码类 App，也不碰正在运行 SeeU 的那个 AI 客户端本身(防止 AI 自己批准自己)。
-- Mac 上的启动器和自动化工具(Raycast、Alfred、LaunchBar、Spotlight(聚焦)、Keyboard Maestro、BetterTouchTool、Hammerspoon)只看画面，不点也不打字 : 它们能直接运行命令。
+- 启动器和自动化工具只看画面，不点也不打字 : 它们能直接运行命令。Mac 上是 Raycast、Alfred、LaunchBar、Spotlight(聚焦)、Keyboard Maestro、BetterTouchTool、Hammerspoon；Windows 上是 PowerToys Run、Flow Launcher、Listary、uTools、Quicker、AutoHotkey 这类；Linux 上是 KRunner、Ulauncher、Albert、rofi、AutoKey 这类。
 - 不按危险快捷键(清空废纸篓、锁屏、注销、强制退出…)，也不点叫这些名字的按钮和菜单(清空废纸篓 / 回收站、关机、注销…)，不打危险命令(删整个磁盘…；sudo 只在终端、编辑器这类能执行命令的地方拦)。
 - 不往密码框、验证码框里打字，光标在里面时也不按字符键、回车、删除，不粘贴(⌘V / Ctrl+V、菜单里的粘贴、界面上叫「粘贴」的按钮都算；Tab、Esc、方向键这类用来离开的键照常)；网页里的银行卡框也不填。(iPhone 镜像、模拟器这类只有画面的场景，和你自己装的 Electron App 里，SeeU 认不出是什么框，这一条在那里靠 AI 遵守；SeeU 的后台浏览器和它另开的 Electron App 里，只认得出标准写法的密码框；别的网站嵌进网页的小框(支付、第三方登录常这样做)里面看不到，只能按框的名字和地址判断，名字看不出来的认不出。)
 - 浏览器里不长按 : 长按是按屏幕位置点，会绕开网页的允许名单；点网页上的东西只按编号。
@@ -278,7 +279,7 @@ Linux 需要运行 `python3 -m seeu check --fix`，它会装上 SeeU 的 GNOME �
 几乎各家模型厂商都在把更强的「AI 操作电脑」能力做进模型里，SeeU 借助模型的能力，尝试把一部分场景做得更好 :
 
 1. **不限制使用时长** : 部分模型的 Computer Use 单次使用时长不能超过 30 分钟。
-2. **成为项目的能力** : 放到需要自动化执行的项目里使用，免去每次向 Agent 申请使用的过程。
+2. **成为项目的能力** : 放到需要自动化执行的项目里使用，免去每次向 Agent 申请使用的过程(怎么用见下面「在程序和定时任务里用」)。
 3. **后台默默的干活** : 大部分场景下不会打扰你，不抢鼠标、不切前台，你可以和 AI 并行使用电脑。
 4. **知道它在做什么** : 桌面上显示紫色代理鼠标，悬浮窗里可以看操作步骤和实时画面，也能随时叫停。
 5. **关键时刻提醒你** : 需要借用你的鼠标或中断时主动提醒，抢占和被控时屏幕边缘可选择展示提醒灯光。
@@ -287,6 +288,61 @@ Linux 需要运行 `python3 -m seeu check --fix`，它会装上 SeeU 的 GNOME �
 8. **不捆绑也不私藏** : 无需注册、无需登录，本地权限，逻辑可查……喜欢就用，不喜欢就一键移除。
 9. **开源但坚守底线** : 什么能做、什么不能做，底线写死在代码里，不仅仅靠 AI 自觉！
 10. **规则由你来决定** : 允许碰哪些网站、要不要借用你的鼠标、要不要自动检查更新，都由你说了算。
+
+## 在程序和定时任务里用
+
+SeeU 不只给 AI 用，也能写进你自己的程序、放进定时任务 : 授权一次，之后随叫随到，不用每次在 AI 里点「允许」，也不用有人守在旁边。安全底线照样生效；你的程序和 AI 同时用同一个 App 时会自动排队，互不打架。
+
+**准备**
+
+- 按上面「自己动手」装好(用插件或 uvx 装的，终端里没有这些命令)。在 `seeu-computeruse` 文件夹里运行；从别的地方调用，把这个文件夹加进 `PYTHONPATH`。
+- 第一次在你要用的那个环境里运行一次 `python3 -m seeu check`。Mac 上的授权认「启动它的那个程序」: 在终端里跑就是终端，放进定时任务就是跑这个任务的程序，`check` 会告诉你该给谁开。
+- 屏幕要解锁着 : 锁屏时 SeeU 不动手，也看不到新画面。
+
+**命令行** : 能执行一条命令的地方都能用(shell、定时任务、快捷指令、别的语言写的程序)。Windows 把 `python3` 写成 `python`。
+
+```bash
+# 看 : 列出带编号的控件清单
+python3 -m seeu see 文本编辑
+# 打字 : --enter 打完按回车
+python3 -m seeu type 文本编辑 "今天的待办" --enter
+# 点 : 写 see 清单里的编号，或控件上的字
+python3 -m seeu tap 文本编辑 3
+# 按键 : 这里是 ⌘B
+python3 -m seeu press 文本编辑 b cmd
+# 滚动 : 负数往下
+python3 -m seeu scroll 文本编辑 -5
+```
+
+App 名照系统里显示的写(中文系统写「文本编辑」，英文系统写 TextEdit)。点的时候纯数字一律按编号算，要点写着数字的按钮，先 `see` 找到它的编号。
+
+程序靠退出码判断结果 :
+
+| 退出码 | 意思 | 你的程序该怎么办 |
+|---|---|---|
+| 0 | 做成了，也核实过 | 往下走 |
+| 1 | 做了但核实不了、没效果，或出错(比如找不到 App) | 先 `see` 看一眼再决定，别直接重做(可能已经做成了) |
+| 2 | 命令写错了 | 照提示改 |
+| 3 | 被安全底线拦下 | 停下交给人，别换法子硬做 |
+
+**Python** : 拿到的是完整结果，能自己判断下一步。三个系统都能用 `see`、`tap`、`type`、`press`、`scroll`。
+
+```python
+# 在 seeu-computeruse 文件夹里运行，或把它加进 PYTHONPATH
+import seeu
+
+v = seeu.see("文本编辑")
+print(seeu.describe(v["items"]))  # 带编号的控件清单
+
+r = seeu.type("文本编辑", "今天的待办", enter=True)
+# outcome : delivered / unverified / ineffective / refused / failed
+if r["outcome"] == "delivered":
+    print("打好了")
+elif r["outcome"] == "refused":
+    print(r["reason"])  # 被安全底线拦了 : 停下，交给人
+```
+
+找不到 App、或 App 被安全底线拦着时，`see` 会直接报错，建议用 `try` 包住。
 
 <!-- sync:notes -->
 ## 须知
@@ -320,7 +376,8 @@ Linux 需要运行 `python3 -m seeu check --fix`，它会装上 SeeU 的 GNOME �
 
 1. 先让 AI 检查一下缺哪项授权(或自己运行 `python3 -m seeu check`)，照它说的去开。(Windows 不用开授权，命令里的 `python3` 写成 `python`；Linux 运行 `python3 -m seeu check --fix` 能自动补上大部分授权和设置，缺的系统软件会告诉你运行哪条 sudo 命令。)
 2. 开完或改完授权，要完全退出 AI 客户端再打开，才会生效。(Linux : 小插件装好或更新后要注销重新登录；打开辅助功能总开关后，要把 Qt、VS Code、Chrome 这类程序重开一次。)
-3. 还不行，到 [Issues](https://github.com/Mr-Bingoo/seeu-computeruse/issues) 反馈 : 写上版本(问 AI，或运行 `python3 -m seeu version`)、用的哪家 AI、在操作哪个 App、卡在哪一步。可以让 AI 帮你记下现场附上(Mac、Windows 上也可以自己运行 `python3 -m seeu evidence`)，里面可能有窗口标题、截图这类信息，发之前先看一眼有没有涉及个人隐私。
+3. AI 说装好了，重开后却还是用不了(它没有 SeeU 的工具，只会在终端里跑检查命令，还可能说权限没开) : 多半是 SeeU 被写进了客户端不读的配置文件。先在客户端的 MCP 列表里看有没有 seeu；没有的话，让 AI 查一下它这一版实际读的是哪个配置文件，把 seeu 移过去再重开(Google 反重力是 `~/.gemini/config/mcp_config.json`)。
+4. 还不行，到 [Issues](https://github.com/Mr-Bingoo/seeu-computeruse/issues) 反馈 : 写上版本(问 AI，或运行 `python3 -m seeu version`)、用的哪家 AI、在操作哪个 App、卡在哪一步。可以让 AI 帮你记下现场附上(Mac、Windows 上也可以自己运行 `python3 -m seeu evidence`)，里面可能有窗口标题、截图这类信息，发之前先看一眼有没有涉及个人隐私。
 <!-- /sync:notes -->
 
 ## 文档

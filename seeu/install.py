@@ -55,11 +55,18 @@ JSON_CLIENTS = {
     "kilo": dict(label="Kilo Code", apps={}, root="mcp", get="VS Code 插件市场搜 Kilo Code(或 https://kilo.ai)",
                  hint="Kilo 不会自己重读设置(新开对话也读不到):VS Code 里 ⌘⇧P →"
                       "「Kilo Code: Reload Config and Skills」,再新开一个 Kilo 对话。"),
+    # Google 反重力(独立 App 2.x)读的全局配置是 ~/.gemini/config/mcp_config.json(反重力 App 自带说明里写明);
+    #   2.0 以前的老位置 ~/.gemini/antigravity/mcp_config.json 现在不读 —— 让 AI 自己加时它写错过,重开后接不上。
+    #   这个文件反重力 / Gemini 应用常先建成 0 字节空文件,_json_read 当成没有配置。
+    "antigravity": dict(label="Antigravity", apps={"Antigravity": "~/.gemini/config/mcp_config.json"}, root="mcpServers",
+                        get="https://antigravity.google/download",
+                        hint="⌘Q 完全退出反重力再打开,然后新开一个对话(开着的老对话里没有 SeeU 的工具)。"
+                             "在「Plugins → Installed → MCP Servers」里能看到 seeu 就是接上了。"),
 }
 ALL = list(CLIENTS) + list(JSON_CLIENTS)
 # 父进程里出现这些 App 名 = 正在这家里跑
 HOST_APPS = {"Claude": "claude", "ChatGPT": "codex", "Codex": "codex", "Cursor": "cursor", "Trae CN": "trae",
-             "Trae": "trae", "Visual Studio Code": "vscode", "kilo": "kilo"}
+             "Trae": "trae", "Visual Studio Code": "vscode", "kilo": "kilo", "Antigravity": "antigravity"}
 # Kilo 插件在 VS Code 里跑,父进程链 = 它自带的 kilo 程序 → VS Code;不认 kilo 会被当成 VS Code(Copilot)接错地方
 HOST_BINS = ("kilo",)
 
@@ -101,8 +108,25 @@ def other_client_hint():
             "你自己这家的 MCP 设置(本机 stdio 服务,用户级),再按你那家的规矩重新加载或新开对话:\n"
             f"  {snip}\n"
             "  设置文件在哪、外层键名叫什么以你那家的说明为准;只加 seeu 这一条,别动别的。\n"
+            # 反重力:AI 凭印象写进了老版本的位置(反重力 2.0 起读 ~/.gemini/config/mcp_config.json),重开后接不上,
+            #   还在终端里跑 check 说「权限没开」把用户带偏
+            "  要写进你这一版实际在读的那个设置文件:拿不准就先查你自己的说明,别凭印象(同一家换过版本,位置可能变了)。\n"
+            # 反重力:AI 加完配置只在终端跑了 check,缺的授权只列出来、没打开设置页,用户不知道去哪开
+            f"  加好以后运行 {_python()} -m seeu check --open:缺的授权会打开那一页系统设置,把要开给谁原样告诉用户,"
+            "开关请用户亲手打开(别替用户点)。系统设置一次只能显示一页:缺两项时先请用户开好这一页,再运行一次打开下一项。"
+            "开完要完全退出你这个客户端再打开。\n"
+            "  重开后新开一个对话,用 SeeU 的 seeu_check 工具核对;你没有 seeu_ 开头的工具,就是设置没生效(多半写错了文件),"
+            "回去查设置文件的位置,别改在终端里跑 check 代替。\n"
             "Not one of these (another MCP client)? Don't ask the user which one: add SeeU to your own client's MCP settings "
-            "(a local stdio server, user level) with the command and args above, then reload or start a new conversation.")
+            "(a local stdio server, user level) with the command and args above, then reload or start a new conversation. "
+            "Write it to the settings file your version actually reads: if unsure, check your own docs first instead of going "
+            "from memory (the location may have changed between versions). "
+            f"Then run {_python()} -m seeu check --open: it opens the System Settings page for a missing permission; tell the user "
+            "which app to switch on, word for word, and let them flip the switch themselves (don't click it for them). System "
+            "Settings shows one page at a time: if two are missing, let the user finish this page, then run it again for the next. "
+            "They must quit your client completely and reopen it afterwards. After that, start a new conversation and check with "
+            "SeeU's seeu_check tool; if you have no seeu_ tools, the settings didn't take effect (most likely the wrong file): "
+            "go back and check the file location instead of running check in a terminal.")
 
 
 def _toml_norm(path, drop=None):
@@ -193,6 +217,8 @@ def host_chain():
 
 
 def current_client():
+    if os.environ.get("ANTIGRAVITY_AGENT") or os.environ.get("ANTIGRAVITY_LS_ADDRESS"):   # 同 Windows,先认反重力的环境变量
+        return "antigravity"
     for n in host_chain():
         if n in HOST_APPS:
             return HOST_APPS[n]

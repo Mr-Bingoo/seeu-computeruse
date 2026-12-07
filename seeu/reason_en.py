@@ -294,6 +294,13 @@ PHRASES = [
      "pressed the button by briefly bringing the app forward, but the screen barely changed (some buttons don't visibly change anything). SeeU did not click it again with the mouse (to avoid pressing it twice); call seeu_see first: if it worked, don't tap again; if not, tap once more and SeeU will try another way"),
     ("按下了这个按钮,但画面几乎没变(有的按钮按了本来就没变化)。没有再换后台点击 / 借鼠标点一遍(免得按两次);先 see 看一眼:生效了就别再点,没生效再点一次,SeeU 会换别的办法",
      "pressed the button, but the screen barely changed (some buttons don't visibly change anything). SeeU did not click it again in the background or with the mouse (to avoid pressing it twice); call seeu_see first: if it worked, don't tap again; if not, tap once more and SeeU will try another way"),
+    # 不能后台合成点击的 App
+    ("这个 App 收到后台合成点击会把界面弄崩(窗口变黑),SeeU 不在后台点它",
+     "this app's interface crashes (the window goes black) when it gets a synthetic background click, so SeeU doesn't click it in the background"),
+    (";按设置也不借用户的鼠标(借用鼠标 = 关),这一步请用户自己点,或改设置:python3 -m seeu 设置 借用鼠标 问我",
+     "; and the settings say not to borrow the user's mouse (borrow mouse = off), so ask the user to click it, "
+     "or change the setting: python3 -m seeu set borrow-mouse ask"),
+    (",长按也不做;这一步请用户自己来", ", so it doesn't long-press either; ask the user to do this step"),
     ("后台做了但画面没变;按设置没借用户的鼠标键盘(设置.json「借用鼠标」= 关)。",
      "Done in the background but the screen didn't change; per the settings the user's mouse/keyboard was not borrowed (the borrow-mouse setting is off). "),
     ("先 see 看是不是其实已经生效(点输入框常常画面不变);真没生效就换个目标或写法再试一次,还不行停手告诉用户卡在哪",
@@ -485,7 +492,8 @@ PHRASES = [
     ("没开:不要紧,隐身 Chrome 读写页面走调试端口,这个开关只当后备", "off: fine — stealth Chrome reads/writes pages via the debug port; this setting is only a fallback"),
     ("都齐了(— 是没装/没开着、查不了的,不算缺)。", "All set (— means not installed / not open / can't check, not missing)."),
     ("缺的,照这样开:", "Missing — enable like this:"), ("设置页:", "settings page: "),
-    ("加 --open 会把上面的设置页直接打开(只打开,勾选要你亲手)。", "Add --open to open those settings pages directly (it only opens them; you switch them on yourself)."),
+    ("加 --open 会把缺的第一项的设置页直接打开(只打开,勾选要你亲手;系统设置一次只能显示一页)。",
+     "Add --open to open the settings page for the first missing item (it only opens it; you switch it on yourself; System Settings shows one page at a time)."),
     ("辅助功能", "Accessibility"), ("屏幕录制", "Screen Recording"),
     ("图像库(OpenCV、numpy)", "Image libraries (OpenCV, numpy)"), ("已装", "installed"),
     ("没装:截图、核实画面都会报错。运行 ", "missing: screenshots and result checks will fail. Run "),

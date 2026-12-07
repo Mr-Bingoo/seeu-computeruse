@@ -94,6 +94,7 @@ def queued(t):
 
 
 Q_ALPHA = 0.55       # 排队那几行整体的淡度
+NAME_W = 64          # 一行里名字栏最宽 64 点(原 50,Antigravity 63、DeepSeek 60 被截);带编号的(Antigravity 2 = 74)仍截
 Q_FOLD = 2           # 排队超过这么多行就折成「还有 N 个在排队」
 
 
@@ -513,9 +514,12 @@ def _draw(now, force=False):
         mid = ry - 16
         dot(lroot, 24, mid, 4, color(r), breath=False)
         nm = r.get("who") or r["app"]
-        text(lroot, nm, 12.5, False, 34, mid, 50, sub)
-        text(lroot, verb(r), 12.5, True, 34 + min(text_w(nm, 12.5, False), 50) + 8, mid, W - 160)
-        text(lroot, ago(r, now), 11, False, W - 110, mid, 86, sub * 0.8, right=True)
+        text(lroot, nm, 12.5, False, 34, mid, NAME_W, sub)
+        ag = ago(r, now)
+        vx = 34 + min(text_w(nm, 12.5, False), NAME_W) + 8
+        # 那句话的宽度到时间栏前 8 点为止(原来固定 160 点宽,名字栏放宽后会压到时间上)
+        text(lroot, verb(r), 12.5, True, vx, mid, max(20, W - 24 - text_w(ag, 11, False) - 8 - vx))
+        text(lroot, ag, 11, False, W - 110, mid, 86, sub * 0.8, right=True)
         hits.append((0, W, ry - 32 - (12 if last_fold else 0), ry, "more" if last_fold else r["key"]))
         ry -= 36
     if qrest:
@@ -540,8 +544,8 @@ def draw_queue(qshown, qfold, nq, ry, W, now, sub, row_a):
         m = ry - 16
         dot(lroot, 24, m, 4, color(r), breath=False, a=qa)
         nm = r.get("who") or r["app"]
-        nw = min(text_w(nm, 12.5, False), 50)
-        text(lroot, nm, 12.5, False, 34, m, 50, sub * qa)
+        nw = min(text_w(nm, 12.5, False), NAME_W)
+        text(lroot, nm, 12.5, False, 34, m, NAME_W, sub * qa)
         show_lab = lab == "排队中"            # 中文照小样写「排队中」;英文行太挤,分隔线已写 Queued 就不重复
         vw = text_w(lab, 12.5, True) if show_lab else -8
         if show_lab:

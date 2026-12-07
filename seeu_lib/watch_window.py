@@ -168,13 +168,13 @@ def ensure_serve():
 
 def who_name(who=None):
     """项目名:调用方传 who,或开跑时设环境变量 SEEU_PROJECT(如「项目甲」「个人」)。
-    最多 4 个汉字 / 8 个字母,超了截掉;没有就返回 ""(悬浮窗照旧只写 App 名)。"""
+    最多 4 个汉字 / 12 个字母(原 8 个字母:Antigravity、DeepSeek2 被截),超了截掉;没有就返回 ""(悬浮窗照旧只写 App 名)。"""
     # 没写项目名时用 SeeU 调度起的任务显示名(AI 会话叫 Claude、Claude2…,跟排队提示、光标名牌对得上)
     s = str(who if who is not None else (os.environ.get("SEEU_PROJECT") or os.environ.get("SEEU_TASK_DISPLAY", ""))).strip().replace(" ", "")
     out, n = "", 0
     for ch in s:
-        n += 2 if ord(ch) > 0x2E80 else 1
-        if n > 8:
+        n += 3 if ord(ch) > 0x2E80 else 1     # 汉字算 3、上限 12 → 汉字仍是 4 个,字母 12 个
+        if n > 12:
             break
         out += ch
     return out

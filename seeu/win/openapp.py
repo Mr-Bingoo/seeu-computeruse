@@ -19,7 +19,10 @@ import time
 NEED_OPEN = {"qianwen.exe", "千问.exe", "qwen.exe", "tongyi.exe",
              # 照 Mac:DeepSeek Harness(装在 %LOCALAPPDATA%\\Programs\\DeepSeek Harness)、Kimi Code、ZCode。
              # Win11 虚拟机核对:DeepSeek Harness.exe、ZCode.exe ✅;千问目录里还有 new_qianwen.exe(一并加);Kimi 没在 Windows 装过、没核对
-             "deepseek harness.exe", "kimi code.exe", "kimicode.exe", "zcode.exe", "new_qianwen.exe"}
+             "deepseek harness.exe", "kimi code.exe", "kimicode.exe", "zcode.exe", "new_qianwen.exe",
+             # Win11:反重力在藏着的终端里 Start-Process notepad.exe,隐藏状态传给子进程,记事本起来了却没有窗口
+             #   (MainWindowHandle=0),SeeU 找不到 → 给它「后台打开 App」工具。Mac 上反重力自己开 App 正常,Mac 名单不加
+             "antigravity.exe"}
 
 # 同一家常有好几个马甲 / 极速版(Kimi Code / Kimi Work、豆包 / 豆包工作、WorkBuddy / CodeBuddy…),
 # 按程序名一个个列会漏 → 名字或包名里带这些品牌字样的一律算「要 SeeU 帮着开 App」的客户端。
@@ -37,6 +40,9 @@ ZH_EN = {"记事本": "Notepad", "计算器": "Calculator", "画图": "Paint", "
 EN_ZH = {}
 for _z, _e in ZH_EN.items():
     EN_ZH.setdefault(_e, _z)
+# AI 常写程序名(mspaint / calc),而「开始」菜单里商店版 App 的 AppID 不带这个名字(Microsoft.Paint_…!App)→ 程序名 → 英文叫法
+EXE_EN = {"mspaint": "Paint", "pbrush": "Paint", "calc": "Calculator", "notepad": "Notepad", "wordpad": "WordPad",
+          "write": "WordPad", "snippingtool": "Snipping Tool"}
 
 # 不替 AI 打开的(按名字 / AppID 片段,不分大小写;AppID 按子串认,不用 \b —— Terminal_8wekyb… 里 \b 不成立)
 _BLOCK = [
@@ -70,6 +76,7 @@ _BLOCK = [
                 r"visual studio|vs ?code|vscodium|^code$|\\code\.exe|jetbrains|intellij|pycharm|webstorm|goland|clion|rider|"
                 r"phpstorm|datagrip|android studio|\bzed\b|sublime text|notepad\+\+|"
                 r"autohotkey|powertoys|flow ?launcher|wox\b|listary|keypirinha|"
+                r"raycast|utools|quicker|\bueli\b|launchy|fluent ?search|autoit|power ?automate|"     # 跟 safety.LAUNCHERS 对齐
                 r"vmware|virtualbox|hyper-v|parallels|sandbox|windows 沙盒|"
                 r"disk ?management|磁盘管理|diskmgmt|disk cleanup|磁盘清理|system information|系统信息|msinfo|recovery drive|"
                 r"恢复驱动器|odbc|iscsi|print management|services$|^服务$|task scheduler|任务计划)", re.I),
@@ -175,6 +182,9 @@ def canon(name):
 
 def _find_in(apps, n):
     cands = [n] + ([canon(n)] if canon(n) else [])
+    e = EXE_EN.get(n.lower())                    # mspaint → Paint / 画图(排在原名后面,原名对得上的照旧)
+    if e:
+        cands += [c for c in (e, EN_ZH.get(e)) if c and c not in cands]
     for c in cands:
         for dn, aid in apps:
             if dn.lower() == c.lower():

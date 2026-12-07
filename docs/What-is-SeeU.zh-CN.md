@@ -231,7 +231,7 @@ Edge、Arc 这类 Chrome 内核的浏览器，大概率也能按上面 Chrome �
 **写死在代码里，AI 绕不过去 :**
 
 - 不碰终端和能直接运行脚本的 App(脚本编辑器、自动操作、快捷指令)、系统设置的「隐私与安全性」、系统密码和授权弹窗、钥匙串和密码类 App，也不碰正在运行 SeeU 的那个 AI 客户端本身(防止 AI 自己批准自己)。
-- Mac 上的启动器和自动化工具(Raycast、Alfred、LaunchBar、Spotlight(聚焦)、Keyboard Maestro、BetterTouchTool、Hammerspoon)只看画面，不点也不打字 : 它们能直接运行命令。
+- 启动器和自动化工具只看画面，不点也不打字 : 它们能直接运行命令。Mac 上是 Raycast、Alfred、LaunchBar、Spotlight(聚焦)、Keyboard Maestro、BetterTouchTool、Hammerspoon；Windows 上是 PowerToys Run、Flow Launcher、Listary、uTools、Quicker、AutoHotkey 这类；Linux 上是 KRunner、Ulauncher、Albert、rofi、AutoKey 这类。
 - 不按危险快捷键(清空废纸篓、锁屏、注销、强制退出…)，也不点叫这些名字的按钮和菜单(清空废纸篓 / 回收站、关机、注销…)，不打危险命令(删整个磁盘…；sudo 只在终端、编辑器这类能执行命令的地方拦)。
 - 不往密码框、验证码框里打字，光标在里面时也不按字符键、回车、删除，不粘贴(⌘V / Ctrl+V、菜单里的粘贴、界面上叫「粘贴」的按钮都算；Tab、Esc、方向键这类用来离开的键照常)；网页里的银行卡框也不填。(iPhone 镜像、模拟器这类只有画面的场景，和你自己装的 Electron App 里，SeeU 认不出是什么框，这一条在那里靠 AI 遵守；SeeU 的后台浏览器和它另开的 Electron App 里，只认得出标准写法的密码框；别的网站嵌进网页的小框(支付、第三方登录常这样做)里面看不到，只能按框的名字和地址判断，名字看不出来的认不出。)
 - 浏览器里不长按 : 长按是按屏幕位置点，会绕开网页的允许名单；点网页上的东西只按编号。
@@ -281,7 +281,8 @@ Edge、Arc 这类 Chrome 内核的浏览器，大概率也能按上面 Chrome �
 
 1. 先让 AI 检查一下缺哪项授权(或自己运行 `python3 -m seeu check`)，照它说的去开。(Windows 不用开授权，命令里的 `python3` 写成 `python`；Linux 运行 `python3 -m seeu check --fix` 能自动补上大部分授权和设置，缺的系统软件会告诉你运行哪条 sudo 命令。)
 2. 开完或改完授权，要完全退出 AI 客户端再打开，才会生效。(Linux : 小插件装好或更新后要注销重新登录；打开辅助功能总开关后，要把 Qt、VS Code、Chrome 这类程序重开一次。)
-3. 还不行，到 [Issues](https://github.com/Mr-Bingoo/seeu-computeruse/issues) 反馈 : 写上版本(问 AI，或运行 `python3 -m seeu version`)、用的哪家 AI、在操作哪个 App、卡在哪一步。可以让 AI 帮你记下现场附上(Mac、Windows 上也可以自己运行 `python3 -m seeu evidence`)，里面可能有窗口标题、截图这类信息，发之前先看一眼有没有涉及个人隐私。
+3. AI 说装好了，重开后却还是用不了(它没有 SeeU 的工具，只会在终端里跑检查命令，还可能说权限没开) : 多半是 SeeU 被写进了客户端不读的配置文件。先在客户端的 MCP 列表里看有没有 seeu；没有的话，让 AI 查一下它这一版实际读的是哪个配置文件，把 seeu 移过去再重开(Google 反重力是 `~/.gemini/config/mcp_config.json`)。
+4. 还不行，到 [Issues](https://github.com/Mr-Bingoo/seeu-computeruse/issues) 反馈 : 写上版本(问 AI，或运行 `python3 -m seeu version`)、用的哪家 AI、在操作哪个 App、卡在哪一步。可以让 AI 帮你记下现场附上(Mac、Windows 上也可以自己运行 `python3 -m seeu evidence`)，里面可能有窗口标题、截图这类信息，发之前先看一眼有没有涉及个人隐私。
 <!-- /sync:notes -->
 
 ### 补充说明

@@ -10,6 +10,7 @@
   4. 存密码的程序(密码和密钥、KeePassXC、1Password、Bitwarden…)。
   5. 「设置」:第一版读不准它开着哪一页(GNOME 设置的窗口标题不随页面变),整个不碰(Mac 版只拦隐私 / 安全页)。
   6. 正在运行 SeeU 的程序本身(往上找父进程):防 AI 自己批准自己。
+  7. 启动器 / 自动化工具(KRunner、Ulauncher、Albert、rofi、AutoKey…):只看不动(why_not(win, look),同 Mac / Windows)。
   另:密码框里不写字、不按会改内容的键。
 """
 import os
@@ -298,8 +299,31 @@ def host_pids():
     return pids
 
 
-def why_not(win):
-    """win = window.info() 的结果。不能碰返回原因,能碰返回 None。"""
+# (跟 Mac 的「只看不动」同一口径,用户「补上 Linux 版」):启动器 / 自动化工具能直接运行命令
+# (回车就执行、关机、跑脚本),开着时 AI 只能看画面,不能点、打字、按键、点菜单。按进程名 / 窗口类 / 应用名认(小写;
+# 带点的应用名比最后一段,如 io.ulauncher.Ulauncher)。gnome-shell 不在这里(它的搜索不是普通窗口,系统快捷键另有拦法)。
+LAUNCHERS = {"krunner": "KRunner", "ulauncher": "Ulauncher", "albert": "Albert", "rofi": "rofi", "wofi": "wofi", "fuzzel": "fuzzel",
+             "synapse": "Synapse", "kupfer": "Kupfer", "cerebro": "Cerebro", "dmenu": "dmenu", "bemenu": "bemenu", "tofi": "tofi",
+             "walker": "Walker", "anyrun": "Anyrun", "gmrun": "gmrun", "xfce4-appfinder": "Xfce 应用程序查找器",
+             "lxqt-runner": "LXQt Runner", "autokey-gtk": "AutoKey", "autokey-qt": "AutoKey", "autokey": "AutoKey",
+             "espanso": "espanso"}
+
+
+def launcher_name(win):
+    """是启动器 / 自动化工具就返回它的名字,不是返回 None。"""
+    ns = [win.get("comm") or "", os.path.basename(win.get("exe") or ""), win.get("wm_class") or "", win.get("app_id") or ""] \
+        + list(win.get("names") or [])
+    for n in ns:
+        n = str(n or "").strip().lower()
+        if n.count(".") >= 2:
+            n = n.rsplit(".", 1)[-1]
+        if n in LAUNCHERS:
+            return LAUNCHERS[n]
+    return None
+
+
+def why_not(win, look=False):
+    """win = window.info() 的结果。不能碰返回原因,能碰返回 None。look=True = 只是看画面(启动器能看不能动)。"""
     names = {n.lower() for n in [win.get("comm") or "", os.path.basename(win.get("exe") or "")] if n}
     cls = {(win.get("wm_class") or "").lower(), (win.get("app_id") or "").lower()} - {""}
     alias = {str(n).lower() for n in (win.get("names") or []) if n}      # 程序菜单里的名字、桌面文件名也比
@@ -321,6 +345,10 @@ def why_not(win):
         return "这是「设置」(第一版读不准它开着哪一页,整个不碰)"
     if win.get("pid") in host_pids():
         return "这是正在运行 SeeU 的程序自己(防止 AI 替自己批准)"
+    if not look:
+        n = launcher_name(win)
+        if n:
+            return f"「{n}」是启动器 / 自动化工具,能直接运行命令(回车就执行、关机、跑脚本),只能看画面"
     return None
 
 
@@ -345,8 +373,8 @@ def check_control(e):
         raise Refused("这是程序里嵌着的终端,往里打字等于能执行任何命令,SeeU 不碰(这一步请你自己来)")
 
 
-def check_window(win):
-    why = why_not(win)
+def check_window(win, look=False):
+    why = why_not(win, look)
     if why:
         raise Refused(f"{why},SeeU 不碰(这一步请你自己来)")
 

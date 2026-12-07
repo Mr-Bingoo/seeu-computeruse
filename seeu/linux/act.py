@@ -38,7 +38,7 @@ def _refused(reason, route=None, **kw):
     return dict(outcome="refused", route=route, tried=[(route, "refused")] if route else [], reason=str(reason), **kw)
 
 
-def _win(app, sticky=True):
+def _win(app, sticky=True, look=False):
     """找要操作的窗口。see 现找(前台的优先);别的动作先回到上次 see 这个写法时看的那个窗口 —— 同一个程序开着几个窗口时,
     看完用户把另一个点到前台,编号也不会对到别的窗口上去(x86 两个文本编辑器窗口;同 Mac / Windows 的 wrong_window 思路)。
     上次看的那个已经关了 → 现找,并把它的旧清单作废(编号要重新 see)。"""
@@ -53,7 +53,7 @@ def _win(app, sticky=True):
             _last.pop(wid, None)
     if w is None:
         w = W.find(app)
-    safety.check_window(w)
+    safety.check_window(w, look)     # look=True = 只看画面(启动器 / 自动化工具能看不能动)
     return w
 
 
@@ -133,7 +133,8 @@ def _item_text(e):
     name = " ".join((e["name"] or "").split())
     val = e.get("value")
     if val is not None:
-        val = " ".join(str(val).split())
+        # 多行框的换行显示成 ⏎(原来压成空格,反重力看了以为两行连成了一行)
+        val = " ⏎ ".join(" ".join(ln.split()) for ln in str(val).splitlines() if ln.strip())
         if len(val) > 80:
             val = val[:80] + f"…(共 {len(str(e['value']))} 字)"
     if val and val != name:
@@ -150,7 +151,7 @@ EARLY_NOTE = "一个控件都没读到:程序刚打开的头几秒常常还没�
 def see(app):
     """返回 {png, items, window, windows, note, stale, shot}。items 每项:id、kind(ax / ocr)、text、role、x/y(屏幕中心)、actions…
     shot = 截图实际对应屏幕上哪一块 (x, y, w, h)(窗口有一部分在屏幕外时比窗口小;没截图是 None)。"""
-    w = _win(app, sticky=False)
+    w = _win(app, sticky=False, look=True)
     wins = W.list_windows()
     png, cov, note, box = _shot_rect(w, wins)
     fr = _frame(w)
@@ -190,9 +191,17 @@ def see(app):
     if truncated:
         note = (note + ";" if note else "") + "控件太多,只列了前面一部分"
     return {"png": png, "items": items, "windows": [x["title"] for x in same] if len(same) > 1 else [],
+            "window_ids": [x["id"] for x in same] if len(same) > 1 else [],      # 每个窗口带上窗口号(两个窗口标题一样时,AI 只能靠 #窗口号 分清;原来只列标题)
             "window": {k: w.get(k) for k in ("id", "title", "comm", "wm_class", "x", "y", "w", "h")},
             "note": note, "stale": note if (cov >= 0.02 or w.get("minimized") or not w.get("active_ws", True)) else None,
             "covered": cov, "shot": box if png else None}
+
+
+def windows_line(v):
+    """see 结果里「同一个程序的几个窗口」那一行:#窗口号 标题 | …"""
+    ids = v.get("window_ids") or []
+    ts = v.get("windows") or []
+    return " | ".join(f"#{ids[i]} {t}" if i < len(ids) else t for i, t in enumerate(ts))
 
 
 def describe(items, en=None):
@@ -871,7 +880,7 @@ def type(app, text, enter=False, at=None, allow=None):   # noqa: A001   跟 Mac 
             r["enter"] = "skipped"            # 没核实打进去就不回车(跟 Mac 一样)
         else:
             res = _enter(e)
-            if res == "delivered":
+            if res in ("delivered", "newline"):
                 r["enter"] = res
             elif real.allowed(allow):
                 try:
@@ -906,6 +915,15 @@ def _fresh_win(w):
 def _enter(e):
     acc = e["acc"]
     acts = [a.lower() for a in e["actions"]]
+    # 多行框先加换行,单行框才用确认动作(说明里一直是这个意思,原来先查确认动作)。返回 "newline" 让回执说实话:
+    #   原来加了换行也报「用输入框自己的确认动作代替回车」,反重力看了以为没换行(GNOME 文本编辑器,再加上清单里多行字显示成一行)
+    try:
+        from gi.repository import Atspi
+        if e.get("writable", True) and acc.get_state_set().contains(Atspi.StateType.MULTI_LINE):
+            atspi.insert(acc, "\n")
+            return "newline"
+    except Exception:   # noqa: BLE001
+        pass
     for a in ("activate",):
         if a in acts:
             try:
@@ -914,13 +932,6 @@ def _enter(e):
                 return "delivered"
             except Exception:   # noqa: BLE001
                 break
-    try:
-        from gi.repository import Atspi
-        if e.get("writable", True) and acc.get_state_set().contains(Atspi.StateType.MULTI_LINE):
-            atspi.insert(acc, "\n")
-            return "delivered"
-    except Exception:   # noqa: BLE001
-        pass
     return "unsupported:这个框没有「确认」动作"
 
 
@@ -1046,7 +1057,11 @@ def press(app, key, *mods, at=None, allow=None):
         r["tried"].append(("控件", "没有焦点在输入框上"))
     if k == "return" and not m and fe is not None:
         try:
-            if _enter(fe) == "delivered":
+            res = _enter(fe)
+            if res == "newline":
+                return dict(outcome="unverified", route="控件换行", tried=[("控件换行", "unverified")],
+                            how="多行框:在光标处加了一个换行(等于回车)")
+            if res == "delivered":
                 return dict(outcome="unverified", route="控件确认动作", tried=[("控件确认动作", "unverified")],
                             how="用输入框自己的「确认」动作代替回车")
             r["tried"].append(("控件确认动作", "没有"))
@@ -1281,7 +1296,7 @@ def main(argv=None):
             builtins.print(lang.tx("窗口: ") + f"{v['window']['title']}  ({v['window']['comm']}, #{v['window']['id']})")
             builtins.print(describe(v["items"]))
             if v["windows"]:
-                builtins.print(lang.tx("这个程序开着好几个窗口:"), " | ".join(v["windows"]))
+                builtins.print(lang.tx("这个程序开着好几个窗口:"), windows_line(v))
             if v.get("note"):
                 print(v["note"])
             builtins.print(lang.tx("截图:"), v["png"])
@@ -1326,5 +1341,7 @@ def main(argv=None):
         return _report(ex)
     except (RuntimeError, shell.NoHelper) as ex:
         return _report(ex)
+    except (IndexError, ValueError) as ex:     # 少写参数 / 数字写错,给用法、返回 2,不出 traceback
+        print(f"{type(ex).__name__}: {ex}", file=sys.stderr)      # 原因照样打出来(这层也会接住动作里面抛的)
     print(lang.L(USAGE, lang.USAGE_EN))
     return 2

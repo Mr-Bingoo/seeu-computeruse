@@ -317,6 +317,15 @@ def main(argv=None):
         print(_t("SeeU 检查授权 · 授权对象:python3(这家客户端直接拉起 Python;SeeU 小程序不在时才会这样,建议放回 seeu/launcher/SeeU.app,授权给「SeeU」)") + "\n")
     else:
         print(_t(f"SeeU 检查授权 · 授权对象:{who or '运行这条命令的程序'}(授权给它,不是给 Python)") + "\n")
+    try:        # AI 在它自己的终端里跑检查、而它从没拉起过 SeeU → 先说「设置多半没生效」,别只报权限把人带偏
+        from seeu import hosts
+        if os.environ.get("SEEU_TASK_ID", "").startswith("mcp:"):     # 这就是被当工具拉起来的服务在跑检查,不出这条(免得自相矛盾)
+            raise RuntimeError("in mcp")
+        ns = hosts.not_started_line(en=lang() == "en")
+        if ns:
+            print(ns + "\n")
+    except Exception:   # noqa: BLE001
+        pass
     # PyPI(uvx)装的、客户端又是直接拉起它的(Claude 桌面版 / Code 页)→ 授权对象成了 uv / python 这种通用程序,
     # 给它开了等于以后用它跑的什么程序都有这两项权限 → 不教用户开,改说换装法;也不替用户打开设置页
     try:
@@ -368,6 +377,7 @@ def main(argv=None):
     name = who if who and who != "python3" else ("python3" if who else None)
     auto = "--auto-open" in argv and "--open" not in argv and sys.platform == "darwin"
     opened = None
+    more_pages = False
     for r in todo:
         if r["fix"] in seen:
             continue
@@ -378,7 +388,12 @@ def main(argv=None):
         if f["open"]:
             print("    " + _t("设置页:") + (" " if en else "") + f"open \"{f['open']}\"")
             if "--open" in argv:
-                subprocess.Popen(["open", f["open"]])
+                # 系统设置一次只显示一页,一口气全开后开的会盖掉先开的 → 只开缺的第一项,其余下次再开
+                if opened is None:
+                    subprocess.Popen(["open", f["open"]])
+                    opened = f
+                else:
+                    more_pages = True
             elif auto and opened is None:
                 opened = f
                 if not _opened_recently(f["open"]):
@@ -391,17 +406,23 @@ def main(argv=None):
     if auto:
         if isinstance(opened, dict):
             line = (f"Opened the “{_t(opened['name'])}” settings page for the user: they switch on “{name}” there themselves "
-                    "(don't click inside it). Pages for the other missing items open on the next check."
+                    "(don't click inside it). System Settings shows one page at a time, so the next missing item's page opens "
+                    "on the next check, after they finish this one."
                     if en else f"已替用户打开「{opened['name']}」的设置页:请用户在里面亲手打开「{name}」(开关别替用户点)。"
-                    "其余缺的,下一次检查再打开。") if name else (
+                    "系统设置一次只能显示一页:这一项开好后再检查一次,会打开下一项。") if name else (
                     f"Opened the “{_t(opened['name'])}” settings page; the user switches it on there themselves."
                     if en else f"已替用户打开「{opened['name']}」的设置页,开关请用户亲手打开。")
             print("\n" + line)
         elif opened == "recent":
             print("\n" + ("That settings page was opened less than a minute ago, so it wasn't opened again."
                           if en else "这个设置页一分钟内刚打开过,这次没再打开。"))
+    elif "--open" in argv and isinstance(opened, dict):
+        print("\n" + (f"Opened the “{_t(opened['name'])}” settings page (System Settings shows one page at a time)."
+                       + (" When it's switched on, run this check with --open again to open the next one." if more_pages else "")
+                       if en else f"已打开「{opened['name']}」那一页设置(系统设置一次只能显示一页)。"
+                       + ("这一项开好后,再运行一次这条检查(带 --open)打开下一项。" if more_pages else "")))
     elif "--open" not in argv and any(_fix(k)["open"] for k in seen):
-        print("\n" + _t("加 --open 会把上面的设置页直接打开(只打开,勾选要你亲手)。"))
+        print("\n" + _t("加 --open 会把缺的第一项的设置页直接打开(只打开,勾选要你亲手;系统设置一次只能显示一页)。"))
     return 1
 
 

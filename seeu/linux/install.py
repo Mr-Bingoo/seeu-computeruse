@@ -71,6 +71,11 @@ _FIX = [
     ("Windows 预览版现在支持接 Claude、Codex、Cursor、Trae、VS Code、Kilo Code", "Linux 预览版现在支持接 Claude Code、Codex、Cursor、VS Code、Kilo Code"),
     ("The Windows preview can connect Claude, Codex, Cursor, Trae, VS Code and Kilo Code",
      "The Linux preview can connect Claude Code, Codex, Cursor, VS Code and Kilo Code"),
+    # Windows 那几句加了 Antigravity,Linux 还没有反重力的一键接入(让它自己加,见 README)→ 字样去掉
+    ("Windows 预览版现在支持接 Claude、Codex、Cursor、Trae、VS Code、Kilo Code、Antigravity", "Linux 预览版现在支持接 Claude Code、Codex、Cursor、VS Code、Kilo Code"),
+    ("The Windows preview can connect Claude, Codex, Cursor, Trae, VS Code, Kilo Code and Antigravity",
+     "The Linux preview can connect Claude Code, Codex, Cursor, VS Code and Kilo Code"),
+    ("claude|codex|cursor|trae|vscode|kilo|antigravity", "claude|codex|cursor|vscode|kilo"),
     ("claude|codex|cursor|trae|vscode|kilo", "claude|codex|cursor|vscode|kilo"),
     ("(Windows)", "(Linux)"), ("(Windows)", "(Linux)"),
     ("python -m seeu", "python3 -m seeu"),

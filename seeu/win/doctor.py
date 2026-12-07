@@ -113,6 +113,16 @@ def main(argv=None):
     from seeu import version
     print(L("SeeU 检查(Windows 预览版)· Windows 上不用开系统授权", "SeeU check (Windows preview) · no Windows permissions are needed") + "\n")
     print("  " + L(f"版本 v{version.current()}", f"Version v{version.current()}") + "\n")
+    try:        # AI 在它自己的终端里跑检查、而它从没拉起过 SeeU → 先说「设置多半没生效」(同 Mac)
+        from seeu import hosts
+        if os.environ.get("SEEU_TASK_ID", "").startswith("mcp:"):     # 这就是被当工具拉起来的服务在跑检查,不出这条(免得自相矛盾)
+            raise RuntimeError("in mcp")
+        from seeu.win import lang as _lg
+        ns = hosts.not_started_line(en=_lg.is_en())
+        if ns:
+            print("  " + ns + "\n")
+    except Exception:   # noqa: BLE001
+        pass
     try:                                                         # 自动检查更新查到新版就说一句(只读记录,不联网;同 Mac)
         from seeu import upcheck
         n = upcheck.notice()

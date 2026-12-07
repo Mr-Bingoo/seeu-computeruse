@@ -152,7 +152,7 @@ def find(name):
 AI_OR_REMOTE = re.compile(r"(anthropic|claude|openai|chatgpt|codex|cursor|\btrae\b|windsurf|codeium|github copilot|"
                           r"microsoft copilot|^copilot$|com\.microsoft\.copilot|workbuddy|doubao|kimi|moonshot|deepseek|lingma|"
                           r"qoder|qianwen|千问|tongyi|通义|\bqwen\b|yuanbao|元宝|perplexity|ollama|lm ?studio|lmstudio|zhipu|智谱|zcode|"
-                          r"chatglm|\bkiro\b|antigravity|\bvoid\b|"
+                          r"chatglm|\bkiro\b|antigravity|\bvoid\b|minimax|com\.google\.gemini|^gemini$|"     # MiniMax Code、Gemini App(内置反重力)
                           r"screensharing|screen sharing|屏幕共享|teamviewer|anydesk|todesk|sunlogin|向日葵|parsec|rustdesk|"
                           r"splashtop|chrome ?remote|remote ?desktop|远程|遠端|windows app|com\.microsoft\.rdc|\bvnc|realvnc|"
                           r"jump desktop|jumpdesktop|edovia|\bscreens\b|anyviewer|nomachine)", re.I)

@@ -191,7 +191,7 @@ def sensitive_above(w, wins=None):
     for o in wins:
         if o["z"] > w["z"] and not o.get("minimized") and o.get("active_ws", True) and o.get("pid") != w.get("pid"):
             try:
-                if safety.why_not(o):
+                if safety.why_not(o, look=True):      # 启动器能看,盖在上面不涂黑
                     out.append((o["x"], o["y"], o["w"], o["h"]))
             except Exception:   # noqa: BLE001
                 pass

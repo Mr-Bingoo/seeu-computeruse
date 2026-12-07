@@ -587,7 +587,8 @@ AI_PROCS = ("claude", "codex", "cursor", "trae", "windsurf", "gemini", "workbudd
 
 def from_ai():
     """这条命令是不是 AI 客户端在跑(父进程链里有 AI 客户端,或 Claude Code 的环境变量)。"""
-    if os.environ.get("CLAUDECODE") or os.environ.get("CODEX_SANDBOX") or os.environ.get("CURSOR_TRACE_ID"):
+    if os.environ.get("CLAUDECODE") or os.environ.get("CODEX_SANDBOX") or os.environ.get("CURSOR_TRACE_ID") \
+            or os.environ.get("ANTIGRAVITY_AGENT"):         # 反重力(Windows 上它的终端看不到上级进程)
         return True
     import subprocess
     pid = os.getppid()

@@ -4,6 +4,26 @@
 
 Plain talk about each release, no scapegoats to sacrifice here! What's new, what changed, and whether you need to do anything. To update or check your version, just tell the AI "update SeeU" or "check SeeU's version", or run it yourself (`python3` on the Mac and Linux, `python` on Windows): update with `python3 -m seeu update`, check the version with `python3 -m seeu version`.
 
+## v1.9.5 (2026-12-08)
+
+This release is mostly about more AI clients and details: one-command setup for Google Antigravity, launchers are look-only on Windows and Linux too, and several web-wrapper clients can now be read in full.
+
+- **Launchers and automation tools are look-only on Windows and Linux too** (Windows, Linux): on Windows PowerToys Run / Command Palette, Flow Launcher, Raycast, Listary, Wox, uTools, Quicker, AutoHotkey, AutoIt, Power Automate; on Linux KRunner, Ulauncher, Albert, rofi, wofi, AutoKey and the like can run commands directly (Return runs them, shut down, run scripts), so the AI can now only look at them; clicking, typing and keys are refused, same as on the Mac.
+- **New README section "Use it in your own programs and scheduled tasks"**: how to call SeeU from the command line and Python, and what each exit code means.
+- **Long names fit in the floating window**: the name column in each task row is wider, so Antigravity and DeepSeek are no longer cut off; on the Mac a name can show up to 12 letters (was 8), so the number of a second session (DeepSeek2, say) is visible too. MiniMax shows its full name as well.
+- **One-command setup supports Google Antigravity** (Mac, Windows): say "install SeeU" in Antigravity and SeeU writes itself into the settings file Antigravity actually reads, instead of the wrong place. On Windows, Antigravity doesn't let terminal commands change its settings, so SeeU asks it to add the entry with its own file-editing tool; approve when it asks.
+- **No background clicks in Antigravity (including the one inside the Gemini app), Kimi and Zhipu ZCode** (Mac): when a synthesized background click landed on something that switches pages, these AI clients' windows crashed to black. Controls that can be pressed directly are still pressed in the background; clicks by position now borrow the real mouse for a moment and give it back (with "borrow the mouse" off, it says it can't click). Windows doesn't have this problem and still clicks in the background.
+- **MiniMax, DeepSeek, Kimi, Antigravity and ChatGPT can now be read in full** (Mac): these web-wrapper apps don't normally expose their controls, and tapping a text field doesn't change the screen, so SeeU used to decide the tap did nothing and borrow the real mouse to tap again. SeeU now asks these apps to expose their whole interface when it looks at them (buttons and fields get names and can be tapped by number), and when tapping a text field it first checks whether the cursor is already in it.
+- **Line breaks in multi-line fields are visible on Windows and Linux**: SeeU's control list used to squash line breaks into spaces, so the AI thought two lines had been joined; they now show as ⏎. On Linux, pressing Return in a multi-line field now reports "inserted a line break" instead of "used the field's confirm action".
+- **Each window gets its number when a program has several open** (Windows, Linux): when two windows had the same title (two "Untitled - Notepad", say), the AI only saw two identical titles and couldn't pick the one underneath; each window is now listed with its `#number`, which can be used to look at and operate the covered one.
+- **"Open app in background" accepts program names** (Windows): names like `mspaint` and `calc` used to fail (it wanted "Paint" / "Calculator"); they now work.
+- **Says so plainly when it's installed but not working**: if the AI says SeeU is installed but there are no SeeU tools after a restart, the check now starts by saying the client has never started SeeU as a tool (the settings most likely didn't take effect), instead of only reporting missing permissions.
+- **Permission pages open one at a time**: System Settings shows one page at a time, so if two are missing, switch one on and check again to open the next.
+- **Antigravity on Windows can open apps in the background too**: apps it opened itself often had no window; it now opens them through SeeU.
+- **AI-driven installs open the permissions page** (Mac): when an AI client that one-command setup doesn't recognise (e.g. Antigravity) adds SeeU itself, it used to only list the missing permissions; now it's told to open that System Settings page. You still flip the switch yourself.
+- **Mac command line explains missing arguments**: it used to print a long program error; now it says what's missing and exits with code 2.
+- **Linux: program names in English messages no longer keep Chinese corner brackets**: some used to come out half-converted, like 「KeePassXC".
+
 ## v1.9.4 (2026-12-07)
 
 This release is mostly about safety and polish: launchers and automation tools are now look-only, menu-bar apps can be operated, dropdowns and checkboxes on web pages are more reliable, and the Chrome extension has a new icon.

@@ -55,11 +55,14 @@ CLIENT_NAMES = (("claude", "Claude"), ("codex", "Codex"), ("chatgpt", "Codex"), 
                 ("deepseek", "DeepSeek"),
                 ("dshmcp", "DeepSeek"),     # DeepSeek Harness 报 dsh-mcp-client,原来显示成 dshmcp(原来只比 dsh,cmd-shell 也会被认成 DeepSeek)
                 ("kimi", "Kimi"), ("zcode", "ZCode"), ("codebuddy", "Buddy"),   # 原来显示成 KimiCo、zcodec
-                ("localagent", "Claude"))   # Claude 桌面版(Code 页)报的名字以 local-agent 开头,原来显示成 locala(按截出来的样子推的,没见过原名)
+                ("localagent", "Claude"),   # Claude 桌面版(Code 页)报的名字以 local-agent 开头,原来显示成 locala(按截出来的样子推的,没见过原名)
+                ("antigravity", "Antigravity"),
+                # 加:MiniMax Code 报的名字是 mavis-local-runtime-mcp(按测试时那一刻的记录对上的,只见过这一次),原来显示成 mavisl
+                ("minimax", "MiniMax"), ("mavis", "MiniMax"))   # 反重力原来截成 antigr;用户要显示完整(卡片标题、名牌能全显;灵动岛名字栏最宽 50 点,在岛上仍会截)
 
 
 def pretty_client(raw):
-    """客户端报的名字 → 短名(灵动岛一行最多 4 个汉字 / 8 个字母,留位置给编号)。认不出取前 6 个字母。"""
+    """客户端报的名字 → 短名(悬浮窗最多显示 4 个汉字 / 12 个字母(原 8 个字母))。认不出取前 6 个字母。"""
     r = str(raw or "").strip()
     low = r.lower()
     flat = "".join(ch for ch in low if ch.isalnum())        # 去掉 - _ 空格再比一次(local-agent / local_agent 都认)

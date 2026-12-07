@@ -494,13 +494,21 @@ def do_type(a):
                     # 只后台点一下输入框(点框常常画面不变 → ineffective 也照打,打字自己会核实);
                     # 不走真鼠标那条路:那条要把 App 拉到前台(藏着的 App 会露出来、抢用户前台)
                     tr = seeu.tap(app, tg, real=False)
+                    # 不后台点击的 App(反重力、Kimi、ZCode…)里这个框又按不了 → 上面那下其实什么都没点。
+                    #   别接着打字(字会进当时有光标的地方,带回车等于替用户发消息);按「借用鼠标」设置借真鼠标点一下,点不成就停
+                    al = _allow(a)                      # 只取一次,点框和打字共用(「就这一次」别被点框那下用掉)
+                    if tr.get("not_clicked"):
+                        tr = _remember_ask(a, seeu.tap(app, tg, allow=al))
+                        # 真鼠标点过了、只是画面没变(ineffective)→ 跟普通 App 一样照打,打字自己会核实;还是没点上 / 要问用户 / 排不上队才停
+                        if tr.get("not_clicked") or tr.get("outcome") in ("failed", "refused", "ask_user", "busy"):
+                            return ["Tapping the field failed:\n" + _result_text(tr)], tr.get("outcome") in ("failed", "refused")
                     if tr.get("code") == "covered_field" or tr.get("covered_text"):   # 框所在窗口被同 App 另一个窗口盖着:不按键,直接写进框里
                         from seeu import act as _act
                         r = _act.type_covered(app, tg, a["text"], enter=bool(a.get("enter")))
                         return [_result_text(r)], r.get("outcome") in ("failed", "refused")
                     if tr.get("outcome") in ("failed", "refused", "busy"):     # 排不上队也别接着打(框没点上,字会打到别处)
                         return ["Tapping the field failed:\n" + _result_text(tr)], tr.get("outcome") not in ("busy",)
-                    r = _remember_ask(a, seeu.type(app, a["text"], enter=bool(a.get("enter")), allow=_allow(a)))
+                    r = _remember_ask(a, seeu.type(app, a["text"], enter=bool(a.get("enter")), allow=al))
             except sched.Busy as ex:
                 r = dict(outcome="busy", code="busy", reason=str(ex), queue=ex.info)
             except sched.Stale as ex:
@@ -937,6 +945,8 @@ def handle(msg):
             if isinstance(ci, dict) and ci.get("name"):
                 os.environ["SEEU_TASK_CLIENT"] = str(ci["name"])[:40]   # 显示名由 sched 起(Claude、Claude2…,同名自动编号)
                 _log("initialize", {"client": str(ci["name"])[:60], "client_version": str(ci.get("version") or "")[:20]}, True, 0.0)   # 记下客户端报的原名(认不出的显示名照它配)
+                from seeu import hosts as _hosts      # 记下哪个 App 拉起了 SeeU(检查时发现「设置写了但没生效」)
+                _hosts.note_started(ci["name"])
         except Exception:   # noqa: BLE001
             pass
         res = {"protocolVersion": want if want in PROTOCOLS else PROTOCOLS[-1],

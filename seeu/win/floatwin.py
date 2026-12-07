@@ -47,6 +47,7 @@ VIEW_MIN_W, VIEW_MAX_W = 180, 700                # 看画面拉边缩放:卡片�
 VIEW_FIT, EDGE = 0.9, 6                         # 宽高都不超过屏幕可用区的九成;离卡片边这么近算「在边上」(同 Mac)
 VIEW_FPS = 5                                    # 看画面时一秒截几次被操作的窗口
 ISLAND_W, OPEN_R = 320, 18                      # 多任务岛展开宽(里面的顶卡 300 = 单任务卡片宽)、圆角(同 Mac)
+NAME_W = 64                                     # (同 Mac):岛上一行里名字栏最宽 64 点(原 50)
 MAX_ROWS = 2                                    # 岛上顶卡下面最多列几行,更多的叠起来(点一下展开全部)
 MAX_ROWS_ALL = 8                                # 展开全部时最多列几行(再多不画,防止长出屏幕)
 HOLD_S = 8                                      # 顶上那个任务至少停几秒才换(防几个任务一起跑时来回跳)
@@ -1243,11 +1244,14 @@ def island(k, tm, theme, measure, a, now, hover=False, ui=None):
             prims.append(("rr", bx + 10, ry, W - 20, 32, 10, box(row_a + (0.04 if last_fold else 0))))
             mid = ry + 16
             prims.append(("dot", bx + 24, mid, 4, _a(col(r_), A)))
-            nm = fit(r_.get("who") or r_.get("app") or "SeeU", 12.5, False, 50, measure)
+            nm = fit(r_.get("who") or r_.get("app") or "SeeU", 12.5, False, NAME_W, measure)
             prims.append(("txt", bx + 34, mid, nm, 12.5, False, _a(ink, A * sub), "l"))
-            prims.append(("txt", bx + 34 + min(measure(nm, 12.5, False), 50) + 8, mid, fit(t_verb(r_), 12.5, True, W - 160, measure),
+            ag = t_ago(r_, now)
+            vx = 34 + min(measure(nm, 12.5, False), NAME_W) + 8
+            # 同 Mac:那句话的宽度到时间栏前 8 点为止(原来固定 W - 160)
+            prims.append(("txt", bx + vx, mid, fit(t_verb(r_), 12.5, True, max(20, W - 24 - measure(ag, 11, False) - 8 - vx), measure),
                           12.5, True, _a(ink, A * 0.95), "l"))
-            prims.append(("txt", bx + W - 24, mid, t_ago(r_, now), 11, False, _a(ink, A * sub * 0.8), "r"))
+            prims.append(("txt", bx + W - 24, mid, ag, 11, False, _a(ink, A * sub * 0.8), "r"))
             hits.append(("more" if last_fold else "row:" + r_["key"], bx, ry, W, 32 + (12 if last_fold else 0)))
             ry += 36
         if qrest:
@@ -1275,8 +1279,8 @@ def _draw_queue(prims, hits, qshown, qfold, nq, bx, ry, W, tm, ink, sub, row_a, 
         prims.append(("rr", bx + 10, ry, W - 20, 32, 10, box(row_a * qa)))
         m = ry + 16
         prims.append(("dot", bx + 24, m, 4, _a(col(r_), A * qa)))
-        nm = fit(r_.get("who") or r_.get("app") or "SeeU", 12.5, False, 50, measure)
-        nw = min(measure(nm, 12.5, False), 50)
+        nm = fit(r_.get("who") or r_.get("app") or "SeeU", 12.5, False, NAME_W, measure)
+        nw = min(measure(nm, 12.5, False), NAME_W)
         prims.append(("txt", bx + 34, m, nm, 12.5, False, _a(ink, A * sub * qa), "l"))
         show_lab = not is_en()                    # 中文照小样写「排队中」;英文行太挤,分隔线已写 Queued 就不重复(同 Mac)
         vw = measure(lab, 12.5, True) if show_lab else -8

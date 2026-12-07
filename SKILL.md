@@ -19,7 +19,7 @@ description: Use SeeU to see and operate apps on the user's Mac in the backgroun
 - **Only without those tools** use the command line below (you need to be able to run commands). To connect the tools: if `/usr/bin/python3 -c "import Quartz, ScreenCaptureKit, cv2, numpy"` fails, first run `/usr/bin/python3 -m pip install --user --only-binary=:all: "pyobjc-core<12" "pyobjc-framework-Cocoa<12" "pyobjc-framework-Quartz<12" "pyobjc-framework-ScreenCaptureKit<12" "pyobjc-framework-CoreMedia<12" opencv-python-headless numpy`; then `python3 -m seeu install auto` (detects which AI client is running it; start a new conversation afterwards).
 
 ## 1. Before you start (first use in a conversation)
-1. **Check permissions**: `python3 -m seeu check`. It lists anything missing and how to enable it (`python3 -m seeu check --open` opens those settings pages); pass its message to the user word for word and wait for them to switch it on. Never click or change anything in System Settings yourself.
+1. **Check permissions**: `python3 -m seeu check`. It lists anything missing and how to enable it (`python3 -m seeu check --open` opens the settings page for the first missing item; System Settings shows one page at a time, so run it again after the user switches that one on); pass its message to the user word for word and wait for them to switch it on. Never click or change anything in System Settings yourself.
 
 ## 2. Basic loop: look, act, look again
 ```bash
@@ -80,7 +80,7 @@ The reason line has three parts — where it is stuck, why, what to do. Pass it 
 
 ## 6. Off limits (built into SeeU, and rules for you too)
 - Terminal apps, apps that run scripts (Script Editor, Automator, Shortcuts), password apps (Keychain, Passwords, 1Password…), the "Privacy & Security" pages of System Settings, system password / authorization dialogs, the AI client you are running in (e.g. Claude), and SeeU's own overlay buttons: SeeU blocks them; don't try.
-- Launchers and automation tools on the Mac (Raycast, Alfred, LaunchBar, Spotlight, Keyboard Maestro, BetterTouchTool, Hammerspoon): look only — `see` works, but clicking, typing, keys and menus are refused (they can run commands directly).
+- Launchers and automation tools (Mac: Raycast, Alfred, LaunchBar, Spotlight, Keyboard Maestro, BetterTouchTool, Hammerspoon; Windows: PowerToys Run / Command Palette, Flow Launcher, Raycast, Listary, Wox, uTools, Quicker, AutoHotkey, AutoIt, Power Automate…; Linux: KRunner, Ulauncher, Albert, rofi, wofi, AutoKey…): look only — `see` works, but clicking, typing, keys and menus are refused (they can run commands directly).
 - Dangerous shortcuts and menu items (empty trash, delete immediately, lock screen, log out, force quit, shut down, restart) and dangerous command text (sudo, wiping a disk…).
 - Never fill password, bank-card or verification-code fields — typing, character keys, Return, Delete and paste (⌘V, a Paste menu item, or clicking a button named "Paste") are all refused while the cursor is in one (Tab, Esc and arrows still work, to leave it). **Never submit forms, pay or send messages for the user** — fill things in, then stop and let the user click.
 - In browsers, Return and Space are refused while the keyboard focus is outside the web page (a toolbar button, an extension's popup, a browser settings page, a dialog the browser shows) — that would click the button for the user. Esc and Tab still work; pick things on the page with `tap` by number, and let the user click the browser's own buttons.

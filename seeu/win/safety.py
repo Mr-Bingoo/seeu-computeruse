@@ -11,6 +11,7 @@
   6. 资源管理器、文件对话框、代码编辑器里 Shift+Delete(不进回收站直接删)。
   7. 名字是「清空回收站 / 关机 / 注销 / 重启 / 永久删除…」的按钮、菜单项:不点(check_menu)。
   8. 锁屏(或屏保 / 系统授权框占着屏幕)时什么都不做(check_unlocked)。
+  9. 启动器 / 自动化工具(PowerToys Run、Flow Launcher、AutoHotkey…):只看不动(why_not(win, look),同 Mac)。
   另:密码框里不打字、不按会改内容的键(key_enters,跟 Mac 版同一条规则)。
 系统限制附带的保护:以管理员身份运行的窗口,普通进程发不进去消息,SeeU 不提权,所以本来就碰不到。
 """
@@ -357,8 +358,38 @@ SEARCH_APPS = {"searchhost.exe": "Windows 搜索", "searchapp.exe": "Windows 搜
                "startmenuexperiencehost.exe": "开始菜单"}
 
 
-def why_not(win):
-    """win = window.info() 的结果。不能碰返回原因,能碰返回 None。"""
+# (跟 Mac 的「只看不动」同一口径):启动器 / 自动化工具能直接运行命令(清空回收站、关机、跑脚本),
+# 开着时 AI 只能看画面,不能点、打字、按键、点菜单。SeeU 本来就不替 AI 打开它们(openapp 第二组)。按程序名认(小写)。
+LAUNCHERS = {
+    "powertoys.powerlauncher.exe": "PowerToys Run", "microsoft.cmdpal.ui.exe": "PowerToys Command Palette",
+    "powertoys.exe": "PowerToys", "powertoys.settings.exe": "PowerToys Settings",
+    "powertoys.keyboardmanagereditor.exe": "PowerToys Keyboard Manager",
+    "flow.launcher.exe": "Flow Launcher", "raycast.exe": "Raycast", "wox.exe": "Wox", "listary.exe": "Listary",
+    "keypirinha.exe": "Keypirinha", "keypirinha-x64.exe": "Keypirinha", "keypirinha-x86.exe": "Keypirinha",
+    "ueli.exe": "ueli", "launchy.exe": "Launchy", "fluentsearch.exe": "Fluent Search",
+    "utools.exe": "uTools", "quicker.exe": "Quicker",
+    "autoit3.exe": "AutoIt", "autoit3_x64.exe": "AutoIt",
+    "pad.console.host.exe": "Power Automate", "pad.designer.exe": "Power Automate", "pad.robot.exe": "Power Automate",
+    # 核对:PowerToys / AutoHotkey / AutoIt / Power Automate 控制台的程序名有官方出处;Raycast、uTools、Quicker、Wox、ueli、Launchy 没查到原文,按常见写法
+}
+# AutoHotkey 解释器各版本的程序名(AutoHotkey.exe / AutoHotkey64.exe / AutoHotkeyU64.exe / AutoHotkeyUX.exe…)
+LAUNCHER_EXE_RE = re.compile(r"^autohotkey(u|a)?(32|64|x)?(_uia)?\.exe$", re.I)
+# 编译成 exe 的 AutoHotkey / AutoIt 程序名随便起,主窗口类名还是这几个(里面能看脚本、重载、跑命令)
+LAUNCHER_CLASSES = {"AutoHotkey": "AutoHotkey", "AutoIt v3": "AutoIt"}
+
+
+def launcher_name(win):
+    """是启动器 / 自动化工具就返回它的名字,不是返回 None。"""
+    e = (win.get("exe") or "").lower()
+    if e in LAUNCHERS:
+        return LAUNCHERS[e]
+    if LAUNCHER_EXE_RE.match(e):
+        return "AutoHotkey"
+    return LAUNCHER_CLASSES.get(win.get("class") or "")
+
+
+def why_not(win, look=False):
+    """win = window.info() 的结果。不能碰返回原因,能碰返回 None。look=True = 只是看画面(启动器能看不能动)。"""
     e = (win.get("exe") or "").lower()
     title = win.get("title") or ""
     if e in ("", "?"):
@@ -382,11 +413,18 @@ def why_not(win):
         return f"「{title}」管密码 / 账户 / 安全,或能直接运行命令"
     if win.get("pid") in host_pids():
         return "这是正在运行 SeeU 的程序自己(防止 AI 替自己批准)"
+    # 反重力把跑命令的终端放进隔离环境,父进程链里看不到 Antigravity.exe(接入那边已按环境变量认)→ 这里也按环境变量兜底
+    if e == "antigravity.exe" and (os.environ.get("ANTIGRAVITY_AGENT") or os.environ.get("ANTIGRAVITY_LS_ADDRESS")):
+        return "这是正在运行 SeeU 的程序自己(防止 AI 替自己批准)"
+    if not look:
+        n = launcher_name(win)
+        if n:
+            return f"「{n}」是启动器 / 自动化工具,能直接运行命令(清空回收站、关机、跑脚本),只能看画面"
     return None
 
 
-def check_window(win):
-    why = why_not(win)
+def check_window(win, look=False):
+    why = why_not(win, look)
     if why:
         raise Refused(f"{why},SeeU 不碰(这一步请你自己来)")
 

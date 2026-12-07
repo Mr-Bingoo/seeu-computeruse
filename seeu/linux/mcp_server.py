@@ -81,7 +81,8 @@ How to work (look → act → look again):
    or for one of several windows the program name + part of the title, e.g. "gnome-text-editor「Untitled」", or "#window number" from seeu_windows.
 
 Off limits (SeeU blocks these, don't try): terminals, the GNOME shell itself, Settings, password and key managers,
-admin password prompts (polkit), system permission dialogs, and the AI client you are running in. When the screen is
+admin password prompts (polkit), system permission dialogs, and the AI client you are running in. Launchers / automation
+tools (KRunner, Ulauncher, Albert, rofi, AutoKey…) can only be looked at with seeu_see. When the screen is
 locked SeeU does nothing — ask the user to unlock. Dangerous command text and system shortcuts are blocked.
 Never fill password, bank-card or verification-code fields. Never submit forms, pay or send messages for the user —
 fill things in, then stop and let the user click. Don't change the user's settings or sign in to accounts.
@@ -174,7 +175,7 @@ TOOLS = [
 # 给 AI 的原因转英文:Linux 版新写的原因(长的先换);没收录的原样留中文,再过一遍 Mac 版的 to_en
 LINUX_PHRASES = [
     ("」对得上好几个程序的窗口:", "\" matches windows of several programs: "),
-    (";请写成「程序名「标题里的几个字」」或「#窗口号」", "; write it as \"program name「part of the title」\" or \"#window number\""),
+    (";请写成「程序名「标题里的几个字」」或「#窗口号」", "; use \"#window number\" from seeu_windows as the app instead"),
     ("这个输入框不让辅助功能接口写字(VS Code 这类 Electron 程序在 Linux 上都这样),又没借键盘(借用鼠标 = 关)。网页请用 SeeU 专用浏览器;要借键盘可以改设置",
      "this field doesn't accept text through the accessibility interface (VS Code and other Electron apps are like that on Linux), "
      "and borrowing the keyboard is off (borrow mouse = off). For web pages use SeeU's own browser; to borrow the keyboard the user can change the setting"),
@@ -280,6 +281,8 @@ LINUX_PHRASES = [
      "For web pages use SeeU's own browser (seeu_web_open); in the user's own app of this kind SeeU has to borrow the real keyboard"),
     ("光标在密码框里,SeeU 不按会改内容的键", "the cursor is in a password field; SeeU won't press keys that change it"),
     ("用输入框自己的「确认」动作代替回车", "used the field's own confirm action instead of Return"),
+    ("多行框:在光标处加了一个换行(等于回车)", "multi-line field: inserted a line break at the cursor (same as Return)"),
+    ("控件换行", "line break via the control"),
     ("全选没做成(", "select-all didn't work ("),
     (";替换了原来选中的 ", "; replaced the "), (" 个字", " selected characters"),
     ("读回核对上了", "read back and verified"), ("读回对不上(有的程序读回会慢,或读不到)", "the read-back didn't match "
@@ -310,6 +313,9 @@ LINUX_PHRASES = [
     ("Alt+F2 是「运行命令」框,SeeU 不按", "Alt+F2 opens the \"run a command\" box; SeeU won't press it"),
     ("是终端,往里打字等于能执行任何命令", " is a terminal — typing into it could run any command"),
     ("这是终端,往里打字等于能执行任何命令", "this is a terminal — typing into it could run any command"),
+    ("是启动器 / 自动化工具,能直接运行命令(回车就执行、关机、跑脚本),只能看画面",
+     " is a launcher / automation tool that can run commands (Return runs them, shut down, run scripts); look only"),
+    ("Xfce 应用程序查找器", "Xfce Application Finder"),
     ("GNOME Shell 自己(运行框、锁屏、系统菜单、管理员授权框都在里面)", "the GNOME shell itself (run box, lock screen, system menu, admin prompts)"),
     ("系统授权确认框(截图、远程操作、文件访问…)", "a system permission dialog (screenshots, remote control, file access…)"),
     ("系统授权确认框", "a system permission dialog"), ("管理员授权框", "an admin password prompt"),
@@ -469,7 +475,8 @@ def en(s):
             s = s.replace(zh, e)
     except Exception:   # noqa: BLE001
         pass
-    return to_en(s)
+    # 中文全换完时 to_en 不再换标点,书名号留下了(「KeePassXC" 半边、「KRunner」)→ 同 Windows 收尾换成英文引号
+    return to_en(s).replace("「", "\"").replace("」", "\"")
 
 
 # ---------------------------------------------------------------- 工具实现
@@ -653,8 +660,8 @@ def do_see(a):
     head = f"window: {win['title']}  ({win.get('comm')}, #{win['id']})"
     out = [head + "\n" + (_describe(v["items"]) or "(no controls found — look at the screenshot)")]
     if v.get("windows"):
-        out[0] += ("\n\nThis program has several windows: " + " | ".join(v["windows"]) +
-                   f"\nTo use another one, write app as \"{_base_name(app, win)}「part of its title」\" or \"#window number\" (seeu_windows)")
+        out[0] += ("\n\nThis program has several windows (shown above: #" + str(win["id"]) + "): " + act.windows_line(v) +
+                   f"\nTo use another one, write app as \"{_base_name(app, win)}「part of its title」\" or, when titles are the same, \"#window number\"")
     if v.get("note"):
         out[0] += "\n\nnote: " + en(v["note"]) + (" — the numbers in the list still work (they come from the live controls)."
                                                   if v.get("stale") else "")
@@ -981,7 +988,7 @@ def _float_wid(a, web):
         return 0
     try:
         from seeu.linux import act
-        return int(act._win(a["app"])["id"])
+        return int(act._win(a["app"], look=True)["id"])     # 启动器能看,悬浮窗照样放它的画面
     except Exception:   # noqa: BLE001
         return 0
 
@@ -1061,6 +1068,11 @@ def handle(msg):
         if isinstance(ci, dict) and ci.get("name"):
             os.environ["SEEU_TASK_CLIENT"] = str(ci["name"])[:40]
             _log("initialize", {"client": str(ci["name"])[:60], "client_version": str(ci.get("version") or "")[:20]}, True, 0.0)   # 记下客户端报的原名(认不出的显示名照它配)
+            try:                                  # 同 Mac / Windows 包起来,记不成不能耽误服务启动
+                from seeu import hosts as _hosts      # 记下哪个 App 拉起了 SeeU(检查时发现「设置写了但没生效」)
+                _hosts.note_started(ci["name"])
+            except Exception:   # noqa: BLE001
+                pass
         res = {"protocolVersion": want if want in PROTOCOLS else PROTOCOLS[-1], "capabilities": {"tools": {}},
                "serverInfo": {"name": "seeu", "version": VERSION}, "instructions": INSTRUCTIONS}
     elif method == "ping":

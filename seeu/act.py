@@ -305,6 +305,8 @@ def see(app, _note_modals=True):
         png = None                      # 原生 App 藏着截不到图,照样按辅助功能读控件
         _shot_win.pop(app, None)        # 这次没截到:别拿上一次截的窗口号去核对「窗口换没换」
     items = []
+    if not canvas:
+        _shell_ax_on(app, wait=True)    # MiniMax / DeepSeek 这类平时只交出菜单栏,先让它交出整个界面的控件
     if canvas:
         g, s = _scale(app, png)
         for e in _ocr(png):
@@ -1276,6 +1278,87 @@ _ASK = ("问我", "ask")
 ALLOW_ONCE = ("once", "仅此一次")
 ALLOW_AUTO = ("auto", "自动使用")
 _SESSION_AUTO = [False]       # 「问我」时用户选了「自动使用」:本进程(这一轮任务 / 这个 MCP 服务)不再问
+# 这几个 AI 客户端收到后台合成点击(SkyLight 发给不在前台的窗口)会出事:反重力,点到要切页面的地方
+#   (打开插件页、切对话)界面进程主动中断、整个窗口变黑,真鼠标点、只看画面、往框里打字都没事;ZCode、Kimi 也出现过同样的情况。
+#   名单里的 App 跳过后台点击 / 后台长按:能按控件的照旧按,不行就借真鼠标(照「借用鼠标」设置)。按包名前缀认。
+# Gemini App(com.google.GeminiMacOS)里带同一个反重力,保守起见一起算(只后台点过一次切页、没黑屏,样本太少)
+NO_BG_CLICK_BUNDLES = ("com.google.antigravity", "com.google.geminimacos", "com.kimi.", "dev.zcode.")
+NO_BG_CLICK_NOTE = "这个 App 收到后台合成点击会把界面弄崩(窗口变黑),SeeU 不在后台点它"
+
+
+def _no_bg_click(app):
+    """这个 App 不能后台合成点击吗(按包名对 NO_BG_CLICK_BUNDLES);读不到当能。"""
+    try:
+        bid = _bundle_of(_pid(app)).lower()
+    except Exception:   # noqa: BLE001
+        return False
+    return any(bid.startswith(b) for b in NO_BG_CLICK_BUNDLES)
+
+
+# MiniMax Code 真机,用户「按推荐的改」:网页壳 App 平时只把菜单栏交给辅助功能,点它的输入框画面不变
+#   → 判没生效 → 白借一次真鼠标(借了画面也不变)。名单里的 App:判没生效后先打开它的辅助功能树(AXManualAccessibility,
+#   跟 ⌘A 那条同一个开关),看有焦点的文本框是不是正好在点的位置;是就算点成,不借鼠标。
+#   同日(用户「打开吧」):see 时就先开,整个界面的按钮、输入框都读得到,按编号点更稳。
+#   🔴 名单逐个真机核对再加:VS Code 开这个开关会弹「检测到读屏软件」、进读屏模式(定不开)。SEEU_NO_AX_FOCUS=1 关掉。
+AX_FOCUS_FULL_N = 30     # 读到的控件超过这么多项,就当开关早开着了(只有壳时是个位数,开了以后一两百项)
+AX_FOCUS_BUNDLES = ("com.deepseek.dsh", "com.minimax.agent", "com.kimi.code", "com.google.antigravity", "com.openai.codex")
+# 光写 AXManualAccessibility 不出控件、还要写 AXEnhancedUserInterface 的(ChatGPT 桌面版:只写前一个等 8 秒还是 3 项,
+#   两个都写 2 秒长到 56 项,窗口位置不变、没弹提示)。后一个开关在有的 App 上会让窗口动画 / 窗口管理工具异常,只给名单里的写
+AX_FOCUS_ENHANCED = ("com.openai.codex",)
+AX_FOCUS_WAIT_S = 2.5        # 开关刚写下去,文本框出现在树里要 1~2 秒;开过一阵的只看一眼
+_AX_FOCUS_ON = {}            # 进程号 → 写开关的时间
+
+
+def _shell_ax_on(app, wait=False):
+    """名单里的网页壳 App:写一次控件树开关(每个进程一次,不关回去)。返回写开关的时间;不归这条路管 / 出错 → None。
+    wait=True 且这次才写:等控件长出来(比写之前多了就算),最多 AX_FOCUS_WAIT_S 秒。"""
+    if os.environ.get("SEEU_NO_AX_FOCUS") == "1" or _is_canvas(app):
+        return None
+    try:
+        pid = _pid(app)
+        bid = _bundle_of(pid).lower()
+        if not any(bid.startswith(b) for b in AX_FOCUS_BUNDLES):
+            return None
+        el, pid = ax.app_element(pid)
+        if pid not in _AX_FOCUS_ON:
+            n0 = len(ax.elements(app, include_menu=False)) if wait else 0
+            if n0 > AX_FOCUS_FULL_N:              # 控件已经是全的(别的进程开过开关;命令行每次是新进程)→ 不白等 2.5 秒
+                wait = False
+            keys = ["AXManualAccessibility"] + (["AXEnhancedUserInterface"]
+                                                if any(bid.startswith(b) for b in AX_FOCUS_ENHANCED) else [])
+            for k in keys:
+                try:
+                    ax.set_attr(el, k, True)      # 常报「不支持」,但会生效
+                except Exception:   # noqa: BLE001
+                    pass
+            _AX_FOCUS_ON[pid] = time.time()
+            while wait and time.time() - _AX_FOCUS_ON[pid] < AX_FOCUS_WAIT_S:
+                time.sleep(0.25)
+                if len(ax.elements(app, include_menu=False)) > n0:
+                    break
+        return _AX_FOCUS_ON[pid]
+    except Exception:   # noqa: BLE001
+        return None
+
+
+def _shell_focus_at(app, x, y):
+    """名单里的网页壳 App:光标是不是在点的那个输入框里(位置不留边距)。不归这条路管 / 读不到 → False(照旧借鼠标)。"""
+    t_on = _shell_ax_on(app)
+    if t_on is None:
+        return False
+    try:
+        while True:
+            f = _focused_text_el(app)
+            if f is not None:
+                fr = ax.frame(f)
+                return bool(fr) and fr[0] <= x <= fr[0] + fr[2] and fr[1] <= y <= fr[1] + fr[3]
+            if time.time() - t_on >= AX_FOCUS_WAIT_S:   # 开关开够久了还没有 = 光标不在文本框里
+                return False
+            time.sleep(0.25)
+    except Exception:   # noqa: BLE001
+        return False
+
+
 NO_REAL_NOTE = ("后台做了但画面没变;按设置没借用户的鼠标键盘(设置.json「借用鼠标」= 关)。"
                 "先 see 看是不是其实已经生效(点输入框常常画面不变);真没生效就换个目标或写法再试一次,还不行停手告诉用户卡在哪")
 ASK_NOTE = ("这一步后台做不到,要借用户的鼠标键盘几秒(设置.json「借用鼠标」= 问我)。"
@@ -1946,20 +2029,24 @@ def _tap(app, target, real=True, allow=None):
         can_press = False                     # 刚按过、AI 看了说没生效 → 这次不再按控件,换后台点击 / 借鼠标
     if can_press:
         steps.append(("辅助功能按下", lambda: _press_seen(app, e)))
-    steps.append(("后台点击", lambda: _shown(app, "click", rx, ry, lambda x, y: bg.tap(app, x, y))))
-    if _is_canvas(app) and isinstance(target, str) and not target.isdigit():
+    nobg = _no_bg_click(app)
+    if not nobg:
+        steps.append(("后台点击", lambda: _shown(app, "click", rx, ry, lambda x, y: bg.tap(app, x, y))))
+    if not nobg and _is_canvas(app) and isinstance(target, str) and not target.isdigit():
         # 镜像主屏的 App 名字点不进,要点字上方的图标(「Settings」:点字没反应,上移 30 点就进了)
         steps.append(("后台点击(字上方图标)",
                       lambda: _shown(app, "click", rx, ry - ICON_ABOVE_LABEL, lambda x, y: bg.tap(app, x, y))))
     factory = _fine_expect(app, (rx, ry))     # 镜像、模拟器读不到控件,光标、高亮这种小变化靠看点击处附近
     # 不支持直接按下的按钮(没有 AXPress)只能后台点;点完画面变化太小会被判没生效、再借真鼠标点一次 = 按了两下。
     #   先记下它和焦点的状态、拍一张,没生效时先比这些;还拿不准就报 unverified,不借鼠标重点(同一个按钮 AI 看过再点才走老路)
-    nop = _nopress_prepare(app, e, x, y)
+    nop = None if nobg else _nopress_prepare(app, e, x, y)   # 没后台点过就没有「点了但没变」可比
     # 跟下面「判没生效后再看光标」同一条判断,只是提前看(等满了结论也一样)。点之前光标就已经在那个框里时,
     #   只认点的位置正好在框里面(不留 6 点边距),免得点框边上的「发送」小图标没点着也算成
     _EARLY.f = (lambda: _focus_at(app, x, y, pad=0)) if _focus_at(app, x, y) else (lambda: _focus_at(app, x, y))
     try:
-        r = _ladder(app, steps, expect_factory=factory)
+        r = _ladder(app, steps, expect_factory=factory) if steps else \
+            dict(outcome="ineffective", route=None, tried=[], png=None, note=NO_BG_CLICK_NOTE,
+                 not_clicked=True)      # 什么都没点(调用方别当成「点过了」接着打字)
     finally:
         _EARLY.f = None
     r["xy"] = (round(x), round(y))
@@ -1972,12 +2059,18 @@ def _tap(app, target, real=True, allow=None):
              and not any(k in str(t[1]) for t in r["tried"] for k in ("没有窗口", "叫出来")))
     if r["outcome"] != "ineffective" and not broke:
         return r
-    if not broke and _focus_at(app, x, y):
+    # 一下都没点时(不后台点击的 App、又按不了)只认点的位置正好在光标所在的框里面,不留 6 点边距
+    if not broke and ((_focus_at(app, x, y, pad=0) if r.get("not_clicked") else _focus_at(app, x, y)) or _shell_focus_at(app, x, y)):
         r.update(outcome="delivered", note=FOCUS_IN_NOTE)
+        r.pop("not_clicked", None)
         return r
     if not broke and nop is not None:
         return _nopress_settle(app, nop, r, x, y)
     if not real:
+        return r
+    if nobg and not steps and real_mode() == "off" and not real_allowed(allow):
+        r.update(outcome="failed", reason=NO_BG_CLICK_NOTE + ";按设置也不借用户的鼠标(借用鼠标 = 关),这一步请用户自己点,"
+                 "或改设置:python3 -m seeu 设置 借用鼠标 问我")
         return r
     if real_allowed(allow):
         def real_tap(ig):
@@ -1999,6 +2092,9 @@ def _tap(app, target, real=True, allow=None):
                      expect_factory=factory)
         r2["tried"] = r["tried"] + r2["tried"]
         r2["xy"] = r["xy"]
+        # 借真鼠标点进输入框画面也不变 → 光标进去了就算点成(原来报 ineffective,AI 会再点一遍)
+        if r2["outcome"] == "ineffective" and (_focus_at(app, x, y) or _shell_focus_at(app, x, y)):
+            r2.update(outcome="delivered", note=FOCUS_IN_NOTE)
         return r2
     if real_mode() == "ask":
         return _ask_user(r, "ask.tap", app)
@@ -2038,6 +2134,8 @@ def long_press(app, target, ms=1000):
     if blocked:
         return blocked
     rx, ry = _rel(app, x, y)
+    if _no_bg_click(app):          # 同 tap,这些 App 不后台长按
+        return dict(outcome="failed", route=None, tried=[], png=None, reason=NO_BG_CLICK_NOTE + ",长按也不做;这一步请用户自己来")
     return _ladder(app, [("后台长按", lambda: _shown(app, "click", rx, ry,
                                                   lambda x, y: bg.long_press(app, x, y, ms=ms)))])
 
@@ -4292,10 +4390,37 @@ def main(argv=None):
         print(__doc__)
         return 2
     cmd, app, rest = a[0], a[1], a[2:]
+    bad = _bad_args(cmd, rest)       # 参数不全 / 不是数字时给用法、退出码 2(原来 tap 不写点哪里直接 traceback;同 Windows)
+    if bad:
+        print(bad)
+        print(__doc__)
+        return 2
     try:
         return _main(cmd, app, rest)
     except (RuntimeError, ax.AXError) as ex:
         return _report(ex)
+
+
+def _bad_args(cmd, rest):
+    """命令行参数够不够、该是数字的是不是数字。有问题返回一句说明(跟系统语言走),没问题返回 None。"""
+    try:
+        from seeu.i18n import lang
+        en = lang() == "en"
+    except Exception:   # noqa: BLE001
+        en = False
+    num = lambda x: x.replace(".", "", 1).lstrip("-").isdigit()       # noqa: E731
+    plain = [x for x in rest if x not in ("--enter", "--force")]
+    need = {"tap": ("tap 要写点哪里(see 清单里的编号、控件上的字,或屏幕点 x y)", "tap needs a target (a number from see, a control's text, or x y)"),
+            "type": ("type 要写打什么字", "type needs the text to type"),
+            "press": ("press 要写按哪个键(可再跟修饰键,如 press 备忘录 n cmd)", "press needs a key (optionally modifiers, e.g. press Notes n cmd)"),
+            "menu": ("menu 要写菜单路径(如 menu 备忘录 文件 新建备忘录)", "menu needs a menu path (e.g. menu Notes File \"New Note\")"),
+            "open": ("open 要写打开哪个 App", "open needs the app to open")}
+    if cmd in need and not plain:
+        zh, e = need[cmd]
+        return ("Missing argument: " + e) if en else ("参数不全:" + zh)
+    if cmd == "scroll" and not (rest and all(num(x) for x in rest[:2])):
+        return "Wrong argument: scroll needs numbers (dy [dx])" if en else "参数不对:scroll 后面要写数字(dy [dx])"
+    return None
 
 
 def _main(cmd, app, rest):
