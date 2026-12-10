@@ -394,9 +394,23 @@ def enabled():
         return False
 
 
+META_COPY = "metadata.skills.json"
+
+
+def _src(n):
+    """源文件夹里 n 的实际位置。`npx skills add` 装技能时一律不拷名叫 metadata.json 的文件
+    (vercel-labs/skills 的 EXCLUDE_FILES),这样装的 Linux 版小插件就缺它、装不上 → 源文件夹另放一份同内容的
+    metadata.skills.json,原名那份不在时用它(装进扩展目录时仍叫 metadata.json)。原名那份照留:老版本更新时内存里
+    跑的旧代码只认原名。两份要一样(第一条核对)。"""
+    p = os.path.join(SRC, n)
+    if n == "metadata.json" and not os.path.exists(p):
+        return os.path.join(SRC, META_COPY)
+    return p
+
+
 def _version(d):
     try:
-        with open(os.path.join(d, "metadata.json"), encoding="utf-8") as f:
+        with open(_src("metadata.json") if d == SRC else os.path.join(d, "metadata.json"), encoding="utf-8") as f:
             return int(json.load(f).get("version") or 0)
     except Exception:   # noqa: BLE001
         return 0
@@ -415,11 +429,11 @@ def install(touch_master=False):
     d = dest_dir()
     same = installed() and _version(d) == _version(SRC) and all(
         os.path.exists(os.path.join(d, n)) and open(os.path.join(d, n), encoding="utf-8").read() ==
-        open(os.path.join(SRC, n), encoding="utf-8").read() for n in _files())
+        open(_src(n), encoding="utf-8").read() for n in _files())
     if not same:
         os.makedirs(d, exist_ok=True)
         for n in _files():
-            shutil.copyfile(os.path.join(SRC, n), os.path.join(d, n))
+            shutil.copyfile(_src(n), os.path.join(d, n))
     cur = _enabled_list(strict=True)
     if cur is not None and UUID not in cur:     # 读不出原来的列表就不写(免得抹掉用户别的扩展);用户可以在「扩展」App 里手动打开
         subprocess.run(["gsettings", "set", "org.gnome.shell", "enabled-extensions", str(cur + [UUID])],

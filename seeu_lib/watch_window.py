@@ -57,6 +57,7 @@ FPS = 10
 STREAM_MAX_W = 1600      # 画面流最宽像素(横屏糊:原来固定 600,2 倍屏横屏窗要 1370 → 改按窗口实际像素取,这里只是上限)
 STREAM_MIN_W = 300       # 下限
 NO_PIC_W, NO_PIC_H = 100, 60   # 窗口比这小(点)= 接不出画面,不开流(见 no_picture)
+NOFRAME_KEEP_S = 30            # 开流一帧没来的窗口,这么多秒内当接不出画面(见 open_stream)
 STREAM_REOPEN = 1.2      # 窗口变大超过两成(或缩到 1/1.6 以下)才重开流,拖一点不重开
 HIDE_AFTER_S = 60        # 多久没收到 show 就收起(定 10 秒;两次操作间常隔十几秒,关了又开体验差,改 60)
 LINGER_S = 60            # 1 分钟画面 + 1 分钟悬浮标;原定 300 嫌久:到点先缩成悬浮标(不直接消失),再留这么多秒才淡出;点开看的是实时画面
@@ -87,6 +88,7 @@ BORDER = 6               # 悬浮窗画面四周的玻璃边宽(上边是按钮�
 PIC_R = 10               # 画面圆角
 WHY_HOLD_S = 15.0        # AI 说的动作名(why 消息带的「打字」等)收到后多久内算数;原因文字本身跟着动作走(见 why_now)
 WHY_SIZE = 12            # 原因小字字号(文字卡灰字、画面底边字幕带都用)
+BAND_GAP, BAND_PAD = 3, 1   # 画面底边字幕带:动作行和原因之间多留、带子上下各多留(点)
 ACTIVE_S = 3.0           # 最近这么多秒内有动作(show/mark)= 正在动手,文字微光扫;否则 = 等下一步,只留圆点呼吸
 PURPLE = (0.498, 0.467, 0.867)   # #7F77DD 后台模式
 ORANGE = (1.0, 0.624, 0.039)     # #FF9F0A 借用系统鼠标(原浅天蓝不醒目;比官方 Computer Use 的砖橙 #D97757 更亮偏黄,分得开)
@@ -1979,7 +1981,8 @@ def serve():
         if line and not brw:           # 浏览器画面底下压一行步骤:画面底边一条半透明深色带 + 白字
             band = Quartz.CALayer.layer()
             wl = text_h(why_t, WHY_SIZE, w - 2 * BORDER - 24, 3) if why_t else 0.0
-            bh_ = 22 + (wl + 4 if why_t else 0)     # 有原因:动作一行 + 原因几行
+            # 动作行和原因挨得太近、看着挤 → 两行之间多留 3 点、带子上下各多留 1 点
+            bh_ = 22 + (wl + 4 + BAND_GAP if why_t else 0) + 2 * BAND_PAD     # 有原因:动作一行 + 原因几行
             band.setFrame_(Quartz.CGRectMake(BORDER, BORDER, w - 2 * BORDER, bh_))
             band.setBackgroundColor_(cgc((0, 0, 0), 0.5))
             band.setCornerRadius_(PIC_R)
@@ -1988,14 +1991,14 @@ def serve():
             ttl_layer.addSublayer_(band)
             px = BORDER + (12 if why_t else 8)      # 有原因时左右多留,第二行别碰到画面圆角
             t = text_layer(line, 12, True, (1, 1, 1), 0.95)
-            place_text(t, 12, True, px, BORDER + bh_ - 11, w - 2 * BORDER - (24 if why_t else 16))
+            place_text(t, 12, True, px, BORDER + bh_ - 11 - BAND_PAD, w - 2 * BORDER - (24 if why_t else 16))
             t.setAutoresizingMask_(Quartz.kCALayerMaxYMargin)
             ttl_layer.addSublayer_(t)
             layers_bottom = [band, t]
             if why_t:
                 wy = text_layer(why_t, WHY_SIZE, False, (1, 1, 1), 0.82)
                 wy.setWrapped_(True)
-                wy.setFrame_(Quartz.CGRectMake(px, BORDER + 6, w - 2 * BORDER - 24, wl + 2))
+                wy.setFrame_(Quartz.CGRectMake(px, BORDER + 6 + BAND_PAD, w - 2 * BORDER - 24, wl + 2))
                 wy.setAutoresizingMask_(Quartz.kCALayerMaxYMargin)
                 ttl_layer.addSublayer_(wy)
                 layers_bottom.append(wy)
@@ -2383,6 +2386,9 @@ def serve():
         """这个窗口接不出画面(已经没了 / 小得不像正常窗口,如访达 128×128 的过渡窗口)。
         对着它开流,sck 等帧等满 3 秒,这段事件循环只跑定时器、不收鼠标 → 点悬浮标转圈(点两下转两次)。
         → 不开流,直接显示文字卡。只看大小不看在不在当前桌面(别的桌面的窗口照旧开流)。"""
+        nf = st.get("noframe") or {}
+        if nf.get(int(wid), 0) > time.time() - NOFRAME_KEEP_S:     # 刚开过流一帧都没来(见 open_stream),这一阵别再白等
+            return True
         try:
             info = Quartz.CGWindowListCopyWindowInfo(Quartz.kCGWindowListOptionIncludingWindow, int(wid)) or []
             if not info:   # 别的桌面的窗口这样查是空的 → 再到全部窗口里找,真找不到才算没了
@@ -2424,6 +2430,17 @@ def serve():
             _log(f"开画面流失败 wid={wid}")
             return False
         stream, out, (pw, ph) = r
+        if out.n == 0 and not stream_unwanted() and st.get("stream_gen", 0) == gen and st["wid"] == wid:
+            # App 没藏、窗口却收起来了(关到菜单栏的 App 这类,窗口对象还在、
+            # 不在任何桌面上)→ 流开得起来但一帧都不来,悬浮窗展开一大块空白。别的桌面的窗口照常来帧,不受影响。
+            # → 关掉这路、显示文字卡,这个窗口 NOFRAME_KEEP_S 秒内不再重开(每次开都要白等 3 秒,等的时候点悬浮标没反应)
+            sck._close_stream(stream)
+            st.setdefault("noframe", {})[int(wid)] = time.time()
+            _log(f"窗口 {wid} 开了画面流但一帧没来(多半是收起来了),显示文字卡")
+            st["nopic_wid"] = wid
+            if not st["collapsed"]:
+                place_card()
+            return False
         # 等帧期间情况变了,刚开的这路不能留:
         #   收起了 / 有人关过流 → 收起状态下录屏一直开着;
         #   换成了别的窗口(那次 show 被上面的重入保护挡回)→ 两窗口一样大时下一条 show 不会重开,一直播旧窗口
@@ -3300,8 +3317,11 @@ def serve():
                 ch1 = ch2 = False
             else:
                 # 浏览器:默认悬浮标,点开才是卡片("浏览器操作时弹出悬浮标");镜像:没收起且有画面/文字卡才是悬浮窗
+                # 「接不出画面」自动退成的文字卡(nopic_wid,见 no_picture / open_stream)也算有东西可显示 ——
+                #   原来只认画面流和「看操作」,这种卡片动画刚淡入就被这里淡回透明,屏幕上只剩悬浮标
+                nopic = st.get("nopic_wid") is not None and st.get("nopic_wid") == st.get("wid")
                 show_p = active and (st.get("borrow_auto") or (st["b_expanded"] if brw else
-                                     (not st["collapsed"] and (st["stream"] is not None or st["mview"] == "steps"))))
+                                     (not st["collapsed"] and (st["stream"] is not None or st["mview"] == "steps" or nopic))))
                 # 🔴 悬浮窗出不来时一律显示悬浮标("一会出现一会消失":多留期间鼠标移上悬浮标 = 又算"在用",
                 # 画面已关、悬浮窗出不来,原来按"在用且没收起"把悬浮标也藏了,60 秒后再冒出来)
                 ch1 = fade(panel, "alpha", 1.0 if show_p else 0.0)

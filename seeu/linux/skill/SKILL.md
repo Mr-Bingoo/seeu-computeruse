@@ -16,8 +16,8 @@ description: Use SeeU to see and operate apps on the user's Linux desktop (GNOME
 - SeeU checks for a new version about once a day; when a result says a newer SeeU is out, tell the user. To turn the check off when the user asks: `seeu_manage` action=update_check value=off, with their reply as `user_said`.
 - If the user asks to change the language of SeeU's own messages, floating badge and notices: `seeu_manage` action=language value=zh / en / auto (auto follows the system language), with their reply as `user_said`.
 - **Only without those tools** use the command line (run from the folder that contains the `seeu` folder):
-  `python3 -m seeu windows | see <App> | tap <App> <number> | type <App> "text" [--enter] [--at <number>] | press <App> return | scroll <App> -300 | long_press <App> <number> [--ms 1500] | drag <App> x1 y1 x2 y2`.
-  To connect the tools: `python3 -m seeu install auto` (detects the AI client you are running in; or name it: `claude` / `codex` / `cursor` / `vscode` / `kilo`), then `python3 -m seeu check --fix`;
+  `python3 -m seeu windows | see <App> | tap <App> <number> | type <App> "text" [--enter] [--at <number>] | press <App> return | scroll <App> -300 | long_press <App> <number> [--ms 1500] | drag <App> x1 y1 x2 y2 | menu <App> Menu Item… | probe <App>`.
+  To connect the tools: `python3 -m seeu install auto` (detects the AI client you are running in; or name it: `claude` / `codex` / `cursor` / `vscode` / `kilo` / `antigravity`), then `python3 -m seeu check --fix`;
   missing system packages need sudo, so give the user the apt / dnf command it prints to run themselves. Last, the user logs out and back in once
   (that ends this conversation), then starts a new one.
 
@@ -52,6 +52,7 @@ gives the whole page text. Here typing, keys and scrolling all work. It never sh
 user's own browser. Only sites on the allow list: if one isn't, ask the user in plain words whether to add it (name the site); only
 if they agree call `seeu_allow_site` with their reply as `user_said`. A site needs a login: ask the user, then `seeu_manage`
 action=show_browser (a normal window opens, the user signs in themselves), and action=hide_browser after they say they're done.
+Without the tools, or in your own Python program, it's written the same way as on the Mac (run from the folder that contains `seeu`): `python3 -c "import seeu; r = seeu.web.open('Chrome', 'https://…'); print(r)"` returns `id` (the tab); then `seeu.web.see('Chrome', tab=id)`, `seeu.web.tap('Chrome', number, tab=id)`, `seeu.web.type('Chrome', number, 'text', tab=id)`, `seeu.web.read('Chrome', tab=id)`, `seeu.web.scroll('Chrome', 600, tab=id)` (positive = down). The app name is accepted but this always uses SeeU's own invisible browser; a site off the allow list comes back with outcome `refused`. Numbers from `see` are only remembered inside the same Python process: do `see` and the numbered `tap` / `type` in one program (one `python3 -c "…"` with both calls), not as separate commands — a fresh process answers "see first".
 
 ## 4. Outcomes
 delivered = done and verified · unverified = done, check with seeu_see · ineffective = nothing changed, try once more with another

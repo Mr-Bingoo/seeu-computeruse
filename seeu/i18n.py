@@ -247,7 +247,7 @@ def lang():
     return _C["lang"]
 
 
-# 用户「补上」:「设置 语言 中文|English|自动」三个系统共用(同 upcheck.settings_set / settings_line);
+# 「设置 语言 中文|English|自动」三个系统共用(同 upcheck.settings_set / settings_line);
 #   AI 用 seeu_manage action=language 改也走这里
 LANG_KEYS = ("语言", "language", "lang")
 LANG_VALS = {"中文": "中文", "zh": "中文", "chinese": "中文", "english": "English", "en": "English", "英文": "English",

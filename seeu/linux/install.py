@@ -2,8 +2,8 @@
 """SeeU Linux 版 · 一键接入 / 移除(第 2 段)。
 
     python3 -m seeu 接入                  # 看接了没有
-    python3 -m seeu 接入 claude|codex|cursor|vscode|kilo|自动
-    python3 -m seeu 移除 claude|codex|cursor|vscode|kilo
+    python3 -m seeu 接入 claude|codex|cursor|vscode|kilo|antigravity|自动
+    python3 -m seeu 移除 claude|codex|cursor|vscode|kilo|antigravity
 
 做法:直接用 Windows 版 seeu/win/install.py 那一整套(只加 / 删 seeu 这一条、改前备份、写完核对、试连、带记号的 Skill),
 只把跟系统有关的几处换成 Linux 的 —— 服务和 Skill 指向 seeu/linux/、Cursor / VS Code 的设置位置、找进程走 /proc、
@@ -11,6 +11,7 @@
 - Claude 桌面版没有 Linux 版 → 只接 Claude Code(有 claude 命令时 `claude mcp add -s user`)+ Skill 到 ~/.claude/skills/seeu。
 - Codex:~/.codex/config.toml 追加一节(设了 CODEX_HOME 用那个)+ Skill 到 ~/.codex/skills/seeu。
 - Cursor:~/.cursor/mcp.json;VS Code:~/.config/Code/User/mcp.json(snap 版也是这里)。Trae 没有 Linux 版,不列。
+- Google 反重力:~/.gemini/config/mcp_config.json(同 Mac / Windows;反重力读这里)。
 记录放 <SEEU_HOME>/seeu_接入_linux.json,备份放 <SEEU_HOME>/seeu_接入备份/。
 """
 import builtins
@@ -24,7 +25,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 _w.SERVER = os.path.join(HERE, "mcp_server.py")
 _w.SKILL = os.path.join(HERE, "skill")
 _w.STATE = os.path.normpath(home("seeu_接入_linux.json"))
-_w.JSON_KEYS = ("cursor", "vscode", "kilo")      # 加 Kilo Code(设置 ~/.config/kilo/kilo.jsonc,同 Mac)
+_w.JSON_KEYS = ("cursor", "vscode", "kilo", "antigravity")   # 加 Kilo Code(~/.config/kilo/kilo.jsonc);加反重力
 _w._desktop_cfg = lambda: None                 # Claude 桌面版没有 Linux 版
 _w.write_pointer = lambda: None                # npm 启动包是给千问的(Windows / Mac),Linux 用不上
 
@@ -71,11 +72,12 @@ _FIX = [
     ("Windows 预览版现在支持接 Claude、Codex、Cursor、Trae、VS Code、Kilo Code", "Linux 预览版现在支持接 Claude Code、Codex、Cursor、VS Code、Kilo Code"),
     ("The Windows preview can connect Claude, Codex, Cursor, Trae, VS Code and Kilo Code",
      "The Linux preview can connect Claude Code, Codex, Cursor, VS Code and Kilo Code"),
-    # Windows 那几句加了 Antigravity,Linux 还没有反重力的一键接入(让它自己加,见 README)→ 字样去掉
-    ("Windows 预览版现在支持接 Claude、Codex、Cursor、Trae、VS Code、Kilo Code、Antigravity", "Linux 预览版现在支持接 Claude Code、Codex、Cursor、VS Code、Kilo Code"),
+    # Linux 也接反重力 → 照留 Antigravity,只去掉 Trae
+    ("Windows 预览版现在支持接 Claude、Codex、Cursor、Trae、VS Code、Kilo Code、Antigravity",
+     "Linux 预览版现在支持接 Claude Code、Codex、Cursor、VS Code、Kilo Code、Antigravity"),
     ("The Windows preview can connect Claude, Codex, Cursor, Trae, VS Code, Kilo Code and Antigravity",
-     "The Linux preview can connect Claude Code, Codex, Cursor, VS Code and Kilo Code"),
-    ("claude|codex|cursor|trae|vscode|kilo|antigravity", "claude|codex|cursor|vscode|kilo"),
+     "The Linux preview can connect Claude Code, Codex, Cursor, VS Code, Kilo Code and Antigravity"),
+    ("claude|codex|cursor|trae|vscode|kilo|antigravity", "claude|codex|cursor|vscode|kilo|antigravity"),
     ("claude|codex|cursor|trae|vscode|kilo", "claude|codex|cursor|vscode|kilo"),
     ("(Windows)", "(Linux)"), ("(Windows)", "(Linux)"),
     ("python -m seeu", "python3 -m seeu"),
@@ -115,6 +117,17 @@ def _json_clients():
                      variants=[("Kilo Code", os.path.join(cfg, "kilo", "kilo.jsonc"), [])],
                      hint=("在 VS Code 里按 Ctrl+Shift+P,运行「Kilo Code: Reload Config and Skills」(或重开 VS Code),Kilo 才会读到 SeeU。",
                            "In VS Code press Ctrl+Shift+P and run \"Kilo Code: Reload Config and Skills\" (or reopen VS Code) so Kilo picks up SeeU.")),
+        # Google 反重力。Linux 上是解压即用的包(常见解压到 ~/Antigravity-arm64)或系统软件包,装在哪不固定
+        #   → 认「跑过一次」留下的 ~/.gemini/antigravity,再加几个常见位置;程序名 antigravity
+        "antigravity": dict(label="Antigravity", root="mcpServers", procs=("antigravity",), cmd="antigravity",
+                            get="https://antigravity.google/download",
+                            variants=[("Antigravity", os.path.join(h, ".gemini", "config", "mcp_config.json"),
+                                       [os.path.join(h, ".gemini", "antigravity"), "/usr/share/antigravity",
+                                        "/opt/antigravity", os.path.join(h, "Antigravity-arm64"), os.path.join(h, "Antigravity")])],
+                            hint=("完全退出反重力再打开,然后新开一个对话(开着的老对话里没有 SeeU 的工具)。"
+                                  "在「Plugins → Installed → MCP Servers」里能看到 seeu 就是接上了。",
+                                  "Quit Antigravity fully and reopen it, then start a new conversation (an open old conversation "
+                                  "has no SeeU tools). seeu showing under \"Plugins → Installed → MCP Servers\" means it's connected.")),
     }
 
 
@@ -175,6 +188,9 @@ def _stop_running(procs):
 
 def _auto():
     """父进程链上认出是哪家在跑这条命令。"""
+    # 同 Windows,先认反重力给终端设的环境变量(它的终端可能在隔离环境里,往上的链看不全)
+    if os.environ.get("ANTIGRAVITY_AGENT") or os.environ.get("ANTIGRAVITY_LS_ADDRESS"):
+        return "antigravity"
     table = _proc_table()
     cur, seen = os.getpid(), set()
     while cur and cur not in seen and cur in table:
@@ -191,6 +207,8 @@ def _auto():
             return "cursor"
         if n == "code":
             return "vscode"
+        if n == "antigravity":                     # 反重力的命令挂在语言服务下,再往上是 antigravity
+            return "antigravity"
         cur = parent
     return None
 

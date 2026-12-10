@@ -14,19 +14,19 @@
 
 Mac 演示 :
 
-https://github.com/user-attachments/assets/6dcef22d-3f14-40f2-8174-b5d851329ee3
+https://github.com/user-attachments/assets/bc5cdecc-fdbd-45fe-918c-b893c1568ebe
 
 Windows 演示 :
 
-https://github.com/user-attachments/assets/965c5354-771a-4a05-bbd6-8e4605b101b8
+https://github.com/user-attachments/assets/241a99d8-8a5d-4ac5-8665-6747354fe8f2
 
 Linux 演示 :
 
-https://github.com/user-attachments/assets/522c4265-c3fb-4fa5-a469-89585fd1eb49
+https://github.com/user-attachments/assets/a2b8b7fb-6bc3-4e85-8a70-4af7eca8bd3d
 
 多任务演示 :
 
-https://github.com/user-attachments/assets/4dbd5ca0-802c-4189-a6b8-380877c74784
+https://github.com/user-attachments/assets/6684e299-3d3a-41b1-a600-2ae3309a37ab
 
 SeeU 的名字来自发音相同的 CU(Computer Use,让 AI 操作电脑),意思是「先看清，再动手」。
 
@@ -77,7 +77,7 @@ SeeU 的名字来自发音相同的 CU(Computer Use,让 AI 操作电脑),意思�
 **系统要求** :
 
 - Mac : 最低 macOS 12.3(SeeU 用到的部分苹果官方接口从这一版起才有，多数 AI 客户端最低也在 12 左右)；**建议 macOS 14 以上**(ChatGPT / Codex 桌面版要 14，我们在 14 和 27 上测过，12.3~13 还没测过)。Apple 芯片和 Intel 芯片都能用 : macOS 27 是在 Apple 芯片的 Mac 上测的，macOS 14 是在 Intel 芯片的虚拟机里测的，Intel 真机测过安装、看画面和点击，打字还没测。
-- Windows 预览版要 Windows 10 或 11 以及 Python 3.10 以上(目前测试过 Windows 10 x64「虚拟机」、Windows 11 ARM「虚拟机」和 Windows 11 x64「真机，只测过安装、看画面、打字」)。
+- Windows 预览版要 Windows 10 1607 或更高(或 Windows 11)以及 Python 3.10 以上(目前测试过 Windows 10 22H2 x64「虚拟机」、Windows 11 ARM「虚拟机」和 Windows 11 x64「真机，只测过安装、看画面、打字」)。
 - Linux 预览版要 GNOME 45 以上的桌面(约 Ubuntu 24.04+、Fedora 39+、Debian 13+，推荐 Wayland)以及 Python 3.10 以上(目前测试过 Ubuntu 26.04 x64 和 ARM、Fedora 40、43、45 ARM、Debian 13 ARM「虚拟机」)，KDE 等别的桌面用不了。
 
 ### 最省事 : 把链接丢给 AI
@@ -207,13 +207,13 @@ Linux 需要运行 `python3 -m seeu check --fix`，它会装上 SeeU 的 GNOME �
 | Kilo Code(VS Code 插件) | 一条命令 : `install kilo`；接完在 VS Code 里按 ⌘⇧P(Windows / Linux 是 Ctrl+Shift+P)，运行「Kilo Code: Reload Config and Skills」 | Mac / Windows / Linux |
 | WorkBuddy、豆包 | 在它的界面里新建自定义连接器(本机 / STDIO)，填 `python3 -m seeu mcp` | Mac / Windows |
 | 千问 | 步骤多一些，见下面「千问」一段 | Mac / Windows |
-| Raycast(要 Pro，新用户有 7 天试用) | 先装 [Node.js](https://nodejs.org)，运行一次 `python3 -m seeu install raycast`(让 Raycast 找得到 SeeU)。再在 Raycast 里输入「Search Servers」回车(第一次没有这个命令的话，先在 Raycast 商店里装「Model Context Protocol Registry」扩展)，搜 `seeu`，选中 SeeU 按回车(Install Server…)，选 Raycast，表单已自动填好，按 ⌘回车 保存(在扩展商店里搜不到，SeeU 不是扩展)；也可以照命令打印的步骤在「Install MCP Server」里自己填。最后给 Raycast 打开辅助功能(新版 macOS 里叫「设备控制和数据访问」)和屏幕与系统录音(新版叫「录屏与系统录音」) | 仅 Mac |
+| Raycast(需要 Pro) | 先装 [Node.js](https://nodejs.org)，运行一次 `python3 -m seeu install raycast`(让 Raycast 找得到 SeeU)。再在 Raycast 里输入「Search Servers」回车(第一次没有这个命令的话，先在 Raycast 商店里装「Model Context Protocol Registry」扩展)，搜 `seeu`，选中 SeeU 按回车(Install Server…)，选 Raycast，表单已自动填好，按 ⌘回车 保存(在扩展商店里搜不到，SeeU 不是扩展)；也可以照命令打印的步骤在「Install MCP Server」里自己填。最后给 Raycast 打开辅助功能(新版 macOS 里叫「设备控制和数据访问」)和屏幕与系统录音(新版叫「录屏与系统录音」) | 仅 Mac |
 | Google 反重力(Antigravity)、Gemini App(Mac 版，切换到内置的反重力) | 把「最省事」那句发给它，它会自己装好、加进 MCP 设置。它有时会写进老版本的位置 `~/.gemini/antigravity/mcp_config.json`，而现在的反重力读的是 `~/.gemini/config/mcp_config.json` : 重开后在「Plugins → Installed → MCP Servers」里看不到 seeu，就跟它说「把 seeu 移到 ~/.gemini/config/mcp_config.json」，再完全退出反重力重开。Mac 上最后给 Antigravity 打开辅助功能(新版 macOS 里叫「设备控制和数据访问」)和屏幕与系统录音(新版叫「录屏与系统录音」)。Mac 版 Gemini App 内置的反重力和它共用同一份 MCP 设置 : 在反重力里接好后，Gemini App 里直接能用，权限要给 Gemini 也开一次。Windows 上它有时只装好、没接到自己，跟它说「接到你自己身上」就行；它自己打开的程序没有窗口时，先自己把那个程序打开。Linux 上它只有 Request Review 和 Turbo 两种模式，打开程序都要走终端命令，要你点批准的次数会多一些 | Mac / Windows / Linux |
 | DeepSeek、Kimi Code、智谱 ZCode、MiniMax Code，以及其他支持 MCP 的 | 把「最省事」那句发给它，它会把 SeeU 加进自己的 MCP 设置；也可以自己在它的 MCP 设置里加一个本机(STDIO)服务，填 `python3 -m seeu mcp` | Mac / Windows(Kimi Code 只测了 Mac)；Linux 上也能这样加(还没测过) |
 
-- **仅 Windows** : Claude 桌面版能一键接入，还没测过；豆包现阶段(2026 年 11 月)请装 x64 版，ARM 版暂时接不了。
+- **仅 Windows** : Claude 桌面版能一键接入（暂时未测试）；豆包(2026 年 11 月)请装 x64 版，ARM 版暂时接不了。
 - **仅 Linux** : Claude Code 要先装好终端里的 `claude` 命令(Claude 桌面版没有 Linux 版)，Codex 用 ChatGPT 桌面版里的或终端的 `codex` 命令；Trae、WorkBuddy、豆包、千问没有 Linux 版。目前测过的是 ChatGPT 桌面版里的 Codex、Kilo Code 和 Google 反重力。Codex 第一次用 SeeU 看窗口时，可能会说「被 SeeU 拦了」，其实多半是 Codex 自己的「Approve for me」自动审核拦的，在对话里回一句「同意」就行。
-- **仅 Mac** : 习惯用技能市场的，也可以 `npx skills add Mr-Bingoo/seeu-computeruse`。它装的只是给 AI 看的使用说明，第一次用时 AI 会照着说明把 SeeU 装好、接上。
+- **Mac 和 Linux** : 习惯用技能市场的，也可以 `npx skills add Mr-Bingoo/seeu-computeruse`。它装的只是给 AI 看的使用说明，第一次用时 AI 会照着说明把 SeeU 装好、接上。
 - **让 AI 自己加的那几家** : 常把 SeeU 下载到当前的项目 / 工作区文件夹里，删了这个文件夹 SeeU 就断了；装依赖时可能不先问你就装。Mac 上照「3. 检查和授权」给它开权限，列表里没有它时点「+」手动加上。
 - **后台打开 App** : 千问、DeepSeek、Kimi、智谱 ZCode、豆包、WorkBuddy / CodeBuddy 自己打开 App 不方便，在它们里面 SeeU 会多一个「后台打开 App」的工具 : App 开在你当前窗口后面，不切走你正在用的程序；终端、能跑脚本的 App、密码类 App、系统设置、浏览器(开网页请用 SeeU 的网页工具)、别的 AI 客户端和远程协助程序不替你打开。按品牌认，同一家的其他版本(Work / Code 之类)也算。
 
@@ -279,7 +279,7 @@ Linux 需要运行 `python3 -m seeu check --fix`，它会装上 SeeU 的 GNOME �
 几乎各家模型厂商都在把更强的「AI 操作电脑」能力做进模型里，SeeU 借助模型的能力，尝试把一部分场景做得更好 :
 
 1. **不限制使用时长** : 部分模型的 Computer Use 单次使用时长不能超过 30 分钟。
-2. **成为项目的能力** : 放到需要自动化执行的项目里使用，免去每次向 Agent 申请使用的过程(怎么用见下面「在程序和定时任务里用」)。
+2. **成为项目的能力** : 放到需要自动化的场景，不用每次使用Computer Use都需申请(可参看「开放能力」)。
 3. **后台默默的干活** : 大部分场景下不会打扰你，不抢鼠标、不切前台，你可以和 AI 并行使用电脑。
 4. **知道它在做什么** : 桌面上显示紫色代理鼠标，悬浮窗里可以看操作步骤和实时画面，也能随时叫停。
 5. **关键时刻提醒你** : 需要借用你的鼠标或中断时主动提醒，抢占和被控时屏幕边缘可选择展示提醒灯光。
@@ -289,7 +289,7 @@ Linux 需要运行 `python3 -m seeu check --fix`，它会装上 SeeU 的 GNOME �
 9. **开源但坚守底线** : 什么能做、什么不能做，底线写死在代码里，不仅仅靠 AI 自觉！
 10. **规则由你来决定** : 允许碰哪些网站、要不要借用你的鼠标、要不要自动检查更新，都由你说了算。
 
-## 在程序和定时任务里用
+## 开放能力 · 在程序和定时任务场景使用
 
 SeeU 不只给 AI 用，也能写进你自己的程序、放进定时任务 : 授权一次，之后随叫随到，不用每次在 AI 里点「允许」，也不用有人守在旁边。安全底线照样生效；你的程序和 AI 同时用同一个 App 时会自动排队，互不打架。
 
@@ -344,6 +344,16 @@ elif r["outcome"] == "refused":
 
 找不到 App、或 App 被安全底线拦着时，`see` 会直接报错，建议用 `try` 包住。
 
+**还能做什么** : 以上动作三个系统都能做到，以下具体写法可按系统查看([Mac](seeu/skill/SKILL.md) · [Windows](seeu/win/skill/SKILL.md) · [Linux](seeu/linux/skill/SKILL.md))。
+
+| 能做什么 | 说明 | 系统 |
+|---|---|---|
+| 长按、拖动 | 按住不放、按路线拖 | Mac / Windows / Linux |
+| 菜单栏 | 按菜单路径点，比如「文件 › 存储」 | Mac / Linux |
+| 探一下(probe) | 看某个 App 能不能自动化、会走哪条路，只看不动 | Mac / Windows / Linux |
+| 网页 | 后台开标签页、读整页文字、按编号点和填表 | Mac / Windows / Linux(Windows、Linux 上用 SeeU 自己的后台浏览器) |
+| iPhone 镜像 | 回主屏、按名字打开手机上的 App | 仅 Mac |
+
 <!-- sync:notes -->
 ## 须知
 
@@ -384,7 +394,7 @@ elif r["outcome"] == "refused":
 
 - [SeeU 是什么](docs/What-is-SeeU.zh-CN.md) : 完整介绍
 - [业务图](docs/SeeU-业务图.zh-CN.md) : 全景图、能力矩阵、流程图、状态图
-- [SKILL.md](SKILL.md) : 给 AI 看的使用说明
+- 给 AI 看的使用说明(SKILL.md) : [Mac](seeu/skill/SKILL.md) · [Windows](seeu/win/skill/SKILL.md) · [Linux](seeu/linux/skill/SKILL.md)(根目录的 [SKILL.md](SKILL.md) 是导航，按系统指到这三份)
 - [更新说明](CHANGELOG.md) : 每一版改了什么
 
 ## 许可证

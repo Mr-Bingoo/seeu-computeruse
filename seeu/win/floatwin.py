@@ -49,7 +49,7 @@ VIEW_FPS = 5                                    # 看画面时一秒截几次被
 ISLAND_W, OPEN_R = 320, 18                      # 多任务岛展开宽(里面的顶卡 300 = 单任务卡片宽)、圆角(同 Mac)
 NAME_W = 64                                     # (同 Mac):岛上一行里名字栏最宽 64 点(原 50)
 MAX_ROWS = 2                                    # 岛上顶卡下面最多列几行,更多的叠起来(点一下展开全部)
-MAX_ROWS_ALL = 8                                # 展开全部时最多列几行(再多不画,防止长出屏幕)
+MAX_ROWS_ALL = 12                               # 展开全部时最多列几行(再多不画,防止长出屏幕);跟光标上限一起从 8 提到 12
 HOLD_S = 8                                      # 顶上那个任务至少停几秒才换(防几个任务一起跑时来回跳)
 TASK_KEEP_S = 60                                # 任务这么久没动静就不算在跑了(卡住的留着等人处理)
 CW, CH = ISLAND_W + 2 * M, CARD_H_MAX + 2 * M   # 画布:宽按岛算;高是单任务时的,岛更高时显示进程会换一块更高的
@@ -1165,8 +1165,9 @@ def island(k, tm, theme, measure, a, now, hover=False, ui=None):
     more_row = len(rest) > MAX_ROWS
     fold = more_row and not ui.get("more")
     shown = rest[:MAX_ROWS] if fold else rest[:MAX_ROWS_ALL]
-    qfold = len(qrest) > Q_FOLD and not ui.get("qmore")
-    qshown = qrest[:1] if qfold else qrest[:MAX_ROWS_ALL]
+    # 在跑的 + 排队的合计放不下 MAX_ROWS_ALL 行时排队段强制折成「还有 N 个在排队」(不悄悄截掉,小屏不出界)
+    qfold = (len(qrest) > Q_FOLD and not ui.get("qmore")) or (len(qrest) > 1 and len(shown) + len(qrest) > MAX_ROWS_ALL)
+    qshown = qrest[:1] if qfold else qrest
     q_h = (20 + 36 * (len(qshown) + (1 if qfold else 0)) + (26 if (not qfold and len(qrest) > Q_FOLD) else 0)) if qrest else 0
     HH = TB_H + card_h + 6 + len(shown) * 36 + 4 + ((12 if fold else 26) if more_row else 0) + q_h
     W = ISLAND_W

@@ -61,7 +61,7 @@ Every action prints one result line (in Python: `outcome` in the returned dict):
 | `unverified` | Done, but couldn't be verified | `see` yourself before going on |
 | `ineffective` | Done, the screen didn't change | Try **once** more with a different target or wording |
 | `ask_user` | Needs to borrow the real mouse/keyboard and the setting says ask | Ask the user: just this once / allow for this session / refuse. In Python pass `allow="once"` or `allow="auto"` (MCP: `allow_real`) and repeat the step; if refused, stop |
-| `partial` | Only part of the text was typed | `see` what's in the field, then finish typing or clear and retype |
+| `partial` | Only part of the text went in (the end is missing, or characters were dropped in the middle) | `see` what's in the field, then delete that part and retype (or finish typing if only the end is missing) |
 | `refused` | Blocked by a safety rule or the allow list, or the target window is on another desktop (borrowing the mouse would switch the user there), or the user is using the computer right now (code `user_busy`) | **Stop**, pass the reason line to the user, don't try to work around it (allow list: ask the user whether to add the site, see web pages above; other desktop: ask the user to switch there or move the window here, then `see` again; `user_busy`: wait a moment for the user to stop, then retry) |
 | `failed` | Error | Read the error; if the target wasn't found, `see` first |
 | `busy` | Another task is using the same app and the wait ran out (several AI tasks at once) | Not blocked: wait a few seconds and retry, or do something else first; if it keeps happening, tell the user |

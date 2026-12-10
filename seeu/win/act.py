@@ -23,8 +23,12 @@ import re
 import sys
 import tempfile
 import time
+from collections import Counter as _Counter
 
 from seeu.win import inputs, safety, uia, window as W
+
+ORDER_HINT = ("打进去了,但读回的字跟要打的顺序对不上(可能有相邻的字对调了);没按回车。先 see 看一眼,"
+              "错了就删掉那段重打")
 
 _last = {}
 _TMP = [None]
@@ -797,9 +801,27 @@ def _is_busy(why):
     return "用户正在用电脑" in w or SEEU_BUSY_MARK in w
 
 
+AFTER_TRY_NOTE = "后台已经试过一次(可能已经生效、只是画面没变),借真鼠标那一步排不上;先看一眼(see)再决定要不要再做"   # 同 Mac act.AFTER_TRY_NOTE
+
+
+def _tried_before(r):
+    """这一步里,排不上队之前有没有哪条路已经真的做过(记的不是出错、也不是排不上队那条)。"""
+    for t in (r.get("tried") or []):
+        w = str(t[1]) if isinstance(t, (tuple, list)) and len(t) > 1 else ""
+        if w and not w.startswith(("error:", "refused:")) and not _is_busy(w):
+            return True
+    return False
+
+
 def _busy(r, ex):
     from seeu.win import real as _rl
     if isinstance(ex, getattr(_rl, "SeeUBusy", ())) or SEEU_BUSY_MARK in str(ex):   # 别的 SeeU 任务在借鼠标,排不上 → busy(稍后重试),不是被拦
+        # 同 Mac:前面后台那一下已经发出去了(只是没看出变化)→ 报 busy 会让 AI 整个重来,同一个按钮点两次;
+        # 改报 ineffective + busy_after_try,让它先看一眼
+        if _tried_before(r):
+            r.update(outcome="ineffective", code="busy_after_try", reason=str(ex),
+                     note=";".join(x for x in (r.get("note"), AFTER_TRY_NOTE) if x))
+            return r
         r.update(outcome="busy", code="busy", reason=str(ex))
         return r
     r.update(outcome="refused", code="user_busy", reason=str(ex))
@@ -1391,14 +1413,31 @@ def type(app, text, enter=False, at=None, allow=None):
         squash = lambda g: "".join(c for c in (g or "") if not c.isspace() and c not in ZERO_W)
         got = read()
         t1 = time.time()
-        while got is not None and tail and tail not in squash(got) and time.time() - t1 < 1.2:
+        while got is not None and tail and _tail_missing(tail, got, before_val, text) and time.time() - t1 < 1.2:   # 跟下面判「缺结尾」用同一个条件
             time.sleep(0.3)             # Chrome 的网页结构比打字慢半拍(真机:字对了却读成「只打进一部分」)
             got = read()
         # 读回空串、或跟打字前一模一样 = 网页结构没跟上(Chrome 真机:一直读成空 / 读成打字前的旧内容),当「不知道」;
         # 只有内容真变了、却缺最后几个字,才报只打进一部分
-        if got and squash(got) != squash(before_val) and tail and tail not in squash(got):
+        # 原来只核对最后 3 个字 → 中间相邻两个字对调(Win11 新记事本偶发,如「pkg」读回「gpk」)也报 delivered。
+        # 读回里字都在、整段却连不上 = 字序乱了,报 unverified 让 AI 看一眼(对调落在最后 3 个字里时原来报「只打进一部分」,原因说错);
+        # 读回缺字、被程序改写过(自动格式化)的不在这里判
+        # ① 只拿「新增的字」比(原来连框里原有的字一起数,只打进一部分也被说成字序乱);
+        # ② 新增字数要正好等于要打的字数(自动加横杠 / 括号的格式化框不算字序乱);③ 比的时候保留换行(字跨行错位原来查不出)
+        if got and not _is_browser(win) and _order_swapped(text, got, before_val):
+            r.update(outcome="unverified", reason=ORDER_HINT)
+            if enter:
+                r["enter"] = "skipped"
+            return r
+        if got and squash(got) != squash(before_val) and tail and _tail_missing(tail, got, before_val, text):
             r.update(outcome="partial", reason="读回的文字里找不到最后几个字,可能只打进去一部分;没按回车。先 see 看看")
             return r
+        # 中间漏了字(机器很卡时见过 abc123 → abc23)原来查不出、照报 delivered。读回慢半拍的再读一次,还是少才算
+        if got and not _is_browser(win) and _typed_short(text, got, before_val):
+            time.sleep(0.4)
+            got = read()
+            if not got or _typed_short(text, got, before_val):      # 这次读不到了也按少算,别照按回车
+                r.update(outcome="partial", reason=SHORT_HINT_ENTER if enter else SHORT_HINT)
+                return r
         real_read = before_val is not None and (squash(before_val) or any(c in before_val for c in ZERO_W))
         if real_read and got is not None and tail and squash(got) == squash(before_val) and tail not in squash(got) \
                 and not _is_browser(win) and "not accessible" not in got:
@@ -1492,6 +1531,183 @@ def _address_now_folder(win, field):
 EM_GETSEL = 0x00B0
 CARET_KEYS = {"left", "right", "up", "down", "home", "end", "pageup", "pagedown"}
 ZERO_W = "\u200b\u200c\u200d\ufeff"     # 看不见的字符:网页编辑框空着时读回来就是这些(WorkBuddy)
+
+
+SHORT_HINT = "打进去了,但读回的字比要打的少(中间可能漏了字)。先 see 看一眼,缺了就删掉那段重打"
+SHORT_HINT_ENTER = "打进去了,但读回的字比要打的少(中间可能漏了字);没按回车。先 see 看一眼:字是全的就单独按一次回车,缺了就删掉那段重打"
+# 拆成两句(同 ORDER_HINT)。原来只有带回车那句,AI 没要回车(写草稿、填表)时也会照提示补按一次回车,把东西发出去(同 Mac)
+
+
+_LIST_MARK = re.compile(r"(?m)^[ \t]*(?:\d+[.)、]|[-*+•#>]+)[ \t]+")     # 行首的编号 / 项目符号 / 标题记号:带格式的编辑器会自己收走
+
+
+def _typed_short(text, got, before_val):
+    """见 _short_n。行首的「1. 」「- 」「# 」这类被编辑器收成编号 / 标题样式(读回里就没有它们)时不算漏字。
+    同 Mac:只在「这次新增的字 = 要打的字去掉部分或全部行首记号、正文一个不少」时才这么认;原来去掉记号再判一遍,纯文本框里编号还在读回里,
+    真漏的字被放过(1. hello world → 1. helo world 照按回车)。"""
+    n = _short_n(text, got, before_val)
+    if n and got and _LIST_MARK.search(str(text)):
+        w, have, old = _sq(_LIST_MARK.sub("", str(text))), _sq(got), _sq(before_val)
+        new = _new_part(old, have)
+        if len(w) >= 4 and _marks_only(text, new, _sq):
+            return 0
+    return n
+
+def _marks_only(text, new, low):
+    """新增的字 new 是不是「要打的字,行首每个编号 / 记号要么还在、要么被编辑器收走了,正文一个不少」。
+    (TextEdit 这类只把第一行的 1. 收成编号格式、后面的 2. 照样留在字里,也算。)10. 漏成 1. 这种不算。
+    数字编号只在前后紧挨的都不是数字时才可省:「2. 25 shares」漏成「2. 5 shares」、「item 2 ↵ 2. item 3」丢了行尾的 2,
+    比的时候已去掉标点空白,分不清丢的是编号还是正文 → 这种编号必须还在;这样拼出来的正则也不会回溯爆炸。"""
+    if new is None:
+        return False
+    t, pat, last = str(text), [], 0
+    ms = list(_LIST_MARK.finditer(t))
+    for i, m in enumerate(ms):
+        prev = low(t[last:m.start()])
+        pat.append(re.escape(prev))
+        mk = low(m.group())
+        if mk:
+            body = low(t[m.end():ms[i + 1].start() if i + 1 < len(ms) else len(t)])
+            fixed = mk[:1].isdigit() and (body[:1].isdigit() or prev[-1:].isdigit())
+            pat.append(re.escape(mk) if fixed else "(?:%s)?" % re.escape(mk))
+        last = m.end()
+    pat.append(re.escape(low(t[last:])))
+    return re.fullmatch("".join(pat), new) is not None
+
+
+def _sq(g):
+    """只留字母 / 数字 / 汉字(同 _short_n 里的比法)。"""
+    return "".join(c for c in (g or "") if c.isalnum())
+
+
+def _new_part(old, have):
+    """打字前 old、读回 have(都已 _sq):这次是单纯往里加字(原有的字都还在)时返回新加的那段,否则 None。"""
+    p = 0
+    while p < min(len(old), len(have)) and old[p] == have[p]:
+        p += 1
+    s = 0
+    while s < min(len(old), len(have)) - p and old[-1 - s] == have[-1 - s]:
+        s += 1
+    if p + s < len(old) or len(have) <= len(old):
+        return None
+    return have[p:len(have) - s]
+
+
+def _short_n(text, got, before_val):
+    """这次新打进去的字比要打的少了几个(同 Mac act._short_n):0 = 没少 / 判不了。
+    只在把握大的时候判:这次是单纯往里加字(原有的字都还在)、新增的字都是要打的字(多了别的字 = 程序改写 / 自动补全,不判)、
+    比要打的少。只比汉字 / 字母 / 数字(标点、空白不算:数字框去逗号、带格式的编辑器收走 * ` # 这类不是漏字);少于 4 个字不判。"""
+    squash = lambda g: "".join(c for c in (g or "") if c.isalnum())
+    if not got:
+        return 0
+    # 打字前读不到的按空框算(空的新式记事本读回来就是 None):这时原有的字要是其实不空,新增那段会带上别的字 / 不比要打的少,下面照样不判
+    want, have, old = squash(text), squash(got), squash(before_val)
+    if len(want) < 4 or have == old or have.count(want) > old.count(want):
+        return 0
+    p = 0
+    while p < min(len(old), len(have)) and old[p] == have[p]:
+        p += 1
+    s = 0
+    while s < min(len(old), len(have)) - p and old[-1 - s] == have[-1 - s]:
+        s += 1
+    if p + s < len(old) or len(have) <= len(old):
+        return 0
+    seg = have[p:len(have) - s]
+    if len(seg) >= len(want) or _Counter(seg) - _Counter(want):
+        return 0
+    if _app_dropped(text, seg, _sq):     # 少掉的都是程序收走的(表情短码、@某人、表格换格……),不算漏字(同 Mac)
+        return 0
+    return len(want) - len(seg)
+
+_TOK = re.compile(r"[^\W_]+")
+_KEEP_SPANS = (     # App 会整段收走 / 换掉的写法(按整段形状认,不再只看前一个字符)
+    re.compile(r"(?<![A-Za-z0-9]):[A-Za-z0-9_+\-]+:"),            # 表情短码 :thumbsup: :+1: :white_check_mark:(10:30:45 前面是数字,不算)
+    re.compile(r"(?<![A-Za-z0-9_.])@[\w.\-]*[^\W\d_][\w.\-]*"),       # @某人:只收名字字符、碰到标点空白就停,里面要有字母(@123、me@x.com 不算)
+    re.compile(r"(?<![\w.])#[\w.\-]*[^\W\d_][\w.\-]*"),              # #话题:同上;# 前面紧挨字 / 汉字的(微博 #话题# 的后一个 #)不算开头(#7 不算)
+    re.compile(r"(?<![\w.])#[^#\s]+#"),                               # 微博式 #话题#
+    # 原来「到空白为止」,中文句子没空格,「请@张三,把文件不要删除,谢谢」整句后半段都被当成名字放过
+    re.compile(r"\[[ xX]\]"),                                     # 勾选框 [ ] [x]
+    re.compile(r"(?<=\])\([^)\s]+\)"),                              # Markdown 链接 [文字](网址) 的网址部分
+)
+_ALPHA_MARK = re.compile(r"(?m)^[ \t]*(?:[A-Za-z]{1,4}[.)]|\([0-9A-Za-z]{1,4}\))[ \t]+")   # a. / ii. / (1):至少两行这样开头才算列表
+
+
+def _app_dropped(text, seg, low):
+    """新增的字 seg(已按 low 只留字母 / 数字 / 汉字)比要打的少,少掉的是不是都是 App 自己收走的 → True = 不算漏字。
+    按词比:要打的字里的词一个个往 seg 里对,对不上的词必须整个落在 App 会收走的那几种写法里(_KEEP_SPANS;字母编号要至少两行),
+    或者它所在的那一行 / 那一格(按换行、Tab 分)一个词都没读到(表格里换格后读到的是新格);有一个不是就算真漏了字(照报 partial、不按回车)。
+    原来是「少掉的正好是被标点 / 空白隔开的整段」就算,太宽:please do not delete 漏成 please do delete 也放过;
+    第一版收窄只看词前面一个字符,#7、3:1 里丢了数字照样放过,:white_check_mark:、@mary-jane 的后半截却被当成漏字。"""
+    t = str(text)
+    toks = [(m.start(), m.end(), low(m.group())) for m in _TOK.finditer(t)]
+    pos, hit = 0, []
+    for _a, _b, tok in toks:
+        ok = bool(tok) and seg.startswith(tok, pos)
+        if ok:
+            pos += len(tok)
+        hit.append(ok)
+    if pos != len(seg):
+        return False
+    spans = [m.span() for rx in _KEEP_SPANS for m in rx.finditer(t)]
+    am = [m.span() for m in _ALPHA_MARK.finditer(t)]
+    if len(am) >= 2:
+        spans += am
+    grp, g, j, cut = [], 0, 0, [i for i, c in enumerate(t) if c in "\n\t"]
+    for a, _b, _t in toks:                  # 第几行 / 第几格:一次扫完
+        while j < len(cut) and cut[j] < a:
+            j += 1
+        grp.append(j)
+    seen = {grp[i] for i in range(len(toks)) if hit[i]}
+    for i, (a, b, tok) in enumerate(toks):
+        if hit[i] or not tok or grp[i] not in seen:
+            continue
+        if any(s <= a and b <= e for s, e in spans):
+            continue
+        return False
+    return True
+
+
+def _tail_missing(tail, got, before_val, text=None):
+    """读回里缺这次打进去的最后几个字 → True。原来只看读回里有没有这几个字 → 框里原本就有同样结尾时,
+    只打进一部分也算打全了、还按了回车。现在:打字前读得到、而且这次是单纯往里加字(原有的字都还在)时,只在新增的那段里找
+    (或者这几个字比打字前多出现了一次);别的情况(打字前读不到、替换了选中的字…)照旧只看在不在。"""
+    squash = lambda g: "".join(c for c in (g or "") if not c.isspace() and c not in ZERO_W)
+    have = squash(got)
+    if tail not in have:
+        return True
+    if before_val is None:
+        return False
+    old = squash(before_val)
+    w = squash(text)
+    if w and have.count(w) > old.count(w):       # 要打的整段比打字前多出现了一次 = 打全了
+        return False                              # (选中旧字后替换、新字正好包着旧字时,下面按「单纯加字」切会切错:report.txt → final_report.txt)
+    p = 0
+    while p < min(len(old), len(have)) and old[p] == have[p]:
+        p += 1
+    s = 0
+    while s < min(len(old), len(have)) - p and old[-1 - s] == have[-1 - s]:
+        s += 1
+    if p + s < len(old) or len(have) <= len(old):
+        return False
+    return not (tail in have[p:len(have) - s] or have.count(tail) > old.count(tail))
+
+
+def _order_swapped(text, got, before_val):
+    """从打字核对里抽出来,方便离线测:打完读回,新增的字正好是要打的那些、顺序却连不上 = 字序乱。
+    ① 只拿「新增的字」比(原来连框里原有的字一起数,只打进一部分也被说成字序乱);② 新增字数要正好等于要打的字数
+    (自动加横杠 / 括号的格式化框不算);③ 比的时候保留换行(字跨行错位原来查不出);少于 4 个字不判。"""
+    squash = lambda g: "".join(c for c in (g or "") if not c.isspace() and c not in ZERO_W)
+    keep_nl = lambda g: "".join(c for c in (g or "").replace("\r\n", "\n").replace("\r", "\n")
+                                if c not in ZERO_W and (c == "\n" or not c.isspace()))
+    if not got or len(squash(text)) < 4 or squash(got) == squash(before_val):
+        return False
+    w_nl = keep_nl(text)
+    # 要打的字在读回里多出了一整段 = 打对了;框里原本就有同一段字时,只看「多出来」没有(原来整段包含就放行,对调漏判)
+    if keep_nl(got).count(w_nl) > (keep_nl(before_val).count(w_nl) if before_val is not None else 0):
+        return False
+    added = _Counter(keep_nl(got)) - _Counter(keep_nl(before_val))
+    return not (_Counter(w_nl) - added) and sum(added.values()) == len(w_nl)
+
 
 
 def _caret(h, target):

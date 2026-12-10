@@ -283,6 +283,8 @@ def _fn(d, tab, fn, args):
     return r
 
 
+LAST_LOADED = {}     # 标签页编号 → open 时等没等到加载完(给 seeu.web.open 的统一写法用;老写法照旧只返回编号)
+
 def _wait_loaded(d, tab, timeout=10.0):
     # 新标签页先是 about:blank(它的 readyState 一上来就是 complete),要等地址换掉再看;
     # 旧 Intel Mac 的 Win10(2 核)上没等到就返回,see 读到 0 项。
@@ -317,7 +319,8 @@ def open(url, browser="chrome"):
         args["background"] = True
     with cdp.Session(cdp._http(d["port"], "/json/version")["webSocketDebuggerUrl"]) as s:
         tid = s.call("Target.createTarget", args)["targetId"]
-    _wait_loaded(d, tid)
+    if not _wait_loaded(d, tid):     # seeu.web.open 统一写法照实回 loaded(超时没加载完原来一律说好了);只记没等到的,老写法不越攒越多
+        LAST_LOADED[tid] = False
     # 第一次开会留着 about:blank 那页,关掉它,省得 tabs 里多一页
     for p in _pages(d):
         if p["id"] != tid and p.get("url") == "about:blank":

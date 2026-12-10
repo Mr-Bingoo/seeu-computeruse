@@ -201,7 +201,7 @@ TERMINAL_NAME_RE = re.compile(r"^(wave( ?terminal)?|rio|termius|electerm|securec
 
 # 定下「只看不动」:启动器能直接运行命令(清空废纸篓、关机、注销、跑脚本),
 # 开着时 AI 只能看画面,不能点、打字、按键、点菜单。SeeU 本来就不替 AI 打开它们(openapp.CAN_RUN)。
-# 用户「现在就加」:自动化工具 Keyboard Maestro / BetterTouchTool / Hammerspoon(编辑器里能建「运行脚本」动作,
+# 自动化工具 Keyboard Maestro / BetterTouchTool / Hammerspoon(编辑器里能建「运行脚本」动作,
 # Hammerspoon 控制台回车就执行代码)和新版 Spotlight(能跑快捷指令)同样只看不动。包名按公开资料写,本机没装、没核对(Spotlight 核对过)
 LAUNCHERS = {"Raycast": "com.raycast.macos", "Alfred": "com.runningwithcrayons.Alfred", "LaunchBar": "at.obdev.LaunchBar",
              "Keyboard Maestro": "com.stairways.keyboardmaestro.editor", "Keyboard Maestro Engine": "com.stairways.keyboardmaestro.engine",

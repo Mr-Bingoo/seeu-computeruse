@@ -602,11 +602,12 @@ def _inside(el, ancestor):
 
 
 def _safety_el(el):
-    """安全底线硬拦(seeu/safety.py):按控件所属进程查。"""
+    """安全底线硬拦(seeu/safety.py):按控件所属进程查。
+    安全模块载不进来 → 拒绝(原来是跳过检查直接放行)。"""
     try:
         from seeu import safety
-    except ImportError:
-        return
+    except ImportError as ex:
+        raise AXRefused(f"安全检查模块没载入,SeeU 这一步不做(重装或更新 SeeU 后再试):{ex}")
     err, pid = _AX["AXUIElementGetPid"](el, None) if "AXUIElementGetPid" in _AX else (1, None)
     if not err and pid:
         safety.check_pid(pid)

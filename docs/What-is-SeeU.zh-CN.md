@@ -19,7 +19,7 @@ SeeU 让你设备上的 AI Agent 在**前台或后台执行各种动作、操作
   - **iPhone 镜像** : macOS 15 及以上（功能为系统自带，只有系统达到该版本及以上时才有）。
   - **能接入的 AI 客户端** : 通过 MCP 和 Skill 接入，接法分三类 : 一条命令接好(Claude、Codex、Cursor、Trae、VS Code、Kilo Code)、在客户端界面里手动加(WorkBuddy、豆包、千问)、让 AI 把 SeeU 加进它自己的 MCP 设置(DeepSeek、Kimi Code、智谱 ZCode 等)。已测试过哪些、每家怎么接，见 [README「接入 AI 客户端」](../README.md#接入-ai-客户端)。
 - **SeeU For Windows**（预览版）
-  - **设备要求** : Windows 10 或 11，需要 Python 3.10 以上。目前在 Windows 10 x64 和 Windows 11 ARM 的虚拟机上测试过，Windows 11 x64 真机只测过安装、看画面和打字，多品牌实体电脑和多显示器暂无更多测试数据。
+  - **设备要求** : Windows 10 1607 或更高，或 Windows 11（用到的系统功能从 1607 起才有；Windows 10 只在 22H2 上测过），需要 Python 3.10 以上。目前在 Windows 10 x64 和 Windows 11 ARM 的虚拟机上测试过，Windows 11 x64 真机只测过安装、看画面和打字，多品牌实体电脑和多显示器暂无更多测试数据。
   - **能做什么** : 常规功能都能用 : 后台看窗口、点击、打字、按键、滚动、长按、拖动（先试后台，不行再借鼠标几秒），网页走 SeeU 的后台浏览器（Chrome 或 Edge），屏幕上有悬浮标、代理光标和提示条。比 Mac 版少几样（比如没有 iPhone 镜像，用网页技术做的 App 不能藏着另开一份）。
   - **系统授权** : 不用像 Mac 那样单独开辅助功能、屏幕与系统录音。
   - **能接入的 AI 客户端** : 接法跟 Mac 一样，DeepSeek、智谱 ZCode 也测过；豆包请装 x64 版，千问要先升到有「工作」页的新版；Claude 桌面版能一键接入，还没测过。详见 [README「接入 AI 客户端」](../README.md#接入-ai-客户端)。
@@ -28,7 +28,7 @@ SeeU 让你设备上的 AI Agent 在**前台或后台执行各种动作、操作
   - **能做什么** : 常规功能都能用 : 后台看窗口、按编号点击、往输入框里打字、滚动、选菜单（读不到界面的地方再借鼠标键盘几秒，长按、拖动也是借），网页走 SeeU 的后台浏览器（Chromium 或 Chrome），屏幕上有悬浮标、代理光标和提示条。比 Mac 版少几样（比如没有 iPhone 镜像，被挡住的窗口看不到它本身的画面，VS Code 这类程序的输入框要借键盘，你自己开着的浏览器只看不动，AI 不替你打开 App，要你先开好）。
   - **系统授权** : 运行 `python3 -m seeu check --fix` 时系统会弹两个框 : 截图点「允许」，远程桌面先打开「允许远程操作」再点「共享」；装好 SeeU 的 GNOME 小插件后注销重新登录一次。
   - **需要的系统软件** : git、辅助功能接口和图片处理库 Pillow，Ubuntu / Debian 用 apt 装、Fedora 用 dnf 装(命令见 README「安装」)；要操作网页还得装 Chromium 或 Chrome。
-  - **能接入的 AI 客户端** : Claude Code(终端版；Claude 桌面版没有 Linux 版)、Codex(ChatGPT 桌面版或 `codex` 命令)、Cursor、VS Code + Copilot、Kilo Code 能一键接入；Trae、WorkBuddy、豆包、千问没有 Linux 版。目前测试通过的是 ChatGPT 桌面版里的 Codex 和 Kilo Code。
+  - **能接入的 AI 客户端** : Claude Code(终端版；Claude 桌面版没有 Linux 版)、Codex(ChatGPT 桌面版或 `codex` 命令)、Cursor、VS Code + Copilot、Kilo Code、Google 反重力能一键接入；Trae、WorkBuddy、豆包、千问没有 Linux 版。目前测试通过的是 ChatGPT 桌面版里的 Codex、Kilo Code 和 Google 反重力。
 
 在千问、DeepSeek、Kimi、智谱 ZCode、豆包、WorkBuddy / CodeBuddy 里(Mac / Windows)，SeeU 会多一个「后台打开 App」的工具 : App 开在你当前窗口后面，不切走你正在用的程序；终端、能跑脚本的 App、密码类 App、系统设置、浏览器、别的 AI 客户端和远程协助程序不替你打开。按品牌认，同一家的其他版本(Work / Code 之类)也算。其他支持 MCP 的客户端理论上也都能接。
 

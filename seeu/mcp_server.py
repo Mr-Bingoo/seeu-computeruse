@@ -82,7 +82,8 @@ How to work (look → act → look again):
    After acting, call seeu_see again to confirm you reached the screen you wanted. Never guess coordinates from memory.
 3. Outcomes: delivered = done and verified; unverified = done but could not be verified, check with seeu_see;
    ineffective = the screen did not change, try one more time with a different target or wording;
-   partial = only part of the text was typed; refused = blocked by a safety rule or the allow list — stop and pass
+   partial = only part of the text went in (the end is missing, or characters were dropped in the middle): seeu_see
+   before retyping; refused = blocked by a safety rule or the allow list — stop and pass
    the reason to the user, do not try to work around it (allow list: ask the user whether to add the site, see 5); failed = an error occurred, call seeu_see first;
    busy = another task is using the same app right now and the wait ran out — not blocked: wait a few seconds and
    retry, or do something else first; if it keeps happening, tell the user several tasks are using that app;

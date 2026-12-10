@@ -1350,3 +1350,13 @@ try:
     type = _sched.scheduled("web_type")(type)            # noqa: A001
 except Exception:   # noqa: BLE001
     pass
+
+
+# Windows / Linux 上 seeu.web.open / see / read / tabs / tap / type / scroll(+ close_tab)换成跟 Mac 同参数、
+# 同返回的统一写法,实际转给 SeeU 自己的隐形 Chrome(见 web/winlinux.py)。win/web.py、linux/web.py 借用的
+# describe、_items、_recheck… 这些小工具不动(它们不调上面这几个公开函数)。
+import sys as _sys
+if _sys.platform == "win32" or _sys.platform.startswith("linux"):
+    from seeu.web import winlinux as _wl
+    for _n in _wl.EXPORTS:
+        globals()[_n] = getattr(_wl, _n)

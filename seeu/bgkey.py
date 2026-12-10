@@ -69,11 +69,12 @@ MOD_ALIAS = {"command": "cmd", "meta": "cmd", "super": "cmd", "win": "cmd", "opt
 
 
 def _safety(pid, key=None, mods=(), text=None):
-    """安全底线硬拦(seeu/safety.py):目标程序、危险快捷键、危险打字内容。长进程里没有这个模块就跳过。"""
+    """安全底线硬拦(seeu/safety.py):目标程序、危险快捷键、危险打字内容。
+    安全模块载不进来 → 拒绝(原来是跳过检查直接放行)。"""
     try:
         from seeu import safety
-    except ImportError:
-        return
+    except ImportError as ex:
+        raise bg._no_safety(ex)
     safety.check_pid(pid)
     if key is not None:
         safety.check_keys(key, mods)

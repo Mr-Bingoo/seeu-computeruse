@@ -3,7 +3,7 @@
 > Written by @Mr_Bingoo x Claude · "the author" below = @Mr_Bingoo
 >
 > The diagrams show "what's there and how it flows"; the docs explain "why, and which pitfalls we hit". The diagrams are written in Mermaid: change a line of text and the diagram follows, and GitHub renders them directly.
-> Five kinds: ① overview (what it's made of) ② capability matrix (how far each scenario goes) ③ swimlane diagrams (for one step: who does what, how it decides, how it returns; one per action)
+> Five kinds: ① overview (what it's made of) ② capability matrix (how far each scenario goes) ③ swimlane diagrams (for one step: who does what, how it decides, how it returns; one per action, typing is split in two)
 > ④ state diagrams (which states it can be in and how it switches) ⑤ mind map (all features at a glance).
 > Permission names: "Accessibility" in the diagrams and tables is called "Device Control and Data Access" on newer macOS.
 >
@@ -235,6 +235,10 @@ Example: running several automation projects at once (a phone app, an Android em
 
 ### 3.2 Typing
 
+In two parts: Part 1 covers what happens before typing (whether to type, and where), Part 2 what happens after (did it go in, should Return be pressed); the step numbers continue.
+
+**Part 1: before typing — queueing, checks, choosing a route**
+
 ```mermaid
 sequenceDiagram
   autonumber
@@ -245,27 +249,89 @@ sequenceDiagram
   participant R as Route
   participant A as Target app
   participant F as Desktop feedback
-  AI->>E: Type some text into a field<br/>(optionally with Return)
-  E->>S: Is the Mac locked ·<br/>is a system password being entered ·<br/>does the text contain a dangerous command ·<br/>may the target be touched
-  alt Any yes
-    E-->>AI: refused "please do this step yourself"<br/>(never types while locked,<br/>clicks still work)
+  AI->>E: Type some text into a field<br/>(optionally naming the field, optionally with Return)
+  opt Another task is using this app too
+    E->>E: Wait in the queue, up to 30 seconds
+    alt The wait runs out
+      E-->>AI: busy "try again shortly"
+    else Another task moved the focus,<br/>and no field was named this time
+      E-->>AI: Not typed (focus_moved):<br/>"type again, naming the field"
+    end
+  end
+  E->>S: Six checks before typing
+  Note over E,S: ① The Mac is locked, or a system password is being entered<br/>② The text contains a dangerous command<br/>③ The cursor is in a password, verification-code or bank-card field<br/>④ The cursor is in an editor's built-in terminal<br/>⑤ Browser: the current page isn't on the allow list<br/>⑥ Apps whose cursor can't be read: a password field is recognized on screen
+  alt Any check hits
+    E-->>AI: refused "please do this step yourself"
+    AI-->>U: Pass it on
   else All clear
-    E->>F: Card says "Typing into 'Search'"<br/>(the field's name in quotes,<br/>the AI's reason in grey below if given)
-    E->>R: Route 1: background typing
-    R->>A: Focus without bringing to front,<br/>send characters straight to the target process<br/>(Chinese and English both work)
-    E->>E: Verify: read the field,<br/>or recognize text in a screenshot if unreadable,<br/>look for the last few characters
-    alt It went in
-      opt Return needed
-        E->>R: Press Return separately<br/>(so half a sentence doesn't get sent)
+    opt A field was named
+      E->>R: Click that field in the background first<br/>(clicking and typing are done in one go,<br/>no other task can cut in between,<br/>if the click doesn't land nothing is typed)
+    end
+    E->>F: Card says "Typing into 'Search'"<br/>(the AI's reason in grey below if given)
+    alt SeeU's own instance (debugging port)
+      R->>A: Hand the text straight to the page (works while hidden),<br/>then press Return if asked
+      E-->>AI: unverified<br/>(this route can't read back, the AI should take a look)
+    else Everything else
+      E->>S: Take this app's typing lock<br/>(wait if another task is typing into it, up to 10 seconds)
+      opt It really waited (queue, or for you to stop)
+        S->>S: Redo checks ③④⑥,<br/>re-read the field as the "before typing" text
       end
-      E-->>AI: delivered
-    else It didn't go in<br/>(emulators skip this and report no effect)
+      S->>S: Is the cursor still in the window to type into
+      alt No
+        E-->>AI: Not typed (wrong_window):<br/>"click the field in that window first"
+      else Yes
+        E->>R: Route 1: background typing
+        R->>A: Focus without bringing to front,<br/>send characters straight to the target process<br/>(Chinese and English both work)
+        Note over E,A: The text has been sent → continued in Part 2, from step 18
+      end
+    end
+  end
+```
+
+**Part 2: after typing — verifying, Return, and what happens if it didn't go in**
+
+```mermaid
+sequenceDiagram
+  autonumber 18
+  participant U as User
+  participant AI as AI / project
+  participant E as SeeU entry
+  participant S as Safety · step aside
+  participant R as Route
+  participant A as Target app
+  participant F as Desktop feedback
+  Note over E,A: Continued from Part 1, step 17: the text has been sent to the target app
+  E->>E: Verify: read the field,<br/>or, if it can't be read (web-built fields, mirrored screens),<br/>recognize text in a screenshot and look for the last few characters
+  alt The new text is all there, in the right order
+    Note over E: Spelling auto-corrected by the app<br/>still counts as typed,<br/>the result says which word changed
+    opt Return needed
+      E->>S: Check again before Return:<br/>the cursor hasn't moved elsewhere ·<br/>the default button isn't a dangerous one
+      alt Passed
+        E->>R: Press Return once, separately<br/>(posted to the target process, no retry)
+      else Not passed
+        E->>E: Return isn't pressed, the result says why
+      end
+    end
+    E-->>AI: delivered
+  else All there, but the order doesn't match
+    E-->>AI: unverified, Return not pressed:<br/>"take a look, if it's wrong delete that part and retype"
+  else The last few characters weren't found,<br/>or fewer characters went in than were typed
+    E-->>AI: partial (only part went in,<br/>or some were dropped in the middle):<br/>no Return, and no retyping (retyping would double the text)
+  else It didn't go in (the screen didn't change)
+    alt Browsers · web-shell apps whose text can't be read
+      E-->>AI: unverified, no retyping with your keyboard:<br/>"look at the field first, if the text is there don't retype"
+    else Emulators
+      E-->>AI: ineffective<br/>(no foreground typing, see the example below)
+    else Borrow-mouse is set to "off" or "ask"
+      E-->>AI: off: ineffective + explanation<br/>ask: the AI should ask you
+    else Everything else
       E->>R: Route 2: foreground typing
       R->>S: Step-aside check + mouse queue
-      F-->>U: Badge expands:<br/>"Using your keyboard<br/>/ don't touch the keyboard,<br/>back in a few seconds"
+      F-->>U: Floating window expands:<br/>"Using your keyboard<br/>/ don't touch the keyboard,<br/>back in a few seconds"
       S->>A: Bring to front and type
       S->>A: Restore the front app
-      E-->>AI: Success / no effect<br/>(the caller decides what's next)
+      E->>E: Back to step 18 and verify again<br/>(order, ending and the check before Return are the same)
+      E-->>AI: delivered / unverified /<br/>partial / ineffective
     end
   end
 ```

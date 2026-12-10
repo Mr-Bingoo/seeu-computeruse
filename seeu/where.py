@@ -30,6 +30,27 @@ def as_plugin(path=HERE):
     return any(m in p for m in _MARKS)
 
 
+def in_temp(path=HERE):
+    """这份 SeeU 是不是放在系统临时文件夹里(测试导出包、试跑解压的一份)。
+    这种副本过几天就被清掉,不该去改「SeeU 装在这儿」的纸条:一次测试导出的副本改了纸条,副本删了以后,
+    npx 启动的客户端(千问等)就一直报找不到 SeeU。环境变量 SEEU_IN_TEMP=1/0 硬指定(测试用)。"""
+    v = os.environ.get("SEEU_IN_TEMP")
+    if v in ("0", "1"):
+        return v == "1"
+    import tempfile
+    p = os.path.realpath(path).replace("\\", "/").lower().rstrip("/") + "/"
+    roots = {tempfile.gettempdir(), os.environ.get("TMPDIR") or "", os.environ.get("TEMP") or "", os.environ.get("TMP") or ""}
+    if os.name != "nt":
+        roots |= {"/tmp", "/private/tmp", "/var/folders", "/private/var/folders", "/var/tmp", "/private/var/tmp"}
+    for r in roots:
+        if not r:
+            continue
+        r = os.path.realpath(r).replace("\\", "/").lower().rstrip("/") + "/"
+        if len(r) > 3 and p.startswith(r):
+            return True
+    return False
+
+
 def as_pip(path=HERE):
     """这份 SeeU 是不是用 pip / uv / pipx 从 PyPI 装的(在 site-packages 里)。环境变量 SEEU_AS_PIP=1/0 硬指定(测试用)。"""
     v = os.environ.get("SEEU_AS_PIP")

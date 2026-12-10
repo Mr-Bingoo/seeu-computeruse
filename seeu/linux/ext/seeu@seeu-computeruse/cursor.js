@@ -23,7 +23,7 @@ const FOCUS_EVERY = 3, FOCUS_S = 1.0;
 const SHINE_TAIL = [12.5, 16.5], SHINE_TIP = [0.8, 0.6], SHINE_W = 5.0;
 const ARROW_C = [7, 9];
 // 多任务(同 Mac / Windows):一个任务一只光标;排队中整只变淡 + 箭头右上飘 z、不呼吸
-const MAX_CURSORS = 8, WAIT_ALPHA = 0.45, WAIT_MAX_S = 40, WAIT_FADE_S = 0.25;
+const MAX_CURSORS = 12, WAIT_ALPHA = 0.45, WAIT_MAX_S = 40, WAIT_FADE_S = 0.25;
 const ZZ_S = 2.7, ZZ_FROM = [17, 3], ZZ_TO = [32, -22];
 // 箭头外形(相对尖端,同 Mac):M 起点、L 直线、Q 二次曲线
 const ARROW = [['M', 0.5, 1.5], ['L', 4, 17.5], ['Q', 4.6, 19.8, 6.2, 18.2], ['L', 9.2, 13.5], ['L', 14.8, 12.6],

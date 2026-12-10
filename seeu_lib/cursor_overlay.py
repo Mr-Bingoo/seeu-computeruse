@@ -74,7 +74,7 @@ OCCLUDE_CHECK_S = 0.2   # 带 owner 的光标多久查一次遮挡
 SEE_THROUGH = ("Screenshot", "screencaptureui")   # 截图工具的全屏透明层,不算挡住
 IDLE_EXIT_S = 600    # 硬上限:空闲 10 分钟自动退出,不留孤儿进程
 # 多任务:一个任务一个光标
-MAX_CURSORS = 8      # 同时最多几只光标(再多挤掉最久没动的)
+MAX_CURSORS = 12     # 同时最多几只光标(再多挤掉最久没动的);从 8 提到 12,跟 sched.PALETTE 12 色对上
 WAIT_ALPHA = 0.45    # 排队中整只光标的透明度(打瞌睡 + 变淡)
 WAIT_MAX_S = 40      # 排队提示最多显示这么久(调度那边排队上限 30 秒),没人来收就自己停
 ZZ_S = 2.7           # 一个 z 飘完的时长;3 个错开 1/3

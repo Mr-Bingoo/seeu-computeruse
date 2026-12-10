@@ -13,7 +13,7 @@ For macOS, plus Windows and Linux previews
 
 </div>
 
-https://github.com/user-attachments/assets/1ee86433-e46b-4711-96fd-4e398d972ca5
+https://github.com/user-attachments/assets/2cf10239-4812-431d-b872-fc1a0cd9cf7a
 
 The name comes from CU (Computer Use — letting AI operate a computer), pronounced the same: *see first, then act*.
 
@@ -64,7 +64,7 @@ A floating badge on screen (open it to see what the AI is doing, or a live view 
 **Requirements**:
 
 - Mac: macOS 12.3 or later (some Apple system APIs SeeU relies on start there; most AI clients require about macOS 12 too); **macOS 14 or later recommended** (the ChatGPT / Codex desktop app needs 14; tested on 14 and 27, 12.3–13 untested). Both Apple silicon and Intel work: macOS 27 was tested on an Apple silicon Mac, macOS 14 in a virtual machine on an Intel chip; on a physical Intel Mac, installing, viewing windows and clicking have been tested, typing hasn't yet.
-- The Windows preview needs Windows 10 or 11 and Python 3.10 or later (tested so far on Windows 10 x64 and Windows 11 ARM in virtual machines; on a physical Windows 11 x64 PC, only installing, viewing windows and typing).
+- The Windows preview needs Windows 10 version 1607 or later (or Windows 11) and Python 3.10 or later (tested so far on Windows 10 version 22H2 x64 and Windows 11 ARM in virtual machines; on a physical Windows 11 x64 PC, only installing, viewing windows and typing).
 - The Linux preview needs GNOME 45 or later (roughly Ubuntu 24.04+, Fedora 39+, Debian 13+; Wayland recommended) and Python 3.10 or later (tested so far on Ubuntu 26.04 x64 and ARM, Fedora 40, 43 and 45 ARM, and Debian 13 ARM, in virtual machines); KDE and other desktops don't work.
 
 ### Easiest: give the link to your AI
@@ -194,13 +194,13 @@ Different editions from the same maker (such as Kimi Code and Kimi Work, Doubao 
 | Kilo Code (VS Code extension) | One command: `install kilo`; then in VS Code press ⌘⇧P (Ctrl+Shift+P on Windows / Linux) and run "Kilo Code: Reload Config and Skills" | Mac / Windows / Linux |
 | WorkBuddy, Doubao | Create a custom connector (local / STDIO) in its own settings and enter `python3 -m seeu mcp` | Mac / Windows |
 | Qwen | A few more steps, see "Qwen" below | Mac / Windows |
-| Raycast (needs Pro; 7-day trial for new users) | Install [Node.js](https://nodejs.org) and run `python3 -m seeu install raycast` once (so Raycast can find SeeU). Then in Raycast type "Search Servers" and press Return (if that command isn't there yet, first install the "Model Context Protocol Registry" extension from the Raycast Store), search `seeu`, select SeeU and press Return (Install Server…), choose Raycast; the form is filled in for you, press ⌘Return to save (SeeU is not an extension, so the Store won't find it). Or fill in Raycast's "Install MCP Server" yourself, following the printed steps. Finally give Raycast Accessibility and Screen & System Audio Recording | Mac only |
+| Raycast (needs Pro) | Install [Node.js](https://nodejs.org) and run `python3 -m seeu install raycast` once (so Raycast can find SeeU). Then in Raycast type "Search Servers" and press Return (if that command isn't there yet, first install the "Model Context Protocol Registry" extension from the Raycast Store), search `seeu`, select SeeU and press Return (Install Server…), choose Raycast; the form is filled in for you, press ⌘Return to save (SeeU is not an extension, so the Store won't find it). Or fill in Raycast's "Install MCP Server" yourself, following the printed steps. Finally give Raycast Accessibility and Screen & System Audio Recording | Mac only |
 | Google Antigravity, and the Gemini app (Mac, switched to its built-in Antigravity) | Send it the line from "Easiest"; it installs SeeU and adds it to its MCP settings. It sometimes writes to the old location `~/.gemini/antigravity/mcp_config.json`, but current Antigravity reads `~/.gemini/config/mcp_config.json`: if seeu isn't listed under "Plugins → Installed → MCP Servers" after a restart, tell it "move seeu to ~/.gemini/config/mcp_config.json", then quit Antigravity completely and reopen it. On the Mac, finally turn on Accessibility (called "Device Control and Data Access" in newer macOS) and Screen & System Audio Recording for Antigravity. The Antigravity built into the Gemini app for Mac shares the same MCP settings: once SeeU is connected in Antigravity it works in the Gemini app too, and Gemini needs the same permissions turned on once. On Windows it sometimes installs SeeU without connecting it to itself; just tell it "connect it to yourself". If an app it opens has no window, open that app yourself first. On Linux it only has the Request Review and Turbo modes and opens apps through terminal commands, so you'll be asked to approve more often | Mac / Windows / Linux |
 | DeepSeek, Kimi Code, Zhipu ZCode, MiniMax Code, and other MCP clients | Send it the line from "Easiest"; it adds SeeU to its own MCP settings. Or add a local (STDIO) server in its MCP settings yourself and enter `python3 -m seeu mcp` | Mac / Windows (Kimi Code tested on Mac only); the same works on Linux (not tested yet) |
 
-- **Windows only**: the Claude desktop app can be connected with one command, but this hasn't been tested yet; for Doubao, install the x64 build for now (as of November 2026), the ARM build can't connect yet.
+- **Windows only**: the Claude desktop app can be connected with one command (not tested yet); for Doubao (as of November 2026), install the x64 build, the ARM build can't connect yet.
 - **Linux only**: Claude Code needs the `claude` command installed in a terminal first (the Claude desktop app has no Linux version); for Codex, use the one inside the ChatGPT desktop app or the `codex` command in a terminal; Trae, WorkBuddy, Doubao and Qwen have no Linux version. Tested so far: Codex inside the ChatGPT desktop app, Kilo Code, and Google Antigravity. The first time Codex uses SeeU to look at a window, it may say "SeeU blocked it"; that's usually Codex's own "Approve for me" auto-review, so just reply "I approve" in the chat.
-- **Mac only**: if you prefer skill marketplaces, `npx skills add Mr-Bingoo/seeu-computeruse` also works. It only installs the instructions for the AI; the first time you use it, the AI follows them to install and connect SeeU.
+- **Mac and Linux**: if you prefer skill marketplaces, `npx skills add Mr-Bingoo/seeu-computeruse` also works. It only installs the instructions for the AI; the first time you use it, the AI follows them to install and connect SeeU.
 - **The clients where the AI adds SeeU itself**: they often download SeeU into the current project / workspace folder, so deleting that folder disconnects SeeU; they may install dependencies without asking you first. On the Mac, grant it permissions as in "3. Check and grant permissions"; if it isn't in the list, click "+" to add it by hand.
 - **Opening apps in the background**: Qwen, DeepSeek, Kimi, Zhipu ZCode, Doubao and WorkBuddy / CodeBuddy can't easily open apps themselves, so in them SeeU adds one more tool that opens apps in the background: the app opens behind your current window and the app you are using stays in front. Terminals, script apps, password apps, System Settings, browsers (use SeeU's web tools for pages), other AI clients and remote-access apps are not opened for you. It goes by brand, so other editions from the same maker (Work / Code and the like) count too.
 
@@ -266,7 +266,7 @@ It's not either-or — it's about working together and extending, so you get a b
 Almost every model maker is building stronger "AI operates the computer" abilities into their models. SeeU builds on those abilities and tries to do some scenarios better:
 
 1. **No time limit**: some models' Computer Use caps a single session at 30 minutes.
-2. **A capability your projects can own**: use it inside projects that need automation, without asking the agent for permission every time (see "Use it in your own programs and scheduled tasks" below).
+2. **A capability your projects can own**: use it wherever you need automation, without asking for permission every time you use Computer Use (see "Open capability" below).
 3. **Quietly works in the background**: in most cases it won't disturb you — no stolen mouse, no focus switching; you and the AI use the computer side by side.
 4. **You know what it's doing**: a purple proxy cursor on the desktop, steps and a live view in the floating window, and you can stop it any time.
 5. **Tells you at key moments**: it alerts you when it needs to borrow your mouse or has to stop, and can light up the screen edges while it takes over or is in control (optional).
@@ -276,7 +276,7 @@ Almost every model maker is building stronger "AI operates the computer" abiliti
 9. **Open source, with firm limits**: what it may and may not do is hard-coded, not left to the AI's good judgment!
 10. **Your rules, your call**: which sites it may touch, whether it may borrow your mouse, whether it checks for updates — you decide.
 
-## Use it in your own programs and scheduled tasks
+## Open capability · Use it in programs and scheduled tasks
 
 SeeU isn't only for AI: you can also call it from your own programs and scheduled tasks. Grant the permissions once and it's ready whenever you need it — no "Allow" to click in an AI app each time, and nobody has to sit and watch. The safety rules still apply, and when your program and an AI use the same app at the same time, they take turns automatically instead of getting in each other's way.
 
@@ -331,6 +331,16 @@ elif r["outcome"] == "refused":
 
 If the app isn't found, or a safety rule blocks it, `see` raises an error, so wrap it in `try`.
 
+**What else it can do**: the actions above work on all three systems. For how to call the ones below, see the guide for your system ([Mac](https://github.com/Mr-Bingoo/seeu-computeruse/blob/main/seeu/skill/SKILL.md) · [Windows](https://github.com/Mr-Bingoo/seeu-computeruse/blob/main/seeu/win/skill/SKILL.md) · [Linux](https://github.com/Mr-Bingoo/seeu-computeruse/blob/main/seeu/linux/skill/SKILL.md)).
+
+| What | Details | Systems |
+|---|---|---|
+| Long press, drag | Press and hold, drag along a path | Mac / Windows / Linux |
+| Menu bar | Click through a menu path, e.g. "File › Save" | Mac / Linux |
+| Probe | Check whether an app can be automated and which route SeeU will take, without touching it | Mac / Windows / Linux |
+| Web pages | Open background tabs, read the whole page, click and fill in by number | Mac / Windows / Linux (on Windows / Linux in SeeU's own background browser) |
+| iPhone Mirroring | Go to the home screen, open a phone app by name | Mac only |
+
 <!-- sync:notes -->
 ## Good to know
 
@@ -371,7 +381,7 @@ If the app isn't found, or a safety rule blocks it, `see` raises an error, so wr
 
 - [What is SeeU](https://github.com/Mr-Bingoo/seeu-computeruse/blob/main/docs/What-is-SeeU.md): full introduction
 - [Diagrams](https://github.com/Mr-Bingoo/seeu-computeruse/blob/main/docs/SeeU-diagrams.md): overview, capability matrix, flows, states
-- [SKILL.md](https://github.com/Mr-Bingoo/seeu-computeruse/blob/main/SKILL.md): instructions for the AI
+- Instructions for the AI (SKILL.md): [Mac](https://github.com/Mr-Bingoo/seeu-computeruse/blob/main/seeu/skill/SKILL.md) · [Windows](https://github.com/Mr-Bingoo/seeu-computeruse/blob/main/seeu/win/skill/SKILL.md) · [Linux](https://github.com/Mr-Bingoo/seeu-computeruse/blob/main/seeu/linux/skill/SKILL.md) (the [SKILL.md](https://github.com/Mr-Bingoo/seeu-computeruse/blob/main/SKILL.md) in the repository root is a guide that points to these three by system)
 - [Changelog](https://github.com/Mr-Bingoo/seeu-computeruse/blob/main/CHANGELOG.en.md): what changed in each release
 
 ## License

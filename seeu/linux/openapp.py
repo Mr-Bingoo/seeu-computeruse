@@ -49,7 +49,8 @@ def enabled():
         return False
     try:
         from seeu.linux import safety
-        return bool({n.lower() for n in safety.host_names()} & NEED_OPEN)
+        # 原来调的 safety.host_names() 不存在(名单空着所以一直没走到);按父进程链的进程名比,同 Windows
+        return bool({safety._comm(p).lower() for p in safety.host_pids()} & NEED_OPEN)
     except Exception:   # noqa: BLE001
         return False
 

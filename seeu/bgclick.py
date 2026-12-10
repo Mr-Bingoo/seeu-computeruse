@@ -454,12 +454,25 @@ class CalledOut(RuntimeError):
     """隐身浏览器被叫出来过,SeeU 已停手。重开:python3 -m seeu.stealth restart <浏览器>。"""
 
 
+NO_SAFETY = "安全检查模块没载入,SeeU 这一步不做(重装或更新 SeeU 后再试)"
+
+
+def _no_safety(ex):
+    """安全模块导入失败时要抛的拒绝(能拿到 AXRefused 就用它,上层按「拒绝」处理、不换别的路再做;拿不到用 RuntimeError)。"""
+    try:
+        from seeu.ax import AXRefused as E
+    except Exception:   # noqa: BLE001
+        E = RuntimeError
+    return E(f"{NO_SAFETY}:{ex}")
+
+
 def _safety(pid):
-    """安全底线硬拦(终端、系统权限弹窗、Claude 自己…,见 seeu/safety.py)。长进程里没有这个模块就跳过。"""
+    """安全底线硬拦(终端、系统权限弹窗、Claude 自己…,见 seeu/safety.py)。
+    安全模块载不进来 → 拒绝(原来是跳过检查直接放行;出错应该往「不做」那边倒)。"""
     try:
         from seeu import safety
-    except ImportError:
-        return
+    except ImportError as ex:
+        raise _no_safety(ex)
     safety.check_pid(pid)
 
 

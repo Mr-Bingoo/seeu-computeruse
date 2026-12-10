@@ -926,8 +926,8 @@ def _try(app, act, min_change, expect=None):
     try:
         r = _act_and_verify(app, act_once, expect=expect, box=_verify_box(app, first), min_change=min_change,
                             timeout=2.5, interval=0.4)
-    except RuntimeError:
-        if not done:
+    except Exception:     # noqa: BLE001 —— 原来只接 RuntimeError,动作已经发出去后核实环节出别的错
+        if not done:      # (认字、比图、临时文件…)会被 _ladder 当成这条路走不通,换下一条路把同一个动作再做一遍
             raise
         # 动作做完窗口没了/被藏回去(备忘录菜单拉前台后 _keep_front 藏回)→ 截不到图 = 没法核实,
         # 不能当成这条路失败,否则 _ladder 会换下一条路把同一个动作再做一遍
@@ -1240,12 +1240,19 @@ def _hex(v, default):
 
 
 def _settings():
+    """读 设置.json。没有这个文件 = 全用默认;文件在但读不出来(格式坏了、不是一组设置)→ 借用鼠标按「问我」算
+    (跟 Windows / Linux 同一口径:原来一律当成空 = 「开」,手改成「关」但存坏了会被当成「开」)。带 BOM 的也认。"""
     import json
     try:
-        with open(_SETTINGS, encoding="utf-8") as f:
-            return json.load(f)
-    except Exception:
+        with open(_SETTINGS, encoding="utf-8-sig") as f:
+            d = json.load(f)
+        if not isinstance(d, dict):
+            raise ValueError("not a dict")
+        return d
+    except FileNotFoundError:
         return {}
+    except Exception:
+        return {"借用鼠标": "问我"}
 
 
 def _default_sign():
@@ -1295,10 +1302,10 @@ def _no_bg_click(app):
     return any(bid.startswith(b) for b in NO_BG_CLICK_BUNDLES)
 
 
-# MiniMax Code 真机,用户「按推荐的改」:网页壳 App 平时只把菜单栏交给辅助功能,点它的输入框画面不变
+# MiniMax Code 真机:网页壳 App 平时只把菜单栏交给辅助功能,点它的输入框画面不变
 #   → 判没生效 → 白借一次真鼠标(借了画面也不变)。名单里的 App:判没生效后先打开它的辅助功能树(AXManualAccessibility,
 #   跟 ⌘A 那条同一个开关),看有焦点的文本框是不是正好在点的位置;是就算点成,不借鼠标。
-#   同日(用户「打开吧」):see 时就先开,整个界面的按钮、输入框都读得到,按编号点更稳。
+#   同日起 see 时就先开,整个界面的按钮、输入框都读得到,按编号点更稳。
 #   🔴 名单逐个真机核对再加:VS Code 开这个开关会弹「检测到读屏软件」、进读屏模式(定不开)。SEEU_NO_AX_FOCUS=1 关掉。
 AX_FOCUS_FULL_N = 30     # 读到的控件超过这么多项,就当开关早开着了(只有壳时是个位数,开了以后一两百项)
 AX_FOCUS_BUNDLES = ("com.deepseek.dsh", "com.minimax.agent", "com.kimi.code", "com.google.antigravity", "com.openai.codex")
@@ -1404,6 +1411,16 @@ def settings_cmd(args):
     en = lang() == "en"
     if not args:
         st = _settings()
+        if os.path.exists(_SETTINGS) and st == {"借用鼠标": "问我"}:
+            try:
+                import json as _json
+                with open(_SETTINGS, encoding="utf-8-sig") as f:
+                    _ok = isinstance(_json.load(f), dict)
+            except Exception:   # noqa: BLE001
+                _ok = False
+            if not _ok:         # 读坏了按「问我」算,但要告诉人原因(原来只显示「问我」,查不到为什么)
+                print(f"(The settings file can't be read, so borrow-mouse counts as \"ask\" until it's fixed: {_SETTINGS})" if en
+                      else f"(设置文件读不出来,修好前借用鼠标按「问我」算:{_SETTINGS})")
         v = str(st.get('借用鼠标') or '开')
         if v not in EN_VAL:     # 设置.json 被手改成表外的值时原来 KeyError;按 real_mode 的兜底(认不出 = 开)显示
             lv = v.strip().lower()
@@ -1436,8 +1453,17 @@ def settings_cmd(args):
         return 2
     import json
     from collections import OrderedDict
-    with open(_SETTINGS, encoding="utf-8") as f:
-        d = json.load(f, object_pairs_hook=OrderedDict)
+    try:
+        with open(_SETTINGS, encoding="utf-8-sig") as f:      # 带 BOM 的也认(同 _settings)
+            d = json.load(f, object_pairs_hook=OrderedDict)
+        if not isinstance(d, dict):
+            raise ValueError("not a dict")
+    except FileNotFoundError:                 # 原来文件不在 / 读坏时这里直接抛错(一屏 traceback)
+        d = OrderedDict()
+    except Exception as ex:   # noqa: BLE001 —— 读不懂就不覆盖(里面可能还有别的设置),说清楚让人先修
+        print(f"The settings file can't be read, nothing was changed: {_SETTINGS} ({ex}). Fix or delete it, then try again." if en
+              else f"设置文件读不懂,没改:{_SETTINGS}({ex})。先把它修好或删掉,再运行这条。")
+        return 1
     d[args[0]] = SETTABLE[args[0]][args[1].lower()]
     tmp = f"{_SETTINGS}.{os.getpid()}.tmp"
     with open(tmp, "w", encoding="utf-8") as f:
@@ -1620,7 +1646,7 @@ PRESS_NO_CHANGE = ("按下了这个按钮,但画面几乎没变(有的按钮按�
                    "先 see 看一眼:生效了就别再点,没生效再点一次,SeeU 会换别的办法")
 
 
-# 用户「计算器那个问题也修」:计算器按数字、等号真按成了,但显示的数字只占窗口一小块,截图比不出来 → 报 unverified。
+# 计算器按数字、等号真按成了,但显示的数字只占窗口一小块,截图比不出来 → 报 unverified。
 #   按按钮前记下窗口里各段文字(静态文字 / 输入框的值),按完每拍一张就比一次,有一段变了就算按成(不用等满、也不报拿不准)。
 TEXT_SNAP_ROLES = ("AXStaticText", "AXTextField", "AXTextArea")
 TEXT_SNAP_NODES = 400
@@ -2235,6 +2261,7 @@ def _type(app, text, enter=False, fallback=True, allow=None, box=None):
         ocr_check = True
     wcheck = _focus_window_check(app)
     wst = {"t": None, "lock": 0.0}     # 拿锁等了多久、拿到锁的时刻(判断有没有真等过)
+    bt = {}                             # 真等过时动手前重读的「打字前」框里文字
 
     def _check(pid):
         if wcheck:
@@ -2251,6 +2278,10 @@ def _type(app, text, enter=False, fallback=True, allow=None, box=None):
         scr2 = _shell_screen_secret(app, pid, max_age=RECHECK_MAX_AGE_S if waited else None)
         if scr2 and scr2[0] == "block":
             raise ax.AXRefused(SCREEN_SECRET.format(line=scr2[1], what="打字"))
+        # 真等过(排队、等用户停手)才在动手前重读一次框里的字,当核对用的「打字前」;
+        # 原来只有排队前读的那份,排队期间别的任务 / 用户改过这个框,字序核对会对着旧内容比(只会漏报)
+        if waited and "txt" not in bt:
+            bt["txt"] = _focused_text(app)
 
     def _bg_type():
         t = time.time()
@@ -2274,6 +2305,8 @@ def _type(app, text, enter=False, fallback=True, allow=None, box=None):
     before_txt = _focused_text(app)
     _TYPED_WIN.pop(app, None)
     r = _ladder(app, steps, min_change=0.001, expect_factory=factory)
+    if bt.get("txt") is not None:
+        before_txt = bt["txt"]
     if r.get("outcome") == "unverified" and r.get("note") == STALE_DONE.format(why=DESK_WHY):
         r["note"] += STALE_DESK_EXTRA     # 只在打字时提醒「读不到输入框的字、别急着回车」(原来点 / 滚 / 按键也带上了)
     if ocr_check and r["outcome"] == "ineffective":
@@ -2290,7 +2323,24 @@ def _type(app, text, enter=False, fallback=True, allow=None, box=None):
     # 找不到 = 只打进一部分 → 报 partial、不按回车、也不兜底重打(重打会叠出重复字)
     if r["outcome"] == "delivered" and tail:
         if factory is not None and not ocr_check:
-            seen = tail in "".join(c for c in (_focused_text(app) or "") if c.isalnum())
+            now_txt = _focused_text(app)
+            chk = _order_check(text, now_txt, before_txt)
+            if chk and chk[0] == "scrambled":
+                r.update(outcome="unverified", reason=ORDER_HINT_ENTER if enter else ORDER_HINT)
+                if enter:
+                    r["enter"] = "skipped"
+                return r
+            if chk:                 # App 自动纠正了拼写(recieve → receive):字都进去了,照常算 delivered,写明改了什么
+                r["note"] = ((r.get("note") or "") + ";" + AUTOCORRECT_NOTE.format(a=chk[1][0], b=chk[1][1])).lstrip(";")
+                seen = True
+            else:
+                seen = _tail_typed(tail, now_txt, before_txt, text)
+                if seen and _typed_short(text, now_txt, before_txt):
+                    time.sleep(0.4)             # 读回可能慢半拍:隔一下再读一次,还是少才算(这次读不到了也按少算,别照按回车)
+                    now_txt = _focused_text(app)
+                    if now_txt is None or _typed_short(text, now_txt, before_txt):
+                        r.update(outcome="partial", reason=SHORT_HINT_ENTER if enter else SHORT_HINT)
+                        return r
         else:
             seen = _ocr_has_tail(app, text)
         if seen is False:
@@ -2299,7 +2349,12 @@ def _type(app, text, enter=False, fallback=True, allow=None, box=None):
     # 截不到图(App 藏着)= unverified,但读得到输入框文字的可以直接核对结尾 → 对上了算 delivered
     if r["outcome"] == "unverified" and tail and not browser:
         txt = _focused_text(app)        # 要「跟打字前不一样」而且结尾对得上(框里原本就有同样结尾的字不算)
-        if txt is not None and txt != before_txt and tail in "".join(c for c in txt if c.isalnum()):
+        chk = _order_check(text, txt, before_txt)
+        if chk and chk[0] == "scrambled":
+            r["reason"] = ORDER_HINT_ENTER if enter else ORDER_HINT     # 截不到图又读到字序乱了:照旧 unverified(下面不按回车)
+        elif chk:
+            r.update(outcome="delivered", note="截不到图,按输入框里读到的文字核实;" + AUTOCORRECT_NOTE.format(a=chk[1][0], b=chk[1][1]))
+        elif txt is not None and txt != before_txt and _tail_typed(tail, txt, before_txt, text) and not _typed_short(text, txt, before_txt):
             r.update(outcome="delivered", note="截不到图,按输入框里读到的文字核实")
     # 🔴 回车只在核实打进去(delivered)时按。原来 unverified 也按,浏览器核实不到、App 藏着截不到图时
     # 可能把半句话发出去,跟上面「核实打进去了再按回车」的规矩相反。
@@ -2324,8 +2379,237 @@ def _type(app, text, enter=False, fallback=True, allow=None, box=None):
         r["enter"] = "sent"
     elif enter and r["outcome"] == "unverified":
         r["enter"] = "skipped"
-        r["reason"] = ((r.get("reason") or "") + ";没核实到字打进去,所以没按回车(先 see 看一眼,字在就单独按一次回车)").lstrip(";")
+        if r.get("reason") not in (ORDER_HINT, ORDER_HINT_ENTER):       # 字序乱那句自己已经写了「没按回车」
+            r["reason"] = ((r.get("reason") or "") + ";没核实到字打进去,所以没按回车(先 see 看一眼,字在就单独按一次回车)").lstrip(";")
     return r
+
+
+ORDER_HINT = "打进去了,但读回的字跟要打的顺序对不上(可能有相邻的字对调了)。先 see 看一眼,错了就删掉那段重打"
+ORDER_HINT_ENTER = ("打进去了,但读回的字跟要打的顺序对不上(可能有相邻的字对调了);没按回车。先 see 看一眼,"
+                    "错了就删掉那段重打")       # 要求了回车时用这句(同 Windows)
+AUTOCORRECT_NOTE = "App 自动纠正了拼写: {a} → {b}"
+
+
+def _spell_ok(word):
+    """系统拼写检查:True 拼对、False 拼错、None 查不了(非英文字母、没有 AppKit)。"""
+    if not word or not word.isascii() or not word.isalpha():
+        return None
+    try:
+        from AppKit import NSSpellChecker
+        return NSSpellChecker.sharedSpellChecker().checkSpellingOfString_startingAt_(word, 0).length == 0
+    except Exception:   # noqa: BLE001
+        return None
+
+
+def _spell_fix(word):
+    """系统给拼错的词的自动纠正结果(小写);没有 / 查不了 None。①:新词要正是系统给的纠正,
+    免得「原词拼错、字序乱了又恰好成了另一个词」(wierd → wired)被当成纠拼写放过去、还按了回车。"""
+    try:
+        from AppKit import NSSpellChecker
+        sc = NSSpellChecker.sharedSpellChecker()
+        c = sc.correctionForWordRange_inString_language_inSpellDocumentWithTag_((0, len(word)), word, sc.language(), 0)
+        if not c:       # 这个接口时有时无(同一个词先回 receive、后来回空)→ 退到系统的第一个拼写建议
+            g = sc.guessesForWordRange_inString_language_inSpellDocumentWithTag_((0, len(word)), word, sc.language(), 0)
+            c = g[0] if g else None
+        return str(c).lower() if c else None
+    except Exception:   # noqa: BLE001
+        return None
+
+
+def _low(s):
+    """只留汉字 / 字母 / 数字并逐字转小写;转完变长的字(土耳其 İ)保留原样,免得下标错位(④)。"""
+    return "".join((c.lower() if len(c.lower()) == 1 else c) for c in str(s) if c.isalnum())
+
+
+def _order_check(text, got, before):
+    """(照 Windows):读回的输入框文字里,这次新打进去的那段字一个不少、顺序却对不上 →
+    ("scrambled", None);其实是 App 自动纠正拼写(相邻字母对调,如 recieve → receive)→ ("autocorrect", (原词, 新词));
+    没乱 / 判不了 → None。
+    只比汉字 / 字母 / 数字,不分大小写(乱了又被自动首字母大写时也认得出)。新打进去的那段 = 跟打字前相比、
+    去掉共同开头和结尾后多出来的部分。原样打对的一定能在读回里找到整段,不会误报;App 改写(字变了)对不上字数,也不报。
+    纠拼写:不同的地方都落在要打的同一个词里、原词系统拼写检查说拼错、新词说拼对,才算 App 纠正(
+    文本编辑 / 备忘录默认开着自动纠正,原来会被当成字序乱、还拦下回车)。打字前读不到(None)、太短(< 4 个字)不判。"""
+    if before is None or got is None:
+        return None
+    want = _low(text)
+    have = _low(got)
+    old = _low(before)
+    # (照 Windows 那处):要打的那段在读回里比打字前「多出现了一次」才算打对;
+    # 原来只看读回里有没有这段 → 框里原本就有同一段字时,新打的对调了也放行、还按了回车
+    if len(want) < 4 or have == old or have.count(want) > old.count(want):
+        return None
+    p = 0
+    while p < min(len(old), len(have)) and old[p] == have[p]:
+        p += 1
+    s = 0
+    while s < min(len(old), len(have)) - p and old[-1 - s] == have[-1 - s]:
+        s += 1
+    seg = have[p:len(have) - s]
+    from collections import Counter
+    if len(seg) != len(want) or Counter(seg) != Counter(want) or seg == want:
+        return None
+    diff = [k for k in range(len(want)) if want[k] != seg[k]]
+    a = 0
+    for isw, run in __import__("itertools").groupby(str(text), key=str.isalnum):
+        if not isw:
+            continue
+        n = len(list(run))
+        if a <= diff[0] and diff[-1] < a + n:
+            ow, nw = want[a:a + n], seg[a:a + n]
+            if _spell_ok(ow) is False and _spell_ok(nw) is True and _spell_fix(ow) == nw:
+                return ("autocorrect", (ow, nw))
+            break
+        a += n
+    return ("scrambled", None)
+
+
+def _order_scrambled(text, got, before):
+    """字序乱了(不含 App 自动纠正拼写)→ True。见 _order_check。"""
+    c = _order_check(text, got, before)
+    return bool(c) and c[0] == "scrambled"
+
+
+def _grown(old, have):
+    """两段字去掉共同开头、共同结尾后,中间那段在 have 里的位置:返回 (共同开头长度, 共同结尾长度)。"""
+    p = 0
+    while p < min(len(old), len(have)) and old[p] == have[p]:
+        p += 1
+    s = 0
+    while s < min(len(old), len(have)) - p and old[-1 - s] == have[-1 - s]:
+        s += 1
+    return p, s
+
+
+def _tail_typed(tail, got, before, text=None):
+    """读回的字里有没有这次打进去的最后几个字。
+    原来只看读回里有没有这几个字 → 框里原本就有同样结尾时,只打进一部分也算打全了、还按了回车。
+    现在:打字前读得到、而且这次是单纯往里加字(原有的字都还在)时,只在新增的那段里找(或者这几个字比打字前多出现了一次);
+    别的情况(打字前读不到、替换了选中的字…)照旧只看在不在。"""
+    have = "".join(c for c in (got or "") if c.isalnum())
+    if tail not in have:
+        return False
+    if before is None:
+        return True
+    old = "".join(c for c in before if c.isalnum())
+    w = "".join(c for c in str(text or "") if c.isalnum())
+    if w and have.count(w) > old.count(w):       # 要打的整段比打字前多出现了一次 = 打全了
+        return True                               # (选中旧字后替换、新字正好包着旧字时,下面按「单纯加字」切会切错:report.txt → final_report.txt)
+    p, s = _grown(old, have)
+    if p + s < len(old) or len(have) <= len(old):
+        return True
+    return tail in have[p:len(have) - s] or have.count(tail) > old.count(tail)
+
+
+SHORT_HINT = "打进去了,但读回的字比要打的少(中间可能漏了字)。先 see 看一眼,缺了就删掉那段重打"
+SHORT_HINT_ENTER = "打进去了,但读回的字比要打的少(中间可能漏了字);没按回车。先 see 看一眼:字是全的就单独按一次回车,缺了就删掉那段重打"
+# 拆成两句(同 ORDER_HINT)。原来只有带回车那句,AI 没要回车(写草稿、填表)时也会照提示补按一次回车,把东西发出去
+
+
+_LIST_MARK = re.compile(r"(?m)^[ \t]*(?:\d+[.)、]|[-*+•#>]+)[ \t]+")     # 行首的编号 / 项目符号 / 标题记号:带格式的编辑器会自己收走
+
+
+def _typed_short(text, got, before):
+    """见 _short_n。行首的「1. 」「- 」「# 」这类被编辑器收成编号 / 标题样式(读回里就没有它们)时不算漏字。
+    只在「这次新增的字 = 要打的字去掉部分或全部行首记号、正文一个不少」时才这么认(_marks_only);原来是去掉记号再判一遍漏字,纯文本框里编号还留在读回里,
+    去掉后要打的反而比读回短,真漏的字被放过(1. hello world → 1. helo world 照按回车)。"""
+    n = _short_n(text, got, before)
+    if n and got is not None and _LIST_MARK.search(str(text)):
+        w, have, old = _low(_LIST_MARK.sub("", str(text))), _low(got), _low(before or "")
+        p, s = _grown(old, have)
+        if len(w) >= 4 and p + s >= len(old) and len(have) > len(old) and _marks_only(text, have[p:len(have) - s], _low):
+            return 0
+    return n
+
+def _marks_only(text, new, low):
+    """新增的字 new 是不是「要打的字,行首每个编号 / 记号要么还在、要么被编辑器收走了,正文一个不少」。
+    (TextEdit 这类只把第一行的 1. 收成编号格式、后面的 2. 照样留在字里,也算。)10. 漏成 1. 这种不算。
+    数字编号只在前后紧挨的都不是数字时才可省:「2. 25 shares」漏成「2. 5 shares」、「item 2 ↵ 2. item 3」丢了行尾的 2,
+    比的时候已去掉标点空白,分不清丢的是编号还是正文 → 这种编号必须还在;这样拼出来的正则也不会回溯爆炸。"""
+    if new is None:
+        return False
+    t, pat, last = str(text), [], 0
+    ms = list(_LIST_MARK.finditer(t))
+    for i, m in enumerate(ms):
+        prev = low(t[last:m.start()])
+        pat.append(re.escape(prev))
+        mk = low(m.group())
+        if mk:
+            body = low(t[m.end():ms[i + 1].start() if i + 1 < len(ms) else len(t)])
+            fixed = mk[:1].isdigit() and (body[:1].isdigit() or prev[-1:].isdigit())
+            pat.append(re.escape(mk) if fixed else "(?:%s)?" % re.escape(mk))
+        last = m.end()
+    pat.append(re.escape(low(t[last:])))
+    return re.fullmatch("".join(pat), new) is not None
+
+
+def _short_n(text, got, before):
+    """这次新打进去的字比要打的少了几个:0 = 没少 / 判不了。
+    原来只核对「最后几个字在不在」和「字都在但顺序不对」,中间漏一个字(机器很卡时见过:abc123 → abc23)两样都不算,照报 delivered。
+    只在把握大的时候判:打字前读得到、这次是单纯往里加字(原有的字都还在)、新增的字都是要打的字(多了别的字 = App 改写 / 自动补全,不判)、
+    比要打的少。只比汉字 / 字母 / 数字,不分大小写;少于 4 个字不判。"""
+    if got is None:
+        return 0
+    # 打字前读不到的按空框算(空的输入框常常读回来就是「读不到」):这时原有的字要是其实不空,新增那段会带上别的字 / 不比要打的少,下面照样不判
+    want, have, old = _low(text), _low(got), _low(before or "")
+    if len(want) < 4 or have == old or have.count(want) > old.count(want):
+        return 0
+    p, s = _grown(old, have)
+    if p + s < len(old) or len(have) <= len(old):
+        return 0
+    seg = have[p:len(have) - s]
+    from collections import Counter
+    if len(seg) >= len(want) or Counter(seg) - Counter(want):
+        return 0
+    if _app_dropped(text, seg, _low):     # 少掉的都是 App 收走的(表情短码、@某人、表格换格……),不算漏字
+        return 0
+    return len(want) - len(seg)
+
+_TOK = re.compile(r"[^\W_]+")
+_KEEP_SPANS = (     # App 会整段收走 / 换掉的写法(按整段形状认,不再只看前一个字符)
+    re.compile(r"(?<![A-Za-z0-9]):[A-Za-z0-9_+\-]+:"),            # 表情短码 :thumbsup: :+1: :white_check_mark:(10:30:45 前面是数字,不算)
+    re.compile(r"(?<![A-Za-z0-9_.])@[\w.\-]*[^\W\d_][\w.\-]*"),       # @某人:只收名字字符、碰到标点空白就停,里面要有字母(@123、me@x.com 不算)
+    re.compile(r"(?<![\w.])#[\w.\-]*[^\W\d_][\w.\-]*"),              # #话题:同上;# 前面紧挨字 / 汉字的(微博 #话题# 的后一个 #)不算开头(#7 不算)
+    re.compile(r"(?<![\w.])#[^#\s]+#"),                               # 微博式 #话题#
+    # 原来「到空白为止」,中文句子没空格,「请@张三,把文件不要删除,谢谢」整句后半段都被当成名字放过
+    re.compile(r"\[[ xX]\]"),                                     # 勾选框 [ ] [x]
+    re.compile(r"(?<=\])\([^)\s]+\)"),                              # Markdown 链接 [文字](网址) 的网址部分
+)
+_ALPHA_MARK = re.compile(r"(?m)^[ \t]*(?:[A-Za-z]{1,4}[.)]|\([0-9A-Za-z]{1,4}\))[ \t]+")   # a. / ii. / (1):至少两行这样开头才算列表
+
+
+def _app_dropped(text, seg, low):
+    """新增的字 seg(已按 low 只留字母 / 数字 / 汉字)比要打的少,少掉的是不是都是 App 自己收走的 → True = 不算漏字。
+    按词比:要打的字里的词一个个往 seg 里对,对不上的词必须整个落在 App 会收走的那几种写法里(_KEEP_SPANS;字母编号要至少两行),
+    或者它所在的那一行 / 那一格(按换行、Tab 分)一个词都没读到(表格里换格后读到的是新格);有一个不是就算真漏了字(照报 partial、不按回车)。
+    原来是「少掉的正好是被标点 / 空白隔开的整段」就算,太宽:please do not delete 漏成 please do delete 也放过;
+    第一版收窄只看词前面一个字符,#7、3:1 里丢了数字照样放过,:white_check_mark:、@mary-jane 的后半截却被当成漏字。"""
+    t = str(text)
+    toks = [(m.start(), m.end(), low(m.group())) for m in _TOK.finditer(t)]
+    pos, hit = 0, []
+    for _a, _b, tok in toks:
+        ok = bool(tok) and seg.startswith(tok, pos)
+        if ok:
+            pos += len(tok)
+        hit.append(ok)
+    if pos != len(seg):
+        return False
+    spans = [m.span() for rx in _KEEP_SPANS for m in rx.finditer(t)]
+    am = [m.span() for m in _ALPHA_MARK.finditer(t)]
+    if len(am) >= 2:
+        spans += am
+    grp, g, j, cut = [], 0, 0, [i for i, c in enumerate(t) if c in "\n\t"]
+    for a, _b, _t in toks:                  # 第几行 / 第几格:一次扫完
+        while j < len(cut) and cut[j] < a:
+            j += 1
+        grp.append(j)
+    seen = {grp[i] for i in range(len(toks)) if hit[i]}
+    for i, (a, b, tok) in enumerate(toks):
+        if hit[i] or not tok or grp[i] not in seen:
+            continue
+        if any(s <= a and b <= e for s, e in spans):
+            continue
+        return False
+    return True
 
 
 def _tail(text, n=4):
@@ -3181,7 +3465,7 @@ def _focus_terminal(app, pid=None):
         return False
 
 
-# 用户「补」:VS Code 这类编辑器默认不开辅助功能结构,SeeU 读不到焦点 → 内置终端拦不住。
+# VS Code 这类编辑器默认不开辅助功能结构,SeeU 读不到焦点 → 内置终端拦不住。
 #   撤回过「替它一直开着」(开着时 VS Code 弹读屏提示、进读屏优化模式)。现在改成:只在要往编辑器里打字 / 按键、焦点读不到时
 #   临时打开,等结构出来(后台时约 3 秒)找有焦点的控件;SeeU 停手 EDITOR_AX_IDLE_S 秒后关回去(进程退出 / 收到 SIGTERM 时也关)。
 #(VS Code 1.148 在后台):开 5 秒 / 30 秒都没弹读屏提示、状态栏没进读屏模式;后台时程序层面的焦点一直读不到,
@@ -3954,7 +4238,7 @@ AX_SELECT_ALL_APPS = {"com.deepseek.dsh"}
 AX_SELECT_ALL_WAIT_S = 2.5       # 开关写下去后,文本框出现在树里要 1~2 秒
 AX_SELECT_ALL_READBACK_S = 1.0   # 写完立刻读回可能还是旧值
 AX_SELECT_ALL_NOTE = "全选是 SeeU 直接把输入框里的文字设成选中做的(这个 App 在后台时 ⌘A 不生效)"
-# 文本编辑隐藏真机,用户「加上」:App 隐藏时没有当前窗口,「编辑 → 全选」是灰的、直接发 ⌘A 也不认。
+# 文本编辑隐藏真机:App 隐藏时没有当前窗口,「编辑 → 全选」是灰的、直接发 ⌘A 也不认。
 #   → 菜单那条路走不通时,原生 App 也直接设选中范围(fallback=True):不开 AXManualAccessibility(VS Code 会进读屏模式),
 #   找不到有焦点的文本框就算了;浏览器、画布类不走(照旧发键)。读回核对上才算 delivered。
 AX_SELECT_ALL_FALLBACK_NOTE = "全选是 SeeU 直接把输入框里的文字设成选中做的(这时菜单里的「全选」是灰的,⌘A 不生效)"

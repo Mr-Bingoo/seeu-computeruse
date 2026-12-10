@@ -142,8 +142,34 @@ class PartlyTyped(RuntimeError):
         self.n, self.total, self.why = n, total, why
 
 
+SYNC_CHAR_CLASSES = ("RichEditD2DPT",)     # Win11 新式记事本这类:逐字同步发(见 _send_char)
+
+
+def _send_char(t, code, sync=False):
+    """发一个字符。原来一口气把整段字 PostMessage 进队列,Win11 新式记事本(RichEditD2DPT)忙的时候
+    (多见于刚开打、刚换行)偶尔把字插到旧光标处,字序乱(40 次乱 4 次,如「第二行」→「行第二」),SeeU 还报 delivered。
+    - sync(新式记事本这类):SendMessageTimeout 直接同步发,每个字它处理完才发下一个 → 40 次 0 乱。
+    - 其他程序:照旧排队发,再同步发一个空消息(WM_NULL)等它回到取消息的地方,不让队列里一下积一大堆字。
+      🔴 别对所有程序都同步发字:同步发的消息会插到已经排着的消息前面,先点输入框(排队的)再打字时字比点击先到
+      → VS Code 第一段字全丢。光排队 + 等空消息压不住记事本(40 次还乱 1 次),所以分开。
+    对方挂住时最多等 1 秒就往下走(SMTO_ABORTIFHUNG),不重发(可能已经收到,重发会叠字)。"""
+    out = ctypes.c_size_t(0)
+    if sync:
+        u.SendMessageTimeoutW(t, api.WM_CHAR, code, 1, 0x0002, 1000, ctypes.byref(out))
+        return
+    u.PostMessageW(t, api.WM_CHAR, code, 1)
+    u.SendMessageTimeoutW(t, 0x0000, 0, 0, 0x0002, 1000, ctypes.byref(out))      # WM_NULL
+
+
+def _drain(t, secs=0.15):
+    """同步发字前,先让对方把已经排着的消息(刚才的点击、激活)处理掉,免得字插到它们前面。"""
+    out = ctypes.c_size_t(0)
+    u.SendMessageTimeoutW(t, 0x0000, 0, 0, 0x0002, 1000, ctypes.byref(out))
+    time.sleep(secs)
+
+
 def type_text(top, text, target=None, gap=0.01):
-    """WM_CHAR 逐字发。emoji 这类要两个 UTF-16 单元的,两半各发一次。换行按 Shift+回车发(见 key)。返回目标子窗口。
+    """WM_CHAR 逐字发(每个字等对方处理完,见 _send_char)。emoji 这类要两个 UTF-16 单元的,两半各发一次。换行按 Shift+回车发(见 key)。返回目标子窗口。
     带修饰键的换行跟用户正在用的窗口同线程时要等用户停手(见 _mods_wait):开打前先等一次,忙就一个字都不打、抛 UserBusy;
     打到一半才忙,抛 PartlyTyped(带已经打了几个字),免得调用方当成没打、重打一遍叠出重复的前几行。"""
     t = target or type_target(top)
@@ -152,6 +178,9 @@ def type_text(top, text, target=None, gap=0.01):
     if "\n" in text and nl:
         _mods_wait(t, MODS_BUSY_TYPE)      # 第一行打进去之后才在换行处发现用户忙,就只剩半截了 → 开打前先判
     done = 0
+    sync = W.cls(t) in SYNC_CHAR_CLASSES
+    if sync:
+        _drain(t)
     with fake_active(top):
         for ch in text:
             if ch == "\n":
@@ -161,11 +190,13 @@ def type_text(top, text, target=None, gap=0.01):
                     if done:
                         raise PartlyTyped(done, len(text), str(ex)) from ex
                     raise
+                if sync:
+                    _drain(t)               # 换行是排队发的,同步发的下一个字别插到它前面
                 done += 1
                 continue
             b = ch.encode("utf-16-le")
             for i in range(0, len(b), 2):
-                u.PostMessageW(t, api.WM_CHAR, int.from_bytes(b[i:i + 2], "little"), 1)
+                _send_char(t, int.from_bytes(b[i:i + 2], "little"), sync)
             done += 1
             time.sleep(gap)
     return t

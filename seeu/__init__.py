@@ -36,13 +36,15 @@ ACTIONS = ("see", "tap", "type", "scroll", "press", "menu", "drag", "long_press"
            "mirror_home", "mirror_open_app", "mirror_baseline")
 
 
-SUBMODULES = ("web", "stealth", "cdp", "isee", "safety", "act")   # Skill 里写 seeu.web.type(...),用到再加载
+SUBMODULES = ("web", "stealth", "cdp", "isee", "safety", "act")   # Skill 里写 seeu.web.type(...),用到再加载;
+# Windows / Linux 上 seeu.web 也有了(同 Mac 写法,转给隐形浏览器,见 web/winlinux.py)
 
 
-WIN_ACTIONS = ("see", "tap", "type", "scroll", "press", "describe")
+# 长按、拖动(Linux 还有菜单栏)act 里早就有,命令行 / MCP 能用,这里补上,程序里也能 seeu.long_press(...)
+WIN_ACTIONS = ("see", "tap", "type", "scroll", "press", "long_press", "drag", "describe")
 
 
-LINUX_ACTIONS = ("see", "tap", "type", "scroll", "press", "describe")
+LINUX_ACTIONS = ("see", "tap", "type", "scroll", "press", "menu", "long_press", "drag", "describe")
 
 
 def __getattr__(name):
@@ -50,7 +52,7 @@ def __getattr__(name):
         if name in LINUX_ACTIONS:
             from seeu.linux import act as _lact
             return getattr(_lact, name)
-        mods = {"linux": "seeu.linux", "act": "seeu.linux.act", "safety": "seeu.linux.safety"}
+        mods = {"linux": "seeu.linux", "act": "seeu.linux.act", "safety": "seeu.linux.safety", "web": "seeu.web"}
         if name in mods:
             import importlib
             return importlib.import_module(mods[name])
@@ -59,7 +61,7 @@ def __getattr__(name):
         if name in WIN_ACTIONS:
             from seeu.win import act as _wact
             return getattr(_wact, name)
-        mods = {"win": "seeu.win", "act": "seeu.win.act", "safety": "seeu.win.safety"}
+        mods = {"win": "seeu.win", "act": "seeu.win.act", "safety": "seeu.win.safety", "web": "seeu.web"}
         if name in mods:
             import importlib
             return importlib.import_module(mods[name])

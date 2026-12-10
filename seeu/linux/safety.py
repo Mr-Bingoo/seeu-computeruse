@@ -299,7 +299,7 @@ def host_pids():
     return pids
 
 
-# (跟 Mac 的「只看不动」同一口径,用户「补上 Linux 版」):启动器 / 自动化工具能直接运行命令
+# (跟 Mac 的「只看不动」同一口径):启动器 / 自动化工具能直接运行命令
 # (回车就执行、关机、跑脚本),开着时 AI 只能看画面,不能点、打字、按键、点菜单。按进程名 / 窗口类 / 应用名认(小写;
 # 带点的应用名比最后一段,如 io.ulauncher.Ulauncher)。gnome-shell 不在这里(它的搜索不是普通窗口,系统快捷键另有拦法)。
 LAUNCHERS = {"krunner": "KRunner", "ulauncher": "Ulauncher", "albert": "Albert", "rofi": "rofi", "wofi": "wofi", "fuzzel": "fuzzel",

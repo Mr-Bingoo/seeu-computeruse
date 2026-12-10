@@ -796,6 +796,31 @@ def _center(e):
     return x + ww / 2, y + hh / 2
 
 
+ORDER_HINT = "打进去了,但读回的字跟要打的顺序对不上(可能有相邻的字对调了)。先 see 看一眼,错了就删掉那段重打"
+
+
+def _order_scrambled(text, got, before):
+    """同 Mac act._order_scrambled:这次新打进去的那段字一个不少、顺序却对不上 → True。
+    Linux 读回本来就逐字比对(乱了不会报 delivered),这里只为把原因说清。只比汉字 / 字母 / 数字、不分大小写,< 4 个字不判。"""
+    if before is None or got is None:
+        return False
+    want = "".join((c.lower() if len(c.lower()) == 1 else c) for c in str(text) if c.isalnum())
+    have = "".join((c.lower() if len(c.lower()) == 1 else c) for c in str(got) if c.isalnum())
+    old = "".join((c.lower() if len(c.lower()) == 1 else c) for c in str(before) if c.isalnum())
+    # 同 Mac / Windows:这段字比打字前多出现了一次才算打对(原来读回里有就放行,框里原本就有同一段字时提示句说不准)
+    if len(want) < 4 or have == old or have.count(want) > old.count(want):
+        return False
+    p = 0
+    while p < min(len(old), len(have)) and old[p] == have[p]:
+        p += 1
+    s = 0
+    while s < min(len(old), len(have)) - p and old[-1 - s] == have[-1 - s]:
+        s += 1
+    seg = have[p:len(have) - s]
+    from collections import Counter
+    return len(seg) == len(want) and Counter(seg) == Counter(want) and seg != want
+
+
 def type(app, text, enter=False, at=None, allow=None):   # noqa: A001   跟 Mac / Windows 版同名
     """往输入框里写字:先在光标处插入(不经过键盘、不抢前台);框不让插(Chrome、Electron)→ 借真键盘(点进框里再打)。
     enter=True:写完核对对了再「回车」(单行框用它自己的确认动作,多行框加换行,都不行就借键盘按回车)。"""
@@ -855,6 +880,11 @@ def type(app, text, enter=False, at=None, allow=None):   # noqa: A001   跟 Mac 
             except Exception:   # noqa: BLE001
                 pass
             time.sleep(0.15)
+        try:
+            if _order_scrambled(text, atspi.text_of(acc) or "", old):
+                return "unverified", ORDER_HINT
+        except Exception:   # noqa: BLE001
+            pass
         return "unverified", "读回对不上(有的程序读回会慢,或读不到)"
 
     if pos is not None:
@@ -1342,6 +1372,6 @@ def main(argv=None):
     except (RuntimeError, shell.NoHelper) as ex:
         return _report(ex)
     except (IndexError, ValueError) as ex:     # 少写参数 / 数字写错,给用法、返回 2,不出 traceback
-        print(f"{type(ex).__name__}: {ex}", file=sys.stderr)      # 原因照样打出来(这层也会接住动作里面抛的)
+        print(f"{ex.__class__.__name__}: {ex}", file=sys.stderr)   # 原因照样打出来(这层也会接住动作里面抛的);别写 type(ex):type 在本文件里是打字函数
     print(lang.L(USAGE, lang.USAGE_EN))
     return 2

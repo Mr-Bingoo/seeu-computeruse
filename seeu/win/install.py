@@ -62,7 +62,9 @@ def write_pointer():
     """照 Mac 版 install.write_pointer:留「SeeU 装在这儿」的纸条给 npm 启动包 seeu-computeruse 找。
     接入 / 每次 MCP 服务启动都写一次;写不了就算了。"""
     try:
-        from seeu.where import as_plugin
+        from seeu.where import as_plugin, in_temp
+        if in_temp():
+            return      # 临时文件夹里的副本(测试导出包等)不写,免得它被清掉后纸条指空
         if as_plugin():
             # 插件版不写。纸条是给千问的 npx 启动包找 git 版用的;插件版一写,千问就被改去跑插件缓存里那份
             # (换了设置文件),插件一更新旧缓存被删,千问直接启动失败
@@ -472,6 +474,18 @@ def _real(path):
         return path
 
 
+def _keep_mode(src, tmp):
+    """先写临时文件再替换时保留原文件权限(同 Mac 版):Linux 上 0600 的设置文件
+    (反重力的 mcp_config.json、Codex 的 config.toml,里面常有别的服务的密钥)原来被放宽成 0644。
+    Windows 不做:那边 copymode 只抄「只读」标记,原文件只读时临时文件也变只读,替换失败后删不掉、留下残留。"""
+    if sys.platform == "win32":
+        return
+    try:
+        shutil.copymode(src, tmp)
+    except OSError:
+        pass
+
+
 def _json_write(path, d):
     """先写临时文件再替换。写不进(只读、被占用、被安全软件拦)→ 删掉临时文件、打印一句人话、返回 False;原文件不动。
     软链接写到它指着的文件(见 _real)。"""
@@ -480,6 +494,7 @@ def _json_write(path, d):
     try:
         with open(tmp, "w", encoding="utf-8") as f:
             json.dump(d, f, ensure_ascii=False, indent=2)
+        _keep_mode(path, tmp)
         os.replace(tmp, path)
         return True
     except OSError as ex:
@@ -816,6 +831,7 @@ def _write_text(path, text):
     tmp = path + ".seeu_tmp"
     with open(tmp, "w", encoding="utf-8", newline="") as f:
         f.write(text)
+    _keep_mode(path, tmp)
     os.replace(tmp, path)
 
 

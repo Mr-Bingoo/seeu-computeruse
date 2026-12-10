@@ -102,9 +102,12 @@ How to work (look → act → look again):
    can't open one and read its items. Don't retry: use the command's keyboard shortcut directly with seeu_press
    (Ctrl+F find, Ctrl+H replace, Ctrl+A select all…).
 4. Outcomes: delivered = done and verified; unverified = done but could not be verified, check with seeu_see;
-   ineffective = nothing changed, try once more with a different target; partial = only part of the text was typed;
+   ineffective = nothing changed, try once more with a different target; partial = only part of the text went in
+   (the end is missing, or characters were dropped in the middle): seeu_see before retyping;
    refused = blocked by a safety rule or the user is busy — stop and pass the reason to the user, do not work around it;
    failed = an error, call seeu_see first;
+   ineffective with code busy_after_try = the background route was already tried once (it may have worked) and the mouse
+   couldn't be borrowed: seeu_see before repeating it;
    busy = another task is using the same window or the same SeeU browser (or borrowing the mouse) right now and the wait ran out — not blocked:
    wait a few seconds and retry, or do something else first; if it keeps happening, tell the user several tasks are using it;
    failed with code stale = you waited in the queue and the window moved or changed meanwhile: seeu_see again before clicking;
@@ -259,6 +262,13 @@ WIN_PHRASES = [
      "Check with seeu_see whether it actually worked; if not, stop and tell the user where you're stuck"),
     ("按了,画面和文字没变(Tab、方向键这类常常就不变);要确认就 see 一下",
      "pressed; nothing visible changed (normal for Tab, arrows…); check with seeu_see if needed"),
+    ("打进去了,但读回的字跟要打的顺序对不上(可能有相邻的字对调了);没按回车。先 see 看一眼,错了就删掉那段重打",
+     "typed, but the text read back isn't in the order it was typed (two neighbouring characters may have swapped); Return was not pressed. "
+     "Check with seeu_see; if it's wrong, delete that part and type it again"),
+    ("打进去了,但读回的字比要打的少(中间可能漏了字);没按回车。先 see 看一眼:字是全的就单独按一次回车,缺了就删掉那段重打",
+     "typed, but the text read back has fewer characters than were typed (some may have been dropped in the middle); Return was not pressed. Check with seeu_see: if the text is complete, press Return once on its own; if something is missing, delete that part and type it again"),
+    ("打进去了,但读回的字比要打的少(中间可能漏了字)。先 see 看一眼,缺了就删掉那段重打",
+     "typed, but the text read back has fewer characters than were typed (some may have been dropped in the middle). Check with seeu_see; if something is missing, delete that part and type it again"),
     ("读回的文字里找不到最后几个字,可能只打进去一部分;没按回车。先 see 看看",
      "the last few characters aren't in the field, maybe only part was typed; Return was not pressed. Check with seeu_see"),
     ("挡着,字会打进弹窗、到不了后面的输入区,SeeU 没打。先 see 看弹窗内容,按用户的意思处理或关掉它(登录、同意条款这类要先问用户),再打字",

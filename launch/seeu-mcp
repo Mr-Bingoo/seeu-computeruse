@@ -1,8 +1,12 @@
 #!/bin/sh
-# SeeU plugin launcher (Claude Code / Codex plugin): starts SeeU's MCP server with the right Python for this system.
+# SeeU plugin launcher (Claude Code / Codex / Cursor plugin): starts SeeU's MCP server with the right Python for this system.
 # macOS: the system Python (/usr/bin/python3), the one the README installs SeeU's libraries into.
 # Linux: the system python3 (/usr/bin/python3; the GNOME libraries come from the system packages, conda / pyenv can't see them).
 # On first use SeeU installs the Python libraries it still needs by itself (see seeu/deps.py).
+# Some clients start us with a PATH that has only their own helper folder (Cursor plugins do on Windows);
+# add the system folders back after it, so uname / dirname here and the system tools SeeU calls are found.
+PATH="${PATH:+$PATH:}/usr/bin:/bin:/usr/sbin:/sbin"
+export PATH
 D=$(cd "$(dirname "$0")/.." && pwd)
 case "$(uname -s)" in
   Darwin)

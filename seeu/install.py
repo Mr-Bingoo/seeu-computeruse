@@ -573,9 +573,17 @@ def install_json(key):
 
 
 def _mine(rec, text):
-    """设置里这条叫 seeu 的是不是这份 SeeU 接的:有接入记录,或内容里指着这份的 mcp_server.py。
-    原来没有接入记录也照删,可能删掉用户手配的、或另一份 SeeU 接的那条。"""
-    return bool(rec) or SERVER in str(text)
+    """设置里这条叫 seeu 的是不是这份 SeeU 接的:内容里指着这份的 mcp_server.py;或者有接入记录、而且那条仍是
+    「python + …/seeu/mcp_server.py」这种接入命令写出来的样子(SeeU 文件夹挪过位置时也认,好让用户移除后重接)。
+    原来没有接入记录也照删,可能删掉用户手配的、或另一份 SeeU 接的那条。
+    原来有接入记录就不看内容 → 接入后用户把那条改成了别的写法(npx / uvx 启动…),移除时会把用户手写的删掉。"""
+    t = str(text)
+    if SERVER in t:
+        return True
+    return bool(rec) and bool(_OURS_RE.search(t))
+
+
+_OURS_RE = re.compile(r"seeu[/\\]+mcp_server\.py")       # 接入命令写进去的那条都指着某个 seeu 文件夹里的 mcp_server.py
 
 
 _GONE_RE = re.compile(r"\bno\b[^\n]*\bserver\b[^\n]*\bfound\b|not found|does ?n[o']t exist", re.I)   # 「没有这条」的各种说法
@@ -609,11 +617,22 @@ def uninstall_json(key):
     if NAME not in servers:
         _p("· 设置里本来就没有 SeeU")
     elif not _mine(rec, json.dumps(servers[NAME], ensure_ascii=False)):
-        _p(f"· 设置里有一条叫 seeu 的,但不是这份 SeeU 接的(没有接入记录,也没指着 {SERVER}),没动。"
-           f"\n  真要删:打开 {cfg},手动删掉「{c['root']}」里的 seeu")
+        _p(f"· 设置里有一条叫 seeu 的,但不是这份 SeeU 接的"
+           + ("(接入之后被改成了别的写法)" if rec else f"(没有接入记录,也没指着 {SERVER})") + ",没动。"
+           f"\n  真要删:打开 {cfg},手动删掉「{c['root']}」里的 seeu"
+           + (",删完再运行一次这条(把接入记录清掉)" if rec else ""))
         _p("\n没有要移除的。")
         return 0
     else:
+        if os.path.isfile(cfg):             # 动设置之前先留一份(原来移除不备份)
+            try:
+                os.makedirs(BAK, exist_ok=True)
+                bk = os.path.join(BAK, f"{key}-移除前-{time.strftime('%m%d-%H%M%S')}.json")
+                shutil.copy2(cfg, bk)
+                _p(f"· 已备份设置 → {bk}")
+            except OSError as ex:
+                _p(f"· 备份设置失败({ex}),没动。要删可以手动:打开 {cfg},删掉「{c['root']}」里的 seeu")
+                return 1
         servers.pop(NAME)
         if not servers:
             d.pop(c["root"], None)
@@ -648,6 +667,17 @@ def uninstall(key):
         return 0
     cfg = os.path.expanduser(c["config"])
     found_scope, none_there = None, False
+    if rec:                                 # 有接入记录也看一眼那条现在是不是还是接入命令写的样子;
+        try:                                # 被用户改成了别的写法(npx / uvx 启动…)就不删。查不出来的照旧按记录删
+            _cwd = rec.get("cwd") if rec.get("cwd") and os.path.isdir(rec.get("cwd")) else None
+            code, out = _run([c["cmd"], "mcp", "get", NAME], timeout=60, cwd=_cwd)
+        except Exception:   # noqa: BLE001
+            code, out = None, ""
+        if code == 0 and not _mine(rec, out):
+            _p(f"· 设置里有一条叫 seeu 的,但不是这份 SeeU 接的(接入之后被改成了别的写法),没动。"
+               f"\n  真要删:{c['cmd']} mcp remove {NAME},删完再运行一次这条(把接入记录清掉)")
+            _p("\n没有要移除的。")
+            return 0
     if not rec:                             # 没有接入记录 → 先看那条是不是指着这份 SeeU,不是就不删
         try:
             code, out = _run([c["cmd"], "mcp", "get", NAME], timeout=60)
@@ -763,7 +793,9 @@ def write_pointer():
     """留一张「SeeU 装在这儿」的纸条,给 npm 启动包 seeu-computeruse 找(千问只认 npx 启动命令)。
     内容:用哪个 Python、服务在哪。接入 / 每次服务启动都写一次(装的位置挪了也能跟上)。写不了就算了。"""
     try:
-        from seeu.where import as_plugin
+        from seeu.where import as_plugin, in_temp
+        if in_temp():
+            return      # 临时文件夹里的副本(测试导出包等)不写,免得它被清掉后纸条指空
         if as_plugin():
             # 插件版不写。纸条是给千问的 npx 启动包找 git 版用的;插件版一写,千问就被改去跑插件缓存里那份
             # (换了设置文件),插件一更新旧缓存被删,千问直接启动失败

@@ -1,0 +1,30 @@
+{
+  "name": "seeu",
+  "displayName": "SeeU",
+  "version": "1.9.6",
+  "description": "Background computer use for your Mac, Windows PC or Linux desktop: the AI looks at app windows and clicks, types and scrolls without taking your mouse or switching the front app.",
+  "author": {
+    "name": "@Mr_Bingoo"
+  },
+  "homepage": "https://github.com/Mr-Bingoo/seeu-computeruse",
+  "repository": "https://github.com/Mr-Bingoo/seeu-computeruse",
+  "license": "MIT",
+  "keywords": [
+    "computer-use",
+    "mcp",
+    "automation",
+    "accessibility",
+    "macos",
+    "windows",
+    "linux"
+  ],
+  "category": "productivity",
+  "logo": "assets/icon.png",
+  "skills": "./skills/",
+  "mcpServers": {
+    "seeu": {
+      "command": "${CURSOR_PLUGIN_ROOT}/launch/seeu-mcp",
+      "args": []
+    }
+  }
+}

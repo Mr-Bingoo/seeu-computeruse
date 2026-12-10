@@ -8,6 +8,22 @@ import re
 
 # (中文片段, 英文)。顺序无所谓,用的时候按中文长度从长到短换。
 PHRASES = [
+    # —— (打字中间漏字)
+    ("打进去了,但读回的字比要打的少(中间可能漏了字);没按回车。先 see 看一眼:字是全的就单独按一次回车,缺了就删掉那段重打",
+     "typed, but the text read back has fewer characters than were typed (some may have been dropped in the middle); Return was not pressed. Check with seeu_see: if the text is complete, press Return once on its own; if something is missing, delete that part and type it again"),
+    ("打进去了,但读回的字比要打的少(中间可能漏了字)。先 see 看一眼,缺了就删掉那段重打",
+     "typed, but the text read back has fewer characters than were typed (some may have been dropped in the middle). Check with seeu_see; if something is missing, delete that part and type it again"),
+    # —— (安全模块导入失败 → 拒绝)
+    ("安全检查模块没载入,SeeU 这一步不做(重装或更新 SeeU 后再试)",
+     "SeeU's safety module failed to load, so SeeU won't do this step (reinstall or update SeeU, then try again)"),
+    # —— (Mac / Linux 打字字序核对,句子同 Windows ORDER_HINT)
+    ("打进去了,但读回的字跟要打的顺序对不上(可能有相邻的字对调了);没按回车。先 see 看一眼,错了就删掉那段重打",
+     "typed, but the text read back isn't in the order it was typed (two neighbouring characters may have swapped); Return was not pressed. "
+     "Check with seeu_see; if it's wrong, delete that part and type it again"),
+    ("打进去了,但读回的字跟要打的顺序对不上(可能有相邻的字对调了)。先 see 看一眼,错了就删掉那段重打",
+     "typed, but the text read back isn't in the order it was typed (two neighbouring characters may have swapped). "
+     "Check with seeu_see; if it's wrong, delete that part and type it again"),
+    ("App 自动纠正了拼写", "the app auto-corrected the spelling"),
     # ——
     ('按了对应的菜单项,但 App 迟迟没回话(多半弹了对话框或正忙),动作可能已经生效;没有再发一次按键(免得做两遍)。先 see 看一眼',
      "Pressed the matching menu item, but the app didn't respond in time (it probably opened a dialog or is busy), so it may already have worked; SeeU didn't send the key press again (to avoid doing it twice). Call seeu_see first"),
