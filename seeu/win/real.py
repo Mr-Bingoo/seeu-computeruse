@@ -235,7 +235,7 @@ def _borrow(top, act, kind):
     t0 = time.time()
     try:
         _bring(top)
-        # 之前后台动作补发的「失去激活」可能比真切前台的消息还晚处理,把 Chromium 窗口又弄成「未激活」(真机:真键盘打字落空)
+        # 之前后台动作补发的「失去激活」可能比真切前台的消息还晚处理,把 Chromium 窗口又弄成「未激活」(真键盘打字会落空)
         # → 真到前台后再补一次「激活」
         if W.cls(top) in inputs.CHROMIUM_TOPS:
             u.PostMessageW(top, inputs.WM_NCACTIVATE, 1, 0)

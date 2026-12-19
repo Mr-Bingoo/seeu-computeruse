@@ -1,0 +1,18 @@
+{
+  "addons": {
+    "browser-helper@seeu-computeruse": {
+      "updates": [
+        {
+          "version": "0.3.7",
+          "update_link": "https://raw.githubusercontent.com/Mr-Bingoo/seeu-computeruse/main/seeu/web/firefox/seeu-browser-helper.xpi",
+          "update_hash": "sha256:b5ab537ebb45706ef28d201c5a981a37c5bb052aa1ba5d844ef3bb67ca0af7d6",
+          "applications": {
+            "gecko": {
+              "strict_min_version": "140.0"
+            }
+          }
+        }
+      ]
+    }
+  }
+}

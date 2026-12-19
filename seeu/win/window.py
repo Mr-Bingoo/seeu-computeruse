@@ -454,10 +454,24 @@ def cursor():
 
 # ─────────────────────────────── 截窗口 ───────────────────────────────
 
+NO_CAPTURE = "这个窗口不让截图(程序自己打开了 Windows 的防截图保护),截出来只会是黑的"
+
+
+def no_capture(h):
+    """程序给这个窗口开了防截图(SetWindowDisplayAffinity)→ True。认出来、照实说,不绕过。读不到当没有。"""
+    try:
+        v = wt.DWORD(0)
+        return bool(u.GetWindowDisplayAffinity(h, ctypes.byref(v))) and v.value != 0
+    except Exception:   # noqa: BLE001
+        return False
+
+
 def capture(h):
-    """PrintWindow 后台截窗口 → (w, h, BGRA 字节)。被挡着也截得到(真机);最小化的截不到 → 抛 RuntimeError。"""
+    """PrintWindow 后台截窗口 → (w, h, BGRA 字节)。被挡着也截得到;最小化的截不到 → 抛 RuntimeError。"""
     if u.IsIconic(h):
         raise RuntimeError("窗口最小化了,截不到画面")
+    if no_capture(h):                        # 不交出黑图:AI 会照着黑图乱点,动作前后比画面也会误判「没反应」
+        raise RuntimeError(NO_CAPTURE)
     _, _, w, hh = rect(h)
     if w <= 0 or hh <= 0:
         raise RuntimeError("窗口没有大小,截不到画面")

@@ -33,6 +33,7 @@ HINTS = {
     "seeu_tap": ("Click", _act(True)),
     "seeu_long_press": ("Long-press", _act(True)),
     "seeu_type": ("Type text", _act(True)),
+    "seeu_web_image": ("Insert a picture into a web page", _act(True)),
     "seeu_press": ("Press a key", _act(True)),
     "seeu_menu": ("Click a menu item", _act(True)),
     "seeu_manage": ("Manage SeeU settings", _act(True)),

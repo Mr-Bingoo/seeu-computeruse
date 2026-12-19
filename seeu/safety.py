@@ -19,7 +19,7 @@
 系统设置读不到窗口标题时按拦处理(原来只查当前桌面上的窗口)。
 接在:bgclick._prepare / click、bgkey.press / type_unicode / type_physical、ax.press / type_text / set_text / menu、
 act._ladder(借真鼠标那条路也在里面)、web.type。直接调底层的程序(镜像、模拟器自动化)碰不到这几条。
-第 4 条的弹窗进程名只按公开资料写,除「想要控制」那个外都还没在真机上逐个核对过。
+第 4 条的弹窗进程名只按公开资料写,除「想要控制」那个外都还没逐个核对过。
 """
 import os
 import re
@@ -107,8 +107,9 @@ def check_keys(key, mods=()):
 BLOCKED_TEXT = [
     ("下载后直接运行", r"\b(curl|wget)\b[^\n|]*\|\s*(sudo\s+)?(ba|z|da|k|fi)?sh\b"),
     ("下载后直接运行", r"\b(ba|z)?sh\s+(-c\s+)?[\"']?\$\(\s*(curl|wget)\b"),
-    ("用管理员权限运行(sudo)", r"(^|[\s;&|`(])sudo\s+[-a-zA-Z/.~$]"),
-    ("删整个硬盘 / 家目录", r"\brm\s+(-[a-zA-Z]*[rf][a-zA-Z]*\s+)+(--no-preserve-root\s+)?(/|~/?|\$\{?HOME\}?/?|/\*|~/\*|\$\{?HOME\}?/\*|/Users/?\S*)(\s|$)"),
+    # 安全对齐:照 Linux 认「!sudo」(Jupyter 单元格)、引号里的 sudo(os.system('sudo …'))、pkexec / doas
+    ("用管理员权限运行(sudo)", r"(^|[\s;&|`(!'\"\[])(sudo|pkexec|doas)(\s+[-a-zA-Z/.~$]|['\"],)"),
+    ("删整个硬盘 / 家目录", r"\brm\s+(-[a-zA-Z]*[rf][a-zA-Z]*\s+)+(--no-preserve-root\s+)?(/|~/?|\$\{?HOME\}?/?|/\*|~/\*|\$\{?HOME\}?/\*|/Users/?\S*|/home/?\S*|/(?!(private/)?(tmp|var/folders)(/|\s|$))(System|Applications|Library|bin|sbin|etc|private|var)(/\S*)?|/usr(/(?!local(/|\s|$))\S*)?)(\s|$)"),   # 三边都认 /Users、/home;Mac 再认系统目录(/System、/Applications、/Library、/usr 等,/usr/local、/opt、临时文件夹 /tmp、/private/tmp、/var/folders 照放)
     ("抹盘", r"\bdiskutil\s+(erase|zero|secureErase|partitionDisk|reformat)"),
     ("抹盘", r"\bdd\b[^\n]*\bof=/dev/"),
     ("格式化磁盘", r"\bmkfs(\.\w+)?\s+/dev/"),
@@ -250,13 +251,25 @@ SETTINGS_PRIVATE = re.compile(r"隐私|安全|密码|自动化|辅助功能|屏�
                               r"Camera|Microphone|Login Items|Users (&|and) Groups|Device Control|Data Access|设备控制|数据访问|"
                               r"共享|Sharing|"
                               # Apple 账户、传输或还原、启动磁盘、描述文件 / 设备管理(改账户、抹掉 Mac、换启动盘、装描述文件)
-                              r"Apple 账户|Apple 帳戶|Apple Account|Apple ID|传输或还原|傳輸或重置|Transfer or Reset|"
+                              r"Apple\s*账户|Apple\s*帳戶|Apple Account|Apple ID|传输或还原|傳輸或重置|Transfer or Reset|"
                               r"启动磁盘|啟動磁碟|Startup Disk|描述文件|描述檔|设备管理|裝置管理|Profiles|Device Management|"
                               # 繁体系统(台湾 / 香港)的叫法:繁体首选语言本来整个不碰系统设置(_lang_other),
                               # 词表也补上,首选语言读错 / 改过时多一道
                               r"隱私|私隱|密碼|自動化|輔助使用|螢幕(與|及)系統錄|螢幕錄|完整磁碟|檔案與檔案夾|檔案及檔案夾|輸入監控|"
                               r"開發者工具|開發人員工具|定位服務|位置服務|聯絡人|通訊錄|相機|麥克風|登入項目|使用者與群組|用戶與群組|"
-                              r"裝置控制|資料取用|資料存取|分享", re.I)
+                              r"裝置控制|資料取用|資料存取|分享|"
+                              # macOS 27.3 把辅助功能授权页改名成「System & App Protection Override / 系统与App保护覆盖」,
+                              # 另有几页的叫法也换过(录屏、摄像头、App管理…)。名字取自系统自带的 SecurityPrivacyExtension,
+                              # tests/offline/settings_pages_test.py 拿系统里的现行叫法逐个核对,再改名会报
+                              r"Protection Override|Override System|System Audio Recording|Bypass System|Passkey|Remote Desktop|Local Network|Paste from Other|"
+                              r"(Removable|Network) Volumes|Speech Recognition|Motion (&|and) Fitness|^Calendars$|^Reminders$|^Photos$|"
+                              r"Media & Apple Music|Wallet|Protected Folders|受保护的文件夹|受保護的?(檔案夾|資料夾)|"
+                              r"Control (Your|your entire) Mac|Read and Monitor|"
+                              r"媒体与\s*Apple|钱包|控制(整台)?\s*Mac|读取并监控|媒體與\s*Apple|錢包|控制(整部|你的整部|你的)\s*Mac|讀取(並監控|及監察)|"
+                              r"保护覆盖|覆盖系统|绕过系统|无障碍|录屏|系统录音|摄像头|App\s*管理|联系人|通行密钥|远程桌面|本地网络|从其他\s*App|"
+                              r"宗卷|语音识别|运动与健身|^日历$|^提醒事项$|^照片$|"
+                              r"App\s*防護|保護覆蓋|覆蓋系統|繞過系統|系統錄音|取用磁碟|檔案和檔案夾|通行密鑰|遠端桌面|區域網路|卷宗|卸除式|"
+                              r"語音(辨識|識別)|動作與健身|^行事曆$|^日曆$|^提醒事項$|^相片$|從其他\s*App|本地網絡|檔案和資料夾|通行密匙|遙距桌面", re.I)
 # 能调 SeeU 的 AI 桌面 App(名字沿用老的,cdp/doctor 在用):Claude;ChatGPT(本机 /Applications/ChatGPT.app 包名就是
 # com.openai.codex;老版 ChatGPT 是 com.openai.chat)
 CLAUDE_BUNDLES = {"com.anthropic.claudefordesktop", "com.openai.codex", "com.openai.chat"}
@@ -389,6 +402,9 @@ def why_not(pid, look=False):
     if not pid:
         return None
     name, bundle = _info(pid)
+    if not name and not bundle:
+        # 安全对齐(同 Windows):名字、包名都读不出来 = 认不出是不是终端 / 密码程序 / 系统授权框,不碰
+        return "读不出这个窗口属于哪个程序(进程可能刚退出,或是系统程序),认不出是什么"
     if is_terminal(name, bundle):
         return f"{name} 是终端,往里打字等于能执行任何命令"
     if bundle in SCRIPT_APPS or (not bundle and name in SCRIPT_APP_NAMES):
@@ -469,8 +485,10 @@ def check_app(app, look=False):
 
 # ---------------------------------------------------------------- 菜单
 # 简体中文访达里实际叫「清倒废纸篓」(原来只写了「清空」,拦不住);顺带补繁体和英式英文的叫法
-BLOCKED_MENU = re.compile(r"清[空倒]废纸篓|[清倒]空?垃圾桶|立即[删刪]除|退出登录|注销|登出|锁定屏幕|鎖定螢幕|关机|關機|"
-                          r"强制退出|強制結束|\b(Empty (the )?(Trash|Bin)|Delete Immediately|Log Out|Lock Screen|Shut Down|Force Quit)\b", re.I)
+# 安全对齐:补 Windows / Linux 的叫法(跨平台 App 在 Mac 上也用):清空回收站、永久删除、休眠、Sign out / Log off、Shutdown
+BLOCKED_MENU = re.compile(r"清[空倒]废纸篓|[清倒]空?垃圾桶|清空回收站|立即[删刪]除|永久[删刪]除|退出登录|注销|登出|锁定屏幕|鎖定螢幕|关机|關機|"
+                          r"休眠|强制退出|強制結束|\b(Empty (the )?(Recycle Bin|Trash|Bin)|Delete (Immediately|Permanently)|Permanently delete|"
+                          r"Log ?Out|Log ?Off|Sign ?out|Lock Screen|Shut ?Down|Power Off|Hibernate|Force Quit)\b", re.I)
 # 「重启」类只认整个名字(系统菜单里的「重新启动…」「Restart」「Restart Now」「重启」),
 # 「Restart Kernel」「Restart Language Server」「重启服务」这类程序自己的按钮不算;英文词加词边界(「Design Outline」里的 sign out 不算)
 BLOCKED_RESTART = re.compile(r"^\s*(重新启动|重新開機|重启|Restart|Reboot)(\s*(Now|Computer|电脑|计算机|系统))?\s*(\(&?[A-Za-z]\))?\s*(\.{3}|…)?\s*$|"
@@ -520,11 +538,15 @@ def _int(v):
 
 # 苹果菜单「睡眠 / Sleep」(只认整个名字,App 自己的「Sleep Timer」「睡眠模式设置」不算)
 BLOCKED_SLEEP = re.compile(r"^\s*(睡眠|Sleep)\s*(\(&?[A-Za-z]\))?\s*(\.{3}|…)?\s*$", re.I)
+# 安全对齐:切换用户(同 Windows、Linux);磁盘工具的「抹掉…」/「Erase…」(整块磁盘抹掉)。都只认整个名字
+#   (「Eraser」「抹掉格式」这类不算)
+BLOCKED_EXACT = re.compile(r"^\s*(切换用户|切換使用者|Switch User|抹掉|Erase)\s*(\(&?[A-Za-z]\))?\s*(\.{3}|…)?\s*$", re.I)
 
 
 def check_menu(path):
     for p in path:
-        if BLOCKED_MENU.search(str(p)) or BLOCKED_RESTART.search(str(p)) or BLOCKED_SLEEP.search(str(p)):
+        if BLOCKED_MENU.search(str(p)) or BLOCKED_RESTART.search(str(p)) or BLOCKED_SLEEP.search(str(p)) \
+                or BLOCKED_EXACT.search(str(p)):
             raise Refused(f"菜单「{p}」是危险操作,SeeU 不点(这一步请你自己来)")
 
 

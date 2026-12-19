@@ -17,12 +17,13 @@ import re
 import subprocess
 import time
 from urllib.parse import urlsplit
+from seeu import apps as _apps     # App 名单集中在一处
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 DIR = os.path.expanduser("~/.seeu/seeu_web")   # 不跟 SEEU_HOME:中转程序是浏览器拉起的,读不到用户的环境变量,三处要对得上就都写死
 ALLOW_FILE = os.path.join(DIR, "allow.json")
-SAFARI = {"Safari", "Safari Technology Preview"}
-CHROME_LIKE = {"Google Chrome", "Microsoft Edge", "Brave Browser", "Chromium", "Vivaldi"}   # Arc 没有这个开关
+SAFARI = _apps.AEJS_SAFARI      # 名单在 seeu/apps.py
+CHROME_LIKE = _apps.AEJS_CHROME_LIKE      # 名单在 seeu/apps.py
 TIMEOUT = 20        # 第一次控制某个浏览器系统会弹授权框;没人点就卡在这,到点按「没授权」处理(定时任务别无限等)
 
 HOWTO = {
@@ -52,7 +53,8 @@ def running(app):
         from seeu.ax import same_app
         return any(same_app(n, app) for n, _, _ in running_apps(fresh=True))     # 只查不启动:别用 1 秒内的旧名单
     except Exception:
-        return subprocess.run(["pgrep", "-xq", app]).returncode == 0
+        from seeu.common import proc as _proc      # 查进程设上限,卡住当没开。B2:写法共用一份
+        return _proc.pgrep(app, 3, quiet=True, os_error=True)
 
 
 def _instances(app):
@@ -242,6 +244,24 @@ def current(app):
     raise AEError("浏览器没有打开的窗口", "no_tab")
 
 
+def set_current(app, tab):
+    """把这个标签切成它所在窗口当前显示的那个(不拉浏览器到前面、不换窗口顺序)。
+    只给「浏览器整个藏着」时用(调用方查),好让真点击那条路能点这一页(真点击只认当前显示的标签)。
+    回解析后的标签(dict);切完核对它真成了当前的,没成报 AEError。"""
+    t = find_tab(app, tab)
+    wid, idx = str(t["id"]).split(":", 1)
+    if app in SAFARI:
+        s = (f'tell application "{app}" to tell (first window whose id is {int(wid)}) '
+             f'to set current tab to tab {int(idx)}')
+    else:
+        s = (f'tell application "{app}" to set active tab index of (first window whose id is {int(wid)}) to {int(idx)}')
+    _osa(s)
+    t2 = find_tab(app, t["id"])
+    if not t2.get("active") or t2.get("url") != t.get("url"):
+        raise AEError("切标签没成", "error")
+    return t2
+
+
 def find_tab(app, tab):
     """AI 给的标签编号 → 现在的标签(dict,id 是解析后的编号)。
     Safari 编号只在这里按 _SEEN 解析一次;js() / page() 拿到的一律是解析后的编号、不再解析
@@ -339,7 +359,7 @@ def _page_fn(name):
     return _FN[name]
 
 
-PAGE_CODES = ("page", "stale", "bad_action", "bad_target", "not_found", "refused")   # 网页函数自己会回的错误码(background.js pageAct)
+PAGE_CODES = ("page", "stale", "bad_action", "bad_target", "not_found", "refused", "covered", "has_content")   # 网页函数自己会回的错误码(background.js pageAct)
 
 
 # 像 SeeU 命令的地方:seeu 后面(空格 / 点)接着英文字母,如「seeu allow」「seeu.web.install」。
@@ -363,7 +383,7 @@ def page(app, fn, args, tab=None, expect_url=None):
     """跑插件同款的网页函数(pageSnapshot / pageAct / pageRead),返回解析好的结果。tab / expect_url 见 js()。"""
     code = ("JSON.stringify((function(){try{return (" + _page_fn(fn) + ").apply(null," +
             json.dumps(args, ensure_ascii=False) + ")}catch(e){return {__err:String(e),code:'page'}}})())")
-    raw = js(app, code, tab, expect_url) if expect_url else js(app, code, tab)
+    raw = js(app, code, tab, expect_url) if expect_url else js(app, code, tab)      # 这里出的错分不分得清做没做:见 web._sent(超时、osascript 出错 = 说不准)
     try:
         r = json.loads(raw) if raw and raw != "missing value" else None
     except ValueError:
@@ -435,15 +455,23 @@ def origin(url):
     return f"{scheme}://{host}"
 
 
-def _load_allow():
+def _load_allow(strict=False):
+    """读允许名单(跟插件中转程序共用 web.host.read_allow):认带 BOM 的;读不懂当空名单(一个都不放行),
+    strict=True 时抛 BadAllowList(改名单前用)。"""
+    from seeu.web.host import read_allow
+    return read_allow(ALLOW_FILE, strict=strict)
+
+
+def allowed_list(strict=False):
+    """strict=True:名单文件读不懂时抛 AEError(bad_list),给「列网站」用(原来显示成空名单,
+    跟「加网站一直失败」对不上);查放不放行的地方照旧读不懂 = 空名单。"""
+    if not strict:
+        return _load_allow()
+    from seeu.web.host import BadAllowList
     try:
-        return json.load(open(ALLOW_FILE, encoding="utf-8"))
-    except Exception:
-        return []
-
-
-def allowed_list():
-    return _load_allow()
+        return _load_allow(strict=True)
+    except BadAllowList as ex:
+        raise AEError(str(ex), "bad_list")
 
 
 def is_allowed(url):
@@ -463,7 +491,11 @@ def allow(url, on=True):
     except RuntimeError as ex:
         raise AEError(str(ex), "busy")
     try:
-        lst = [x for x in _load_allow() if x != o]
+        from seeu.web.host import BadAllowList
+        try:
+            lst = [x for x in _load_allow(strict=True) if x != o]
+        except BadAllowList as ex:      # v2.0.0 4.2:读不懂就不写,原来当空名单写回去,原名单整份丢掉
+            raise AEError(str(ex), "bad_list")
         if on:
             lst.append(o)
         tmp = f"{ALLOW_FILE}.{os.getpid()}.tmp"     # 插件的中转程序(host.py)也会写这个文件,先写临时文件再换,不留半截

@@ -546,7 +546,7 @@ def draw_queue(qshown, qfold, nq, ry, W, now, sub, row_a):
         nm = r.get("who") or r["app"]
         nw = min(text_w(nm, 12.5, False), NAME_W)
         text(lroot, nm, 12.5, False, 34, m, NAME_W, sub * qa)
-        show_lab = lab == "排队中"            # 中文照小样写「排队中」;英文行太挤,分隔线已写 Queued 就不重复
+        show_lab = lab == "排队中"            # 中文写「排队中」;英文行太挤,分隔线已写 Queued 就不重复
         vw = text_w(lab, 12.5, True) if show_lab else -8
         if show_lab:
             text(lroot, lab, 12.5, True, 34 + nw + 8, m, vw + 4, qa)

@@ -8,6 +8,7 @@
 import os
 import plistlib
 import sys
+from seeu import apps as _apps     # App 名单集中在一处
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
@@ -16,7 +17,7 @@ if ROOT not in sys.path:
 
 APP_DIRS = ("/Applications", os.path.expanduser("~/Applications"), "/System/Applications",
             "/System/Applications/Utilities", "/System/Library/CoreServices/Applications")
-DEEP_FW = ("Electron Framework.framework", "Chromium Embedded Framework.framework")
+DEEP_FW = _apps.DEEP_FW      # 名单在 seeu/apps.py
 DEEP_MAX = 9            # 往 Contents 里最多看几层(豆包的内核在第 8 层)
 FEW_CONTROLS = 5        # 辅助功能读到的控件少于这个 = 基本读不到,只能按截图位置点
 

@@ -1,0 +1,134 @@
+{
+ "extName": {
+  "message": "SeeU Browser Helper"
+ },
+ "extDesc": {
+  "message": "Lets SeeU on your computer read pages, click buttons and fill in forms in the background, only on sites you allow. Talks only to SeeU on this computer; uploads nothing."
+ },
+ "statusChecking": {
+  "message": "Checking the connection…"
+ },
+ "statusOk": {
+  "message": "Connected to SeeU on this computer"
+ },
+ "statusBad": {
+  "message": "Not connected to SeeU on this computer"
+ },
+ "setupAsk": {
+  "message": "The part on this computer isn't set up yet. Tell your AI “set up SeeU's $BROWSER$ extension” and it will do it.",
+  "placeholders": {
+   "browser": {
+    "content": "$1"
+   }
+  }
+ },
+ "setupCmd": {
+  "message": "If you downloaded SeeU's code, you can also open Terminal in its folder and run:"
+ },
+ "copy": {
+  "message": "Copy"
+ },
+ "copied": {
+  "message": "Copied"
+ },
+ "currentSite": {
+  "message": "Current site"
+ },
+ "siteUnsupported": {
+  "message": "This page isn't supported (http/https pages only)"
+ },
+ "allowThis": {
+  "message": "Allow this site"
+ },
+ "disallowThis": {
+  "message": "Stop allowing"
+ },
+ "listTitle": {
+  "message": "Allowed sites"
+ },
+ "none": {
+  "message": "None yet"
+ },
+ "remove": {
+  "message": "Remove"
+ },
+ "notGranted": {
+  "message": "you still need to allow it in $BROWSER$",
+  "placeholders": {
+   "browser": {
+    "content": "$1"
+   }
+  }
+ },
+ "foot": {
+  "message": "Talks only to SeeU on this computer and uploads nothing; only works on sites you allow."
+ },
+ "privacy": {
+  "message": "Privacy"
+ },
+ "errNoHost": {
+  "message": "Not connected to SeeU on this computer"
+ },
+ "errNoReply": {
+  "message": "SeeU on this computer didn't answer within 5 seconds"
+ },
+ "errBadList": {
+  "message": "The allow-list file can't be read (it may have been edited by hand). To avoid losing the existing list, nothing was changed, and $BROWSER$'s permissions were left alone. Please check ~/.seeu/seeu_web/allow.json",
+  "placeholders": {
+   "browser": {
+    "content": "$1"
+   }
+  }
+ },
+ "errBusy": {
+  "message": "Another program is changing the allow list; try again in a moment"
+ },
+ "privacyTitle": {
+  "message": "SeeU Browser Helper · Privacy"
+ },
+ "browserGeneric": {
+  "message": "the browser"
+ },
+ "allowInBrowser": {
+  "message": "Allow in $BROWSER$",
+  "placeholders": {
+   "browser": {
+    "content": "$1"
+   }
+  }
+ },
+ "ready": {
+  "message": "ready"
+ },
+ "siteBrowserPage": {
+  "message": "This is one of the browser's own pages, which extensions can't touch. Open the site you want, then click here to allow it."
+ },
+ "listNote": {
+  "message": "SeeU can only touch these; the Safari switch uses the same list"
+ },
+ "listPartial": {
+  "message": "not connected to SeeU, so the list may be incomplete"
+ },
+ "notGrantedLegend": {
+  "message": "not allowed in $BROWSER$ yet",
+  "placeholders": {
+   "browser": {
+    "content": "$1"
+   }
+  }
+ },
+ "removeSure": {
+  "message": "Remove?"
+ },
+ "builtinTitle": {
+  "message": "You get everything without the extension"
+ },
+ "builtinText": {
+  "message": "On $OS$, SeeU comes with its own background browser. Whatever you need done, just tell the AI. No extension required!",
+  "placeholders": {
+   "os": {
+    "content": "$1"
+   }
+  }
+ }
+}

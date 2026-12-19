@@ -1,0 +1,12 @@
+{
+  "name": "seeu-computeruse",
+  "version": "2.0.0",
+  "description": "Background computer use for your Mac, Windows PC or Linux desktop: the AI looks at app windows and clicks, types and scrolls without taking your mouse or switching the front app.",
+  "mcpServers": {
+    "seeu": {
+      "command": "${extensionPath}${/}launch${/}seeu-mcp",
+      "args": [],
+      "cwd": "${extensionPath}"
+    }
+  }
+}

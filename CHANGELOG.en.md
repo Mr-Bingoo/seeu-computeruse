@@ -4,6 +4,91 @@
 
 Plain talk about each release, no scapegoats to sacrifice here! What's new, what changed, and whether you need to do anything. To update or check your version, just tell the AI "update SeeU" or "check SeeU's version", or run it yourself (`python3` on the Mac and Linux, `python` on Windows): update with `python3 -m seeu update`, check the version with `python3 -m seeu version`.
 
+## v2.0.0 (2026-12-20)
+
+The biggest change in this release is **online sheets and documents**: the AI can now read, write and edit Feishu, Tencent, Google, Kingsoft, Notion and Yuque, all in the background.
+
+- **More browsers work**: on the Mac, Edge, Brave and Firefox work once SeeU's extension is installed.
+- **WeChat works** (Mac / Windows): view, type and send, and the AI asks you before sending.
+- **Fewer wrong clicks and false reports**: when SeeU can't tell whether something went through, it says so instead of having the AI do it again, so nothing gets clicked or sent twice.
+- **The safety rules are now the same on all three systems**: risky actions that only one system used to block are now blocked everywhere.
+- **Reworked under the hood**: the code the three systems share is now a single copy. You'll hardly notice a difference in use.
+
+If you only use SeeU through an AI client, just quit the client completely after updating and open it again. If you call SeeU from your own code, see "Before you upgrade" at the end.
+
+### Online sheets and documents
+
+Sheets and documents in Feishu, Tencent, Google and Kingsoft (WPS), Feishu Base, Tencent smart sheets, Notion (including its databases) and Yuque can be created, written, edited and deleted in the background, without your mouse and without bringing the browser to the front. Safari works, and so does Chrome with the extension.
+
+- **Reads a whole sheet or document at once**: rows off the screen are included, and data separated by blank rows is read in full. Reading only the selection works too. Your clipboard isn't touched.
+- **Everyday editing in sheets**: jump to a cell, select a range, write several rows and columns at once, enter formulas, make text bold, insert rows and columns, merge cells, insert charts, clear a range. Works in Google, Tencent, Feishu and Kingsoft.
+  - Feishu is filled cell by cell, at most 60 cells per call. SeeU checks the position before each cell, and if it is ever wrong, it stops and says how far it got.
+  - Tencent smart sheets take one cell at a time; given a block, they add columns by themselves.
+- **Pictures**: tell the AI where the picture is, and SeeU hands it straight to the page with no file dialog. The picture is uploaded to that site, so SeeU only inserts the ones you name.
+- **Comments**: other people can read comments, so the AI asks you before submitting.
+- **Bold and headings in documents**: several lines typed at once become real paragraphs instead of being squeezed into one.
+- **Notion databases can be filled in**: each cell is listed as "column name · row number"; adding rows and columns and editing cells all work.
+- **No wiping a whole document by accident**: where the whole document is one big field (Yuque, Feishu), SeeU holds off if there is already content, and replaces everything only if you really want it to.
+- **Clicking New no longer creates two files**: browsers often block the new tab the page wants to open, although the file already exists, so the AI used to click again and create another one. Now SeeU opens the file that was created.
+- **The background browser on Windows and Linux can read and write like this too**: sign in there first. On Windows every service was tested with real accounts; on Linux, the main uses of sheets and docs from all six were tested with real accounts too; Tencent smart sheets and Notion databases haven't been tried there yet.
+
+### More browsers and apps
+
+- **Firefox works** (Mac): it has its own extension; tell the AI "install SeeU's Firefox extension". Then click Add in the prompt Firefox shows. Needs Firefox 140 or later.
+- **Edge and Brave tested with real accounts** (Mac): they use the same extension as Chrome. Allowing a site takes two clicks: one in SeeU's small window, one in the box the browser shows.
+- **WeChat for Mac: view, click, type and send**: Recall and Quote in the right-click menu work too. WeChat comes to the front when the menu opens; SeeU waits until you pause, clicks, and switches straight back to the window you were in.
+- **WeChat for Windows: view, click, type and send too**: WeChat sometimes jumps to the front for a moment when SeeU types or clicks, and SeeU switches straight back to the window you were in. Emoji can't be typed in the background; SeeU says which ones were left out.
+- **Right-click menus on web pages work**: delete and rename in document lists, for example. Buttons that only appear when the mouse moves over them can be brought up too.
+- **Buttons that only accept a real person's click now respond**: if a click does nothing and is repeated, SeeU switches to a click the browser treats as real, without using your mouse wherever possible.
+- **The Gemini app can be clicked in the background** (Mac): buttons that didn't respond used to need your mouse.
+- **Apps with only an always-on-top window work** (Mac): such as WeChat DevTools with only its simulator window open.
+- **The Chrome extension has a new look, and English** (Mac): each site gets a small card showing whether it works or still needs you to click Allow. Removing a site takes two clicks, so it can't happen by accident.
+- **Install into the GitHub Copilot app from GitHub's MCP marketplace, even without SeeU installed** (Mac): with uv and Node.js in place, SeeU is downloaded the first time it starts.
+
+### Steadier and safer
+
+- **The same safety rules on all three systems**: SeeU doesn't type into bank-card or security-code fields; doesn't type commands that raise privileges where text can run as a command; doesn't type commands that delete the whole user folder or system folders; doesn't click menus like Sign Out or Empty Recycle Bin; and doesn't touch a window when it can't tell which program it belongs to.
+- **Something already sent that got no answer is no longer called a failure**: the AI would redo it, clicking or sending twice. Now SeeU says it may already have gone through and to look first.
+- **Windows that can't be captured are named as such**: some programs turn on the system's screenshot protection, so their windows come out black. SeeU recognises this and says the window can't be viewed; it doesn't try to get around it.
+- **Long text asks before borrowing your keyboard**: when background typing doesn't go in and your keyboard would have to type more than 100 characters, SeeU stops and asks first.
+- **Keys no longer land in the wrong place** (Mac): if SeeU can't confirm the cursor got into the field, or the tab to press in isn't the front one, it doesn't press.
+- **Typing in Safari is more reliable** (Mac): after you close a window and open a new one, text typed in the background still gets in; and after you open the same page in two windows and close one, SeeU no longer says it can't tell them apart.
+- **Buttons that open a menu are no longer clicked twice, closing it again** (Mac).
+- **The same action isn't done twice** (Mac): when a button press worked but macOS reported an error, or the app was busy and its field couldn't be read, SeeU no longer clicks or types again.
+- **The renamed permission page is recognized** (Mac): macOS 27.3 renamed the Accessibility page; SeeU still recognizes it and never clicks there for you, and when a permission is missing it explains how to add it on the new page.
+- **The site allow list is harder to break**: if the list file is damaged, no site is allowed, the original list isn't overwritten, and the permissions you gave in the browser aren't taken back.
+- **No clicking around while the browser asks for a permission** (Mac): SeeU stops and tells you which site is asking, and you decide.
+- **The floating badge no longer lingers over small things** (Mac): small failures the AI can carry on from by itself no longer show "stuck".
+
+### Small fixes
+
+- **Windows / Linux**: the AI can change settings and manage the site list for you; changes it tries without asking you are blocked; unknown modifier keys are no longer silently dropped.
+- **Linux**: a stale number now says to look again first; English messages no longer contain Chinese; the background browser no longer fails to open pages when the computer signs in automatically (found on Debian; if you signed in to sites there before and pages still don't open, unlock the system keyring first).
+- **Mac**: ⌘A that didn't really select everything is no longer reported as done; a web page that fails to open is reported as a failure; when text doesn't go into a field, SeeU tries once more in the background before borrowing the keyboard.
+- **Code editors**: in Kiro, Qoder, CodeBuddy, Positron and Void, multi-line typing uses plain Return for new lines, so the current line isn't sent to the terminal.
+- **Fuller page lists**: small windows embedded in the page and options in pop-up panels are listed; icon buttons without text show the icon's name; buttons inside web tables are no longer listed twice (Mac).
+- **Other**: several waits now have a limit, so nothing hangs forever; bad characters from a client no longer break SeeU; viewing settings in the terminal shows what is actually in effect; the one-click incident report records every browser.
+
+### Before you upgrade
+
+- **The Chrome extension updates itself**: the first time SeeU uses the extension after you upgrade, it has the extension reload itself and switch to the new version, with nothing for you to do. If that doesn't work, SeeU reminds you: open the extensions page (chrome://extensions in Chrome, edge://extensions in Edge), find SeeU and click "Reload".
+- **Some results changed**:
+  - A tap was already sent in the background and borrowing the mouse couldn't get a turn: was `busy`, now `ineffective` with `code: busy_after_try` (Mac tap and drag). Look at the screen before deciding; don't simply retry.
+  - Adding a site or changing a setting without asking you first: was `failed`, now `refused` (Windows / Linux).
+  - Unknown modifier keys: were silently dropped and the key pressed anyway, now `refused` (Windows).
+  - The site allow-list file can't be read: no site is allowed; adding / removing a site says the list can't be read (instead of overwriting it), and listing sites says the list can't be read instead of showing an empty list.
+  - ⌘A through the menu's Select All that didn't actually select the text, and a web button click after which the page couldn't be read: were `delivered`, now `unverified`.
+  - Tapping into a field before pressing a key, when SeeU can't confirm the cursor got in, or the tab to press in isn't the front one: the key is not pressed. The latter reports `refused` with `code: background_tab`.
+  - Typing into a web field by number on a canvas-based spreadsheet (Feishu Sheets, Tencent Docs and the like) or into a hidden field (web code editors like vscode.dev): was `delivered`, now `unverified` (with the right way to do it). Page listings have a new `placeholder` item (the "click here to start typing" line next to an editor).
+  - Background typing didn't go in and the real keyboard would have to type more than 100 characters: SeeU asks you first even when borrow-mouse is on, reporting `ask_user` with `code: long_text`; once you agree, repeat with `allow_real`.
+- **Result fields are now the same everywhere**: on Windows / Linux the separate `how` field is merged into `note`; typing with Enter always adds a line `return key: pressed / NOT pressed — reason / failed — reason`; new `code` values are `real_off` (borrowing the mouse is turned off and the background route didn't work), `shot_untrusted` (the screenshot is out of date) and `other_desktop` (the window is on another desktop).
+- **Mac `seeu_press` and `seeu_scroll` now accept `target`**: before, it was accepted but ignored.
+- **Mac `seeu_type` on web pages works without `target`**: before, it said a number was required; now the key presses go to the tab showing in the browser (for canvas-drawn pages like Feishu Sheets, Google Docs and Tencent Docs; web code editors too), reported as `unverified`, with Return not pressed automatically; if the tab to type into isn't the front one it reports `refused` with `code: background_tab`, if the focus isn't in the page (e.g. it's in the address bar) `code: focus_not_in_page`, and if the browser has several windows `code: many_windows` (keep only the window you want to write in); if the browser is in front and you used the keyboard or mouse in the last few seconds it doesn't type, reporting `refused` with `code: user_busy`.
+- **An action that was sent but got no answer now reports `unverified`, not `failed`**: this applies to taps, typing and key presses. Look before deciding; don't simply repeat it.
+- **New tool `seeu_web_image`**: inserts a picture from the computer into a web page.
+- **Typing a block of cells on a web page**: call `seeu_type` without `target`, with tabs between columns and newlines between rows. Read everything with `part: "body"` in `seeu_web_read`, or only the selection with `"selection"`. To write into a big field that already has content, use `mode: "append"` (add to the end) or `mode: "replace_all"` (replace everything); without it the result is `refused` with `code: has_content`.
+- **`seeu_tap` has a new `button`**: `"right"` opens the page's own right-click menu, `"hover"` moves the pointer over an item.
+
 ## v1.9.6 (2026-12-10)
 
 This release mainly fixes Windows typing and floating-window details: background typing on Windows no longer occasionally scrambles the order of characters, the floating window no longer shows a blank area when there's no picture, and Linux can connect Google Antigravity with one command.

@@ -6,18 +6,9 @@
 - Jupyter(桌面版、笔记本):Shift+回车 = 运行这一格;
 - 表格(Excel、Numbers、LibreOffice、WPS):Shift+回车 = 往上走一格,多行字会倒着盖掉上面的格子。
 三个系统共用:Mac 传包名 + 显示名,Windows 传 exe,Linux 传 comm / wm_class / app_id。纯计算,不碰系统。"""
+from seeu import apps as _apps     # App 名单集中在一处
 
-PLAIN_ENTER = (
-    # 包名(Mac)
-    "com.microsoft.vscode", "com.vscodium", "com.todesktop.230313mzl4w4u92", "com.trae.app", "com.exafunction.windsurf",
-    "org.jupyter.jupyterlab-desktop", "com.microsoft.excel", "com.apple.iwork.numbers", "org.libreoffice.script",
-    "com.kingsoft.wpsoffice.mac",
-    # 程序名 / 显示名(三个系统)
-    "visual studio code", "code", "code.exe", "code-oss", "codium", "vscodium", "vscodium.exe", "cursor", "cursor.exe",
-    "trae", "trae.exe", "windsurf", "windsurf.exe", "jupyterlab", "jupyterlab.exe", "jupyter",
-    "microsoft excel", "excel", "excel.exe", "numbers", "libreoffice", "soffice", "soffice.bin", "soffice.exe",
-    "scalc", "scalc.exe", "libreoffice-calc", "et", "et.exe", "wps", "wps.exe", "wpsoffice",
-)
+PLAIN_ENTER = _apps.PLAIN_ENTER      # 名单在 seeu/apps.py
 
 
 def plain_enter(*names):

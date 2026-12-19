@@ -5,11 +5,11 @@
 > The diagrams show "what's there and how it flows"; the docs explain "why, and which pitfalls we hit". The diagrams are written in Mermaid: change a line of text and the diagram follows, and GitHub renders them directly.
 > Five kinds: ① overview (what it's made of) ② capability matrix (how far each scenario goes) ③ swimlane diagrams (for one step: who does what, how it decides, how it returns; one per action, typing is split in two)
 > ④ state diagrams (which states it can be in and how it switches) ⑤ mind map (all features at a glance).
-> Permission names: "Accessibility" in the diagrams and tables is called "Device Control and Data Access" on newer macOS.
+> Permission names: "Accessibility" in the diagrams and tables is called "Device Control and Data Access" or "System & App Protection Override" on newer macOS.
 >
 > The diagrams only show SeeU's general approach; where a step was added because the author hit a problem in a real scenario, a short "Example:" paragraph under the diagram explains it.
 
-> 💡 Diagrams marked "Windows preview" or "Linux preview" are for those systems (one overview and one capability matrix each; swimlanes 3.6 and 3.7 are Windows, 3.8 and 3.9 are Linux); all the others show the Mac version. For how Windows and Linux differ, see the [README](../README.en.md).
+> 💡 Diagrams marked "Windows preview" or "Linux preview" are for those systems (one overview and one capability matrix each; swimlanes 3.7 and 3.8 are Windows, 3.9 and 3.10 are Linux); 3.1 one-step setup and 3.13 queueing apply to all three systems; all the others show the Mac version. For how Windows and Linux differ, see the [README](../README.en.md).
 
 ## ① Overview
 
@@ -111,7 +111,7 @@ Dragging (same on all three systems): never in browsers (it works by screen posi
 
 Every scenario goes through the safety rules first: Terminal, system permission prompts, the Privacy & Security part of System Settings, password apps (Keychain, Passwords, 1Password and so on), the AI client running SeeU itself (such as Claude or Codex), SeeU's own floating window buttons (so the AI can't turn on I See for itself), and dangerous shortcuts / commands / menu items are all blocked; password, verification-code and bank card fields are never touched. When opening apps in the background (a tool that only exists in clients such as Qwen, DeepSeek, Kimi, ZCode, Doubao and WorkBuddy), terminals, script apps, password apps, System Settings, browsers, other AI clients and remote-access apps are never opened.
 
-"Background click (private interface)" = posting the click straight to the window through an interface macOS hasn't made public. It may stop working after a system update, and then SeeU automatically falls back to the real mouse (see 3.3).
+"Background click (private interface)" = posting the click straight to the window through an interface macOS hasn't made public. It may stop working after a system update, and then SeeU automatically falls back to the real mouse (see 3.4).
 
 For emulators we suggest ADB first (Android's official debugging tool, a public interface that doesn't go through SeeU): clicks, swipes and screenshots are fully in the background with accurate coordinates. SeeU fills in with background clicks, for example typing Chinese (ADB's built-in input only handles English letters and numbers) or when ADB isn't enabled in the emulator.
 
@@ -146,7 +146,99 @@ Each diagram has one column per module, with time running top to bottom. `alt` =
 The "Desktop feedback" column is what you see on screen; the glow depends on the floating window's "Light" setting: off / takeover (orange only while borrowing the mouse, default) / controlled (purple whenever it's operating).
 The badge just says "SeeU", or "I See" while I See is on (a breathing dot = working); borrowing the mouse and getting stuck aren't shown by color: the floating window expands and says so.
 
-### 3.1 Click a button (native app)
+### 3.1 One-step setup (give the link to your AI)
+
+> You say just one line, "Install SeeU for me: https://github.com/Mr-Bingoo/seeu-computeruse", and the AI does the rest by following the instructions SeeU gives it. The only things you do yourself are turning on permissions (Mac), installing system packages with sudo and logging out and back in (Linux). On Windows there's nothing extra: just follow the AI's prompts.
+> Installing the plugin (Claude Code / Codex) or with uvx skips the "download, connect" steps below; the permission part is the same.
+
+```mermaid
+sequenceDiagram
+  autonumber
+  participant U as You
+  participant AI as AI client
+  participant I as SeeU installer
+  participant C as Client settings
+  participant M as System Settings (Mac)
+  U->>AI: Install SeeU for me + the link
+  AI->>AI: Download SeeU, install the Python libraries
+  opt Linux is missing system packages / the GNOME extension
+    AI-->>U: Gives you the sudo commands to run yourself
+    U->>U: Run them, then log out and back in once
+  end
+  AI->>I: install auto
+  I->>I: Recognize which AI is running this command
+  alt Claude, Codex (they have their own command)
+    I->>C: Back up the settings, then add seeu with the client's own command
+  else Cursor, Trae, VS Code, Kilo, Antigravity (settings file)
+    I->>C: Back up, then add only the seeu entry to mcp.json, nothing else touched
+  else Other clients
+    AI->>C: Adds SeeU to its own MCP settings
+  end
+  I->>I: Install SeeU's usage notes (Skill) if not there yet
+  I->>I: Connect once as a test, count the tools
+  I-->>AI: Connected / can't connect (with how to see the error)
+  AI-->>U: Start a new conversation (some clients need a restart)
+  U->>AI: Use SeeU to look at Finder<br/>(File Explorer on Windows)
+  AI->>AI: Calls the SeeU check
+  alt Windows
+    AI-->>U: No system permissions needed, just follow the AI's prompts
+  else Mac permissions missing
+    AI->>M: Opens the right page (Accessibility / Screen Recording)
+    AI-->>U: Passes on the exact message: which app to allow, then restart it
+    U->>M: Turn the switch on yourself
+    Note over U,M: The permission belongs to "the app that starts SeeU":<br/>claude in the Claude Code tab, the SeeU helper in the chat tab,<br/>Cursor inside Cursor… the SeeU check says which
+  end
+  AI-->>U: Ready to use
+```
+
+To remove it: `python3 -m seeu uninstall <client>`; where there's a backup, the settings are restored as they were.
+
+### 3.2 Click a button (native app)
+
+In two diagrams: the first covers what happens before the click (queueing, checks, finding the right target), the second the click itself and what follows (three routes, verifying, borrowing the real mouse); the step numbers continue. Web pages in browsers are covered in 3.12.
+
+**Diagram 1: before the click — queueing, checks, finding the target**
+
+```mermaid
+sequenceDiagram
+  autonumber
+  participant U as User
+  participant AI as AI / project
+  participant E as SeeU entry
+  participant Q as Queue
+  participant S as Safety
+  participant F as Desktop feedback
+  AI->>E: Click a button (number / name / position on the screenshot)
+  E->>F: Badge "SeeU" breathes,<br/>card says "Clicking 'OK'"<br/>(with only coordinates, it reads the text at the click point:<br/>on the text it says so,<br/>next to it, "Clicking near 'OK'")
+  opt The AI gave a reason
+    E->>F: Reason in grey under "Now…",<br/>at the bottom of the picture in live view,<br/>fades after 3 s
+  end
+  E->>Q: Queue
+  Note over Q: iPhone Mirroring / BlueStacks in use by another automation program of yours → refused (device_busy)<br/>One task at a time per app, waits up to 30 s, then → busy<br/>Click by position that queued for over 3 s: the window moved or the picture at that point changed → stale (look again first)
+  E->>S: Safety rules check
+  alt Blocked (Terminal, password apps, system prompts,<br/>the AI client running SeeU…)
+    S-->>AI: refused "please do this step yourself"
+    AI-->>U: Passes it on
+  end
+  E->>E: Find the target
+  alt By number
+    E->>E: Ask whether this control is still there, and where<br/>(gone, or a different window was looked at → stale, the AI looks again first)
+  else By name
+    E->>E: Look the control up by name
+  else By position on the screenshot
+    alt A Chrome / Electron window that is fully covered, on another desktop<br/>or hidden, or the Mac is locked or its display asleep (the screenshot can't be trusted)
+      E-->>AI: No click (failed), use a number, a menu or a shortcut,<br/>or ask the user to uncover the window
+    else That point is on a button that can be pressed
+      E->>E: Press that button directly instead (as accurate as using its number)
+    end
+  end
+  E->>S: Check what is about to be clicked
+  Note over S: Buttons and menus called "Empty Trash", "Delete Permanently", "Log Out", "Shut Down",<br/>"Restart", "Switch User", "Erase" and the like → refused<br/>"Paste" (or a menu item with ⌘V / ⌘X / ⌘Z) while the cursor is in a password<br/>or verification-code field → refused
+  E->>E: Line up the routes: Accessibility, by control → background click → real mouse
+  Note over E: A background click crashes the interface of Antigravity, Gemini, Kimi and ZCode,<br/>so that route is skipped for them
+```
+
+**Diagram 2: the click and after — three routes, verifying, borrowing the real mouse**
 
 ```mermaid
 sequenceDiagram
@@ -158,56 +250,56 @@ sequenceDiagram
   participant R as Route
   participant A as Target app
   participant F as Desktop feedback
-  AI->>E: Click a button
-  E->>F: Badge "SeeU" breathes,<br/>card says "Clicking 'OK'"<br/>(with only coordinates, it reads the text at the click point:<br/>on the text it says so,<br/>next to it, "Clicking near 'OK'")
-  opt The AI gave a reason
-    E->>F: Reason in grey under "Now…",<br/>at the bottom of the picture in live view,<br/>fades after 3 s
+  E->>R: Route 1: Accessibility, by control
+  R->>A: Press (no front-window change, mouse untouched)
+  opt Light = controlled
+    F-->>U: Purple glow around the screen
   end
-  E->>S: Safety rules check
-  alt Blocked (Terminal, system prompts,<br/>the AI client running SeeU…)
-    S-->>E: Refuse
-    E-->>AI: refused "please do this step yourself"
-    AI-->>U: Passes it on
-  else Allowed
-    E->>E: Pick routes by app type<br/>(Accessibility → background click → real mouse)
-    E->>R: Route 1: Accessibility, by control
-    R->>A: Press (no front-window change, mouse untouched)
-    opt Light = controlled
-      F-->>U: Purple glow around the screen
-    end
-    F-->>U: Purple agent cursor "SeeU" moves onto the button
-    E->>E: Verify by reading back / comparing screenshots
-    alt Took effect
-      E-->>AI: delivered<br/>(the result names the control it hit)
-    else It's a button and it was pressed, but the screen barely changed
-      E-->>AI: unverified<br/>(the button's response counts, no re-press with the real mouse,<br/>so nothing is pressed twice, the AI looks first)
-    else No effect
-      E->>R: Route 2: background click<br/>(compare screenshots after the click,<br/>no change = record the scene, next route)
-      E->>E: Two checks before borrowing the mouse:<br/>a text field with the cursor already in it → delivered<br/>a button that can't be "pressed", no visible change<br/>→ unverified, the AI looks first
+  F-->>U: Purple agent cursor "SeeU" moves onto the button
+  E->>E: Verify: compare screenshots before and after (one every 0.4 s, up to 2.5 s),<br/>and the text in the window<br/>Checkboxes and switches: did their own value change within 0.6 s
+  alt Took effect
+    E-->>AI: delivered<br/>(names the control it hit, with its number if a number was used,<br/>e.g. Button "Delete" (#14))
+  else An ordinary button was pressed, but the screen barely changed
+    E-->>AI: unverified<br/>(the button's response counts, no other route is tried,<br/>so nothing is pressed twice, the AI looks first)
+    Note over E: If the AI clicks the same button again within 20 s:<br/>route 1 is skipped, background click first, then the real mouse
+  else Most of the picture moves by itself (video, carousel)
+    E-->>AI: unverified (screenshots can't tell, not done again)
+  else No effect / can't be pressed
+    E->>R: Route 2: background click<br/>(focus only, not brought to front, then compare screenshots again,<br/>no change = next route)
+    E->>E: Two checks before borrowing the mouse:<br/>a text field with the cursor already in it → delivered<br/>a button or checkbox that can't be "pressed": read its state, the focus<br/>and the area around the click, still no change → unverified, the AI looks first<br/>(only if the AI clicks it again within 60 s is the mouse borrowed)
+    alt Borrow mouse = off
+      E-->>AI: ineffective "the mouse wasn't borrowed, per your settings,<br/>check whether it already worked"
+    else Borrow mouse = ask
+      F-->>U: Toast at the top right for 12 s:<br/>just this once / automatic for this round / decline
+      E-->>AI: ask_user (once you choose, the AI comes back with your choice)
+    else Borrow mouse = on (default)
       E->>R: Route 3: borrow the real mouse
       R->>S: May I borrow it?
-      loop You're typing,<br/>or kept using the mouse/keyboard<br/>for more than about 1.5 s (with a limit)
-        S->>S: Wait until you've stopped for about 3 s
+      alt The window is on another desktop
+        S-->>AI: refused (other_desktop)<br/>"please switch over, or move the window here"
+      else You used the mouse/keyboard in the last second
+        S-->>AI: refused (user_busy)<br/>"you're using the computer, not borrowing it"<br/>(no waiting, no grabbing, the AI tries again a bit later)
+      else The target app shows a dialog
+        S-->>AI: No click<br/>(exception: the target is in the dialog the AI last looked at)
       end
-      S->>S: Mouse queue<br/>(only one task borrows the real mouse at a time,<br/>others wait, with a limit)
+      S->>S: Mouse queue<br/>(one task at a time on the whole computer, waits up to 15 s,<br/>then → busy, in use by another project of yours → refused)
       F-->>U: Floating window expands:<br/>"Using your mouse<br/>(clicking 'OK') / don't move it,<br/>back in a few seconds"<br/>(top of the island when multitasking)
-      F-->>U: Bright orange agent cursor,<br/>name tag shows your name
+      F-->>U: Bright orange agent cursor,<br/>name tag shows the name you set
       opt Light = takeover or controlled
         F-->>U: Orange glow around the screen
       end
       F->>F: The badge gets out of the way<br/>(ignores the mouse for these seconds)
-      S->>S: Refuse if SeeU's own badge is still underneath
+      S->>S: Refuse if SeeU's own badge is still on top
       Note over S,F: So the AI can't click SeeU's own buttons and turn on I See for itself
       S->>A: Bring to front, click with the real mouse
-      Note over U,S: If you keep using the mouse/keyboard for more than about 1.5 s = pause,<br/>resumes about 3 s after you stop. No click while the target app shows a dialog
+      Note over U,S: If you touch the mouse/keyboard while it's borrowed, the step stops and hands back to you.<br/>Called from a program / scheduled task it uses another level: pauses only after about 1.5 s of continuous use,<br/>resumes about 3 s after you stop
       S->>A: Restore the previous front app and mouse position
       F-->>U: 2.5 s after borrowing,<br/>the expanded window collapses itself
-      E->>E: Verify
+      E->>E: Verify (screenshots again, the cursor landing in the clicked text field also counts)
       alt Success
         E-->>AI: delivered
       else Still no luck
-        F-->>U: Floating window expands: "Stuck:<br/>reason / what to do: …",<br/>stays open until you deal with it (1 hour at most)
-        E-->>AI: Failed (where · why · what to do)
+        E-->>AI: Failed (where · why · what to do)<br/>(a native app that can't be clicked doesn't<br/>open the "Stuck" window, the AI tells you)
       end
     end
   end
@@ -216,7 +308,7 @@ sequenceDiagram
 Whoever opens it closes it: a window that opened itself to say the mouse is being borrowed collapses by itself 2.5 s afterwards; a window you opened stays open until you collapse it, and while the mouse is borrowed it only shows the notice and then switches back. Getting stuck also opens the window by itself; it waits for you to collapse it, or goes back to normal when the AI carries on.
 Fallback: after 60 s idle it shrinks to the badge, then fades after another 60 s; on Windows and Linux it simply disappears after 120 s idle. Stuck is the exception: the window stays open for up to 1 hour, and only then goes away like this.
 
-**Several tasks at once**
+**Several tasks at once** (drawn as a diagram in 3.13)
 
 - What SeeU does:
   - Only one task acts on the same app at a time (on Windows and Linux, the same window); after a step it keeps the app for a few seconds for its next step. The others queue for up to 30 seconds; if their turn doesn't come, the AI is told "busy, try again shortly" — nobody barges in. Several conversations in one AI client and different clients such as Claude and Codex all queue the same way.
@@ -233,7 +325,7 @@ Fallback: after 60 s idle it shrinks to the badge, then fades after another 60 s
 
 Example: running several automation projects at once (a phone app, an Android emulator, web form filling) needs a set of cross-project rules: who's using the mouse, who should give way, how scheduled tasks are staggered, how a crashed program's claim is taken over. The queue above is the smallest piece taken from those rules.
 
-### 3.2 Typing
+### 3.3 Typing
 
 In two parts: Part 1 covers what happens before typing (whether to type, and where), Part 2 what happens after (did it go in, should Return be pressed); the step numbers continue.
 
@@ -336,12 +428,27 @@ sequenceDiagram
   end
 ```
 
+**How typing differs in the Windows preview** (the same skeleton: checks first, type in the background, then verify; Linux works quite differently, see the second diagram in 3.9)
+
+| Stage | What Windows does |
+|---|---|
+| Before typing | Doesn't type when the screen is locked, the window runs as administrator or its program can't be identified; when the named field is a password, verification-code or bank-card field, or has a dangerous name; when the field was given by screenshot position and the screenshot can't be trusted (no click either); when a dialog blocks the window (failed). In File Explorer's address bar it only types paths of existing folders |
+| Your own browser | Only types into a field SeeU has just clicked into |
+| How it types | Clicks the field in the background first, then sends the characters one by one in the background; the front isn't borrowed |
+| Verifying | First checks whether the picture, the text read back, the window title or the controls changed; if so, reads back and looks for the last 3 characters (waits up to 1.2 s more when reading back is slow). There's no step that looks for the ending by text recognition in a screenshot |
+| Scrambled order, dropped characters | Not judged under 4 characters, nor in your own browser ("the last few characters are missing" is still judged) |
+| Only part went in (partial) | Four cases: a line break didn't go through partway in background typing; you switched windows partway while the keyboard was borrowed; the last few characters weren't found when reading back; fewer characters read back than were typed (read once more 0.4 s later and still fewer) |
+| Windows only | The field's content was read before typing and reads back exactly the same afterwards → unverified, Return isn't pressed |
+| It didn't go in | Only when the field can be read back and clearly nothing went in does it borrow the keyboard and retype, following the borrow-mouse setting (with the same conditions first: not on another virtual desktop, allowed by the settings, its turn in the queue); if it can't be read back nothing is borrowed, so the text isn't typed twice. After typing with the borrowed keyboard it only checks for a change, not the order or the ending |
+| Return | Typed in the background: only checks that File Explorer's address bar holds an existing folder, otherwise Return isn't pressed. Typed with the borrowed keyboard: Return is pressed with it too, after checking again that the cursor isn't in a password-type field and the target window is still in front |
+| Spelling auto-correction | Not handled (Mac only) |
+
 Example: when the author tested in BlueStacks (an Android emulator), text that wouldn't go in was caused by Android's input connection breaking, so even a real keyboard couldn't type; and with the window on another desktop, switching to the front just grabbed the front window for nothing. So emulators skip foreground typing and report no effect straight away.
 
-### 3.3 iPhone Mirroring: background clicks and scrolling (private interface)
+### 3.4 iPhone Mirroring: background clicks and scrolling (private interface)
 
 > **Highlight**: clicks and scrolling in Mirroring use macOS's unpublished SkyLight interface (`SLEventPostToPid`) to post events straight to the mirroring window: **your mouse doesn't move and the front window doesn't change**. This is what lets SeeU work truly in the background in iPhone Mirroring and emulators.
-> **⚠️ Good to know up front**: ① a system update may change it → SeeU checks every time whether the interface is still there and goes straight to the real mouse if not; ② posted events come with no receipt, so there's no telling whether a click landed → it verifies by comparing screenshots, and if nothing changed it records the scene and falls back to the real mouse;
+> **⚠️ Good to know up front**: ① a system update may change it → SeeU checks every time whether the interface is still there and goes straight to the real mouse if not; ② posted events come with no receipt, so there's no telling whether a click landed → it verifies by comparing screenshots, and if nothing changed it falls back to the real mouse;
 > ③ buttons are found by recognizing text in screenshots, which doesn't depend on this interface and keeps working if it breaks; ④ the approach was learned from the public code of the open-source project Cua; no closed-source program was reverse-engineered.
 
 ```mermaid
@@ -358,20 +465,19 @@ sequenceDiagram
   E->>R: Is the private interface still there?
   alt No (changed by a system update)
     R-->>E: Unavailable
-    E->>S: Click → go straight to the real mouse<br/>(step aside + mouse queue,<br/>see 3.1)<br/>Scroll → report failure right away
+    E->>S: Click → go straight to the real mouse<br/>(step aside + mouse queue,<br/>see 3.2)<br/>Scroll → report failure right away
   else Yes
     E->>F: Card says "Clicking 'OK'"<br/>("…near" when next to the text)<br/>/ "Scrolling down"
     opt You have Apps<br/>or Spotlight open<br/>(a background click would close them)
       E->>E: Wait up to 15 s for you to finish,<br/>on timeout click anyway and save a screenshot of the panel
     end
-    R->>M: First send "mouse moving in from outside the window"<br/>so the window knows where the pointer is
+    R->>M: First give the mirroring window focus without bringing it to the front:<br/>before a click, a primer click just outside its top-left corner,<br/>before scrolling, "mouse moving in from outside the window"
     R->>M: Post the click / scroll events straight to the mirroring process<br/>(mouse untouched, front window unchanged)
     Note over R,M: No receipt for posted events, only the screen shows whether they arrived
     E->>E: Compare screenshots
     alt Screen changed
       E-->>AI: Success
     else No change · click
-      E->>E: Record the scene (before/after screenshots,<br/>which window is at that point)
       E->>S: Fall back to the real mouse and click again<br/>(step aside + mouse queue)
       E-->>AI: Success / failed (where · why ·<br/>what to do)
     else No change · first scroll right after a click
@@ -382,12 +488,12 @@ sequenceDiagram
   end
 ```
 
-Dragging: in iPhone Mirroring SeeU drags in the background first (the same private interface — the author's phone-app gesture unlocks and panel flipping rely on it), and borrows the real mouse only if the screen doesn't change or the private interface is gone (see 3.1); in other Mac scenarios there's no background drag, so it borrows the real mouse right away. If it can't tell whether a drag worked, it doesn't drag a second time (gesture unlocks only allow a few wrong tries).
+Dragging: in iPhone Mirroring SeeU drags in the background first (the same private interface — the author's phone-app gesture unlocks and panel flipping rely on it), and borrows the real mouse only if the screen doesn't change or the private interface is gone (see 3.2); in other Mac scenarios there's no background drag, so it borrows the real mouse right away. If it can't tell whether a drag worked, it doesn't drag a second time (gesture unlocks only allow a few wrong tries).
 
 Example: when the author used iPhone Mirroring on mini program pages inside an app (web pages embedded in the app), they found that after one background click, pop-up panels stopped scrolling; the "small drag" above was added for that, landing on blank space in the list so nothing gets clicked by mistake.
 When an automation needs the mirroring window fixed at 391×859, it can turn on the "fixed size" switch (`SEEU_BASELINE=1`); SeeU doesn't pin the size by default, and any window size works.
 
-### 3.4 Stealth browser at work, then called out
+### 3.5 Stealth browser at work, then called out
 
 ```mermaid
 sequenceDiagram
@@ -410,7 +516,7 @@ sequenceDiagram
     end
     opt You click the Dock icon or "live view"
       B-->>W: A window is showing
-      W->>W: Noticed within about 0.24 s,<br/>notes "was called out"
+      W->>W: Noticed within about 0.3 s<br/>(about 1.5 s if the window is on another desktop),<br/>notes "was called out"
       W->>F: Floating window expands "Stuck:<br/>called onto the desktop / what to do:<br/>reopen with one command" + toast
       W->>W: Records evidence once in the background
       AI->>B: Click / type again
@@ -423,7 +529,7 @@ sequenceDiagram
   end
 ```
 
-### 3.5 Electron app through the debugging port (VS Code as the example)
+### 3.6 Electron app through the debugging port (VS Code as the example)
 
 ```mermaid
 sequenceDiagram
@@ -453,19 +559,18 @@ sequenceDiagram
       E-->>AI: refused "please do this step yourself"
     else Normal
       C->>A: Read the whole file / type / send ⌘S to save
-      C->>C: Read back to verify<br/>(any unsaved changes?)
-      C-->>E: Success
-      E-->>AI: delivered
+      C-->>E: Sent (this route can't read the result back)
+      E-->>AI: unverified<br/>(the AI should read the file again to check)
     end
     opt You call it out from the Dock
-      F-->>U: Stops within 0.2 s,<br/>floating window expands with an explanation + toast
+      F-->>U: Stops within about 0.3 s (about 1.5 s on another desktop),<br/>floating window expands with an explanation + toast
       U->>E: After looking, runs the one-command reopen<br/>(same files)
     end
     E->>C: Close it when done, the port closes with it
   end
 ```
 
-### 3.6 Windows preview: click a button
+### 3.7 Windows preview: click a button
 
 ```mermaid
 sequenceDiagram
@@ -480,12 +585,13 @@ sequenceDiagram
   AI->>E: Click a button<br/>(number / name / screen position)
   E->>F: "SeeU" badge breathes,<br/>card says "Clicking 'OK'"
   E->>S: Safety rules check
-  alt Hit (admin window, command-line window,<br/>password app, the AI client running SeeU…)
+  alt Hit (screen locked, admin window, can't tell which program it is<br/>or whether it runs as admin, command-line window, password app,<br/>Start menu / Windows Search / Settings,<br/>SeeU's own floating window, the AI client running SeeU…)<br/>Launchers (PowerToys Run and the like): look only
     S-->>E: Refuse
     E-->>AI: refused "please do this step yourself"
     AI-->>U: Passes it on
   else Passed
     E->>E: Find the target: a number is checked first<br/>(gone = don't click, ask the AI to look again),<br/>a name is looked up in controls, then in OCR results
+    Note over E: Several windows of the same program: no click if the topmost one changed,<br/>the AI names one with "#window number".<br/>Buttons with dangerous names such as "Empty Recycle Bin", "Shut down", "Sign out" → no click
     opt Only a screen position (or an OCR result)
       E->>E: Can the picture be trusted?<br/>(window covered, machine busy, another virtual desktop)
       alt Can't
@@ -509,17 +615,27 @@ sequenceDiagram
         F-->>U: Orange toast: needs to borrow
         E-->>AI: ask_user (the AI retries once you agree)
       else Borrow mouse = on (default)
-        opt The control can be "pressed" (a button)
+        E->>S: Queue with other SeeU tasks<br/>(one at a time, waits up to 15 s)
+        Note over E,S: No turn → busy.<br/>If the background click has already been sent, it's ineffective (busy_after_try) instead,<br/>the AI looks first and then decides
+        opt The control can be "pressed" (buttons, checkboxes,<br/>drop-downs, options and other directly triggerable controls)
           loop You're moving the mouse or typing (waits about 3 s at most)
             S->>S: Wait until you stop
           end
-          alt Still in use after 3 s
+          alt Same button pressed this way within 20 s and the screen didn't change
+            E->>E: Skip borrowing the front this time, go straight on to the real mouse
+          else Still in use after 3 s
             E-->>AI: refused (user_busy)<br/>"You're using the computer, not borrowing the front"
           else You stopped
             F-->>U: Cursor keeps its color, " · borrowing focus" added to its name
             E->>R: Step 2: borrow the front and press
             R->>A: Front for about 0.03–0.2 s,<br/>then handed straight back
-            E-->>AI: Once pressed, the button's response counts<br/>(unverified if the screen didn't change,<br/>no going on to the real mouse)
+            alt It worked
+              E-->>AI: delivered
+            else A button, pressed, but the screen didn't change
+              E-->>AI: unverified<br/>(the button's response counts, no going on to the real mouse)
+            else Another control, no change
+              E->>E: Go on to borrow the real mouse
+            end
           end
         end
         E->>R: Step 3: borrow the real mouse<br/>(when it's not a button,<br/>or the press didn't work)
@@ -530,7 +646,10 @@ sequenceDiagram
         alt Still in use
           E-->>AI: refused "you're using the computer, not borrowing now"
         else You stopped
-          F-->>U: Bright orange agent cursor
+          F-->>U: Bright orange agent cursor,<br/>the floating window turns orange: "Using your mouse, don't move it"<br/>(lets the mouse through for these seconds, back to normal 2.5 s afterwards)
+          opt Light = takeover (default) or controlled
+            F-->>U: Orange glow around the screen
+          end
           R->>A: Bring to front, check nothing covers the point,<br/>real mouse click (about 0.2 s)
           R->>A: Mouse back where it was, front back to the previous app
           E->>E: Verify
@@ -541,9 +660,9 @@ sequenceDiagram
   end
 ```
 
-Main differences from the Mac (3.1): Windows has no private-interface step, background clicks are window messages; there's an extra "borrow the front and press" step, faster than the real mouse and without moving it; no system permissions to grant.
+Main differences from the Mac (3.2): Windows has no private-interface step, background clicks are window messages; there's an extra "borrow the front and press" step, faster than the real mouse and without moving it; no system permissions to grant.
 
-### 3.7 Windows preview: web pages through the background browser
+### 3.8 Windows preview: web pages through the background browser
 
 ```mermaid
 sequenceDiagram
@@ -575,8 +694,15 @@ sequenceDiagram
         B-->>E: No typing, no keys that change the contents
         E-->>AI: refused "please do this step yourself"
       else Normal
-        B-->>E: Read back and verify
-        E-->>AI: delivered
+        B-->>E: Verify (click: compare page text and address,<br/>typing: read back)
+        alt It matches
+          E-->>AI: delivered
+        else Clicked, but the page shows no change
+          E-->>AI: unverified
+        else Typed text not seen when read back
+          E-->>AI: ineffective (no Return pressed)
+        end
+        Note over E,B: Key presses on this route can't be read back, always unverified
       end
       F-->>U: Floating window says it's working on a page,<br/>live view greyed out (no window to show)
     end
@@ -592,7 +718,11 @@ sequenceDiagram
 
 No long-press or dragging in browsers (both act by screen position and would bypass the allow list); things on a page are clicked by number only.
 
-### 3.8 Linux preview: click a button, type into a field
+### 3.9 Linux preview: click a button, type into a field
+
+In two diagrams: the first clicks a button, the second types into a field.
+
+**Diagram 1: click a button**
 
 ```mermaid
 sequenceDiagram
@@ -604,21 +734,29 @@ sequenceDiagram
   participant R as Routes
   participant A as Target window
   participant F as Desktop feedback
-  AI->>E: Click a button / type into a field<br/>(number / name / screen position)
+  AI->>E: Click a button<br/>(number / name / screen position)
   E->>F: "SeeU" badge breathes,<br/>card says "Clicking 'OK'"
   E->>S: Safety rules check
-  alt Hit (terminal, password field, dangerous menu such as "Run",<br/>the AI client running SeeU, screen locked…)
+  alt Hit (terminal, password field, screen locked, Settings,<br/>the AI client running SeeU…)<br/>Your own browser windows and launchers: look only<br/>Buttons / menus called "Empty Trash", "Power Off", "Log Out", "Run" and the like: no click
     S-->>E: Refuse
     E-->>AI: refused "please do this step yourself"
     AI-->>U: Passes it on
   else Passed
+    E->>E: Queue: one task at a time per window, waits up to 30 s
+    Note over E: Click by position that queued for over 3 s:<br/>no click if the window moved or was resized (stale)<br/>(Linux can't capture the window, so the picture at the click point isn't compared)
     E->>E: Find the target: back to the window it last looked at<br/>(several same-named windows don't get mixed up),<br/>a number is checked first
-    alt By number / name, the control can act or the field accepts text
+    alt By number / name, and the control can act
       F-->>U: Purple agent cursor glides to the target
       E->>R: Step 1: act on the control
-      R->>A: The control's own action / insert text into the field<br/>(mouse and keyboard untouched, no front switch, works when covered)
+      R->>A: The control's own action<br/>(mouse and keyboard untouched, no front switch, works when covered)
       E->>E: Verify (control or window title changed,<br/>or the text read back matches)
-      E-->>AI: delivered
+      alt Changed
+        E-->>AI: delivered
+      else The control is greyed out
+        E-->>AI: ineffective
+      else No visible change
+        E-->>AI: unverified (no borrowing the real mouse, the AI should take a look)
+      end
     else Only a screen position, or the background can't do it<br/>(VS Code input fields, emulators)
       opt Only a screen position
         E->>E: Is that point covered by another window?
@@ -627,7 +765,7 @@ sequenceDiagram
         end
       end
       E->>S: May it borrow?
-      alt Screen locked, a system dialog open,<br/>window minimized or on another workspace
+      alt Screen locked, a system dialog open, the Activities overview showing,<br/>can't tell whether you're using the computer (taken as yes),<br/>window minimized or on another workspace
         S-->>E: No borrowing
         E-->>AI: refused (with the reason)
       else Borrow mouse = off
@@ -637,7 +775,13 @@ sequenceDiagram
         E-->>AI: ask_user (the AI retries once you agree)
       else Borrow mouse = on (default)
         E->>S: Queue with other SeeU tasks, one at a time
-        R->>S: System remote-control permission<br/>(asks you the first time, not after that)
+        R->>S: System remote-control permission
+        alt Never allowed
+          S-->>AI: refused (need_grant)<br/>"run python3 -m seeu check --fix once<br/>and click Allow in the dialog"
+        else Allowed before, but the grant has expired
+          S-->>U: The system may ask again, waits 20 s for you
+          Note over S: Not allowed → refused (need_grant), old grant discarded
+        end
         loop Mouse or keyboard used in the last second (waits up to 6 s)
           S->>S: Wait until you stop
         end
@@ -645,8 +789,8 @@ sequenceDiagram
           E-->>AI: refused "you're using the computer, not borrowing now"
         else You stopped
           F-->>U: Orange named cursor + orange glow around the screen,<br/>the window opens by itself: "Using your mouse",<br/>collapses 2.5 s afterwards
-          R->>A: Bring to front, move the pointer, click / press / type<br/>(Chinese is pasted via the clipboard, then restored)
-          R->>A: Pointer back where it was, front back to the previous app
+          R->>A: Bring to front, move the pointer, click
+          R->>A: Pointer back where it was, front back to the previous app<br/>(not if you've already switched to another program yourself)
           E->>E: Verify
           E-->>AI: delivered, or failed (where · why · what to do)
         end
@@ -655,9 +799,62 @@ sequenceDiagram
   end
 ```
 
-Main differences from Windows (3.6): on Linux the background has only one step, "act on the control" (no mouse messages to windows), so when that can't do it SeeU borrows the real mouse and keyboard; borrowing needs the system's remote-control permission; nothing is borrowed while the screen is locked or a system dialog is open.
+**Diagram 2: type into a field**
 
-### 3.9 Linux preview: web pages through the background browser
+```mermaid
+sequenceDiagram
+  autonumber
+  participant U as User
+  participant AI as AI / project
+  participant E as SeeU entry
+  participant S as Safety · step aside
+  participant R as Routes
+  participant A as Target window
+  participant F as Desktop feedback
+  AI->>E: Type some text into a field (optionally with Return)
+  E->>S: Safety rules check
+  Note over S: Dangerous commands aren't typed · nothing while locked · nothing in your own browser windows<br/>Password-type fields, built-in terminals, anything that isn't a text field → not typed<br/>In fields that can run commands, sudo and the like are stopped as well
+  E->>E: Find the field: the named one if given (not by screen position)<br/>otherwise the field typed into last time, the focused field,<br/>the only text field in the window, in that order, and if none, the AI must name one
+  E->>E: Remember the text already in the field
+  alt The field accepts direct edits
+    F-->>U: Purple agent cursor glides to the field
+    E->>R: Step 1: insert the text at the cursor through the control interface<br/>(no front switch, keyboard untouched)
+  else It doesn't (Chrome, Electron and the like), or the insert failed
+    E->>S: May it borrow the keyboard? (same as "May it borrow?" in Diagram 1)
+    alt Borrow mouse = off / ask
+      E-->>AI: refused / ask_user
+    else On (default)
+      S->>S: Queue → wait until you stop
+      R->>A: Click into the field → check the focus is still in this field,<br/>not in a password field or terminal → confirm it's in front
+      loop Key by key
+        R->>A: Every 20 characters, and before each line break, check<br/>the target window is still in front, stop if it isn't
+      end
+      Note over R,A: Over 200 characters, or text the keys can't produce (such as Chinese):<br/>pasted in one go via the clipboard, then your clipboard text is put back<br/>(if the clipboard holds an image or files nothing is pasted, and SeeU says it can't do it)
+      Note over E: Results of borrowing: no turn in the queue → busy, you're using the computer → user_busy,<br/>no permission → need_grant, you switched away partway / the front window can't be read → partial
+    end
+  end
+  E->>E: Verify: does the text show up when reading back within 1.2 s?
+  alt It's there
+    E-->>AI: delivered (remembers this field, next time it's used when none is named)
+  else It doesn't match / the order is scrambled
+    E-->>AI: unverified (Return isn't pressed)
+  end
+  opt Return was asked for, and the result is delivered
+    alt Multi-line field
+      R->>A: Insert a line break directly
+    else Single-line field
+      R->>A: Use the field's own "activate" action
+    else Neither works, and the settings allow borrowing
+      R->>A: Press Return with the borrowed keyboard (a single-line field is clicked first, and the focus checked again before pressing)
+    else Borrowing isn't allowed
+      E-->>AI: Not pressed, and it says so
+    end
+  end
+```
+
+Main differences from Windows (3.7): on Linux the background has only one step, "act on the control" (no mouse messages to windows), so when that can't do it SeeU borrows the real mouse and keyboard; borrowing needs the system's remote-control permission (run "check --fix" once first and click Allow); nothing is borrowed while the screen is locked or a system dialog is open.
+
+### 3.10 Linux preview: web pages through the background browser
 
 ```mermaid
 sequenceDiagram
@@ -689,8 +886,15 @@ sequenceDiagram
         B-->>E: No typing, no keys that change the contents
         E-->>AI: refused "please do this step yourself"
       else Normal
-        B-->>E: Read back and verify
-        E-->>AI: delivered
+        B-->>E: Verify (click: compare page text and address,<br/>typing: read back)
+        alt It matches
+          E-->>AI: delivered
+        else Clicked, but the page shows no change
+          E-->>AI: unverified
+        else Typed text not seen when read back
+          E-->>AI: ineffective (no Return pressed)
+        end
+        Note over E,B: Key presses on this route can't be read back, always unverified
       end
       F-->>U: Floating window says it's working on a page,<br/>live view greyed out (no window to show)
     end
@@ -704,7 +908,177 @@ sequenceDiagram
   end
 ```
 
-Same as Windows (3.7); only the browser differs: Linux uses Chromium or Chrome (the snap Chromium on Ubuntu works too). Your own browser is look-only for SeeU (tapping, typing, pressing keys and scrolling are refused), so web pages always go to this background browser.
+Same as Windows (3.8); only the browser differs: Linux uses Chromium or Chrome (the snap Chromium on Ubuntu works too). Your own browser is look-only for SeeU (tapping, typing, pressing keys and scrolling are refused), so web pages always go to this background browser.
+
+### 3.11 Press a key / shortcut (native app)
+
+> Key presses have **no fallback to borrowing the real keyboard**: if the background press doesn't go in, SeeU says so, and doesn't borrow your keyboard to press again (Return or ⌘V twice would be bad).
+
+```mermaid
+sequenceDiagram
+  autonumber
+  participant AI as AI / project
+  participant E as SeeU entry
+  participant S as Safety
+  participant R as Route
+  participant A as Target app
+  participant F as Desktop feedback
+  AI->>E: Press Return / ⌘S / Tab …
+  E->>F: Card says "Pressing ⌘S" (with the reason in grey, if given)
+  E->>E: Queue (one task per app at a time, waits 30 s at most)
+  Note over E: Can't get a turn → busy, device held by another project → refused<br/>another task just moved this app's focus → failed (focus_moved),<br/>the AI should click the spot first, then press
+  E->>S: A dangerous shortcut?<br/>(empty Trash, lock screen, log out, force quit)
+  opt Yes
+    S-->>AI: refused
+  end
+  alt SeeU's own copy (VS Code, Chrome…) is running
+    E->>R: Find the page by window title<br/>(not found → wrong_window)
+    alt Focus in the built-in terminal / a password field, or the site isn't on the allow list
+      R-->>AI: refused
+    else Normal
+      R->>A: Send the key through the debugging port
+      R-->>AI: unverified (this route can't read the result back)
+    end
+  else Everything else (native apps, your own browser)
+    E->>S: Checks before pressing
+    Note over S: Keys that put text in a field or submit:<br/>cursor in a password, verification-code or bank-card field → refused<br/>browser: current page not on the allow list → refused<br/>Return / Space: focused button has a dangerous name such as "Delete",<br/>or focus is on the browser's own buttons or an extension page → refused<br/>focus in an editor's built-in terminal → refused<br/>a window was named and the app doesn't answer → failed (no_reply)
+    alt A single-character ⌘ key with a matching menu item (not browsers)
+      R->>A: Choose that menu item (e.g. File → Save)
+      alt Screen changed
+        R-->>AI: delivered (says which menu item)
+      else No change / the app doesn't answer in time
+        R-->>AI: unverified (no key sent as well, so it isn't done twice)
+      end
+    else ⌘A while Select All in the menu is greyed out (common when the app is hidden)
+      R->>A: Find the focused field, set its selection to all the text, read back to check
+      R-->>AI: delivered
+    else Everything else
+      R->>A: Focus without bringing to the front,<br/>if a window was named, check focus is in it (if not → wrong_window)
+      R->>S: Check password fields, terminal and window once more before sending
+      R->>A: Post the key straight to the target process (background, your keyboard untouched)
+      E->>E: Verify: compare screenshots first, then text, cursor and focus
+      alt Changed
+        E-->>AI: delivered
+      else One character into a field, text and cursor readable but neither moved
+        E-->>AI: ineffective (it really didn't go in)
+      else Can't tell
+        E-->>AI: unverified "take a look first, don't just press again"
+      end
+    end
+  end
+```
+
+### 3.12 Reading, clicking and filling in your own Safari / Chrome
+
+> This is the browser you use every day (not the stealth browser of 3.5). SeeU only touches **sites on the allow list**, and only you can add to it: if the AI wants to add one, it must ask you first and pass on your exact words.
+> Three routes, tried in order: ① the browser extension ② the browser's own "Allow JavaScript from Apple Events" switch ③ Accessibility (always there, but it can only read the tab currently showing). Firefox and the like only have route ③.
+
+```mermaid
+sequenceDiagram
+  autonumber
+  participant U as You
+  participant AI as AI / project
+  participant W as SeeU web layer
+  participant P as Three routes<br/>(extension / switch / Accessibility)
+  participant B as Your browser
+  participant F as Desktop feedback
+  AI->>W: Look at this page
+  opt SeeU's own copy (debugging port) is running
+    W->>B: Use it, pages not on the list aren't read
+  end
+  W->>P: ① Extension installed and connected?
+  alt Site already allowed
+    P->>B: Read the page (numbered list + text)
+  else The extension hasn't been allowed on this site
+    P-->>W: "Click the SeeU icon on the page to allow it"<br/>(with I See on, move to the next route)
+  else A page the browser keeps extensions off (web store etc.)
+    P-->>W: Move to the next route and say why
+  end
+  W->>P: ② Switch on, and the site on the allow list?
+  alt Yes
+    P->>B: Read the page
+  else Not on the list
+    P-->>W: No tab named → fall back to ③,<br/>tab named → not_allowed_ae
+  end
+  W->>P: ③ Accessibility (only the tab currently showing)
+  W-->>AI: The list + which route was used
+  AI->>W: Click 12 / type into field 5
+  W->>W: Only the last list seen counts<br/>(not seen yet, or tab changed → stale, look again first)
+  W->>W: Before typing: dangerous commands,<br/>password / verification-code / bank-card fields → refused<br/>(typing on a web page always needs the field's number)
+  W->>B: Check the page's address right now
+  alt It has moved to a site not on the list
+    W-->>AI: Not done, says why
+  else Still on the list
+    P->>B: Click / fill in (your mouse and keyboard untouched)
+    W->>W: Verify: after a click, compare page text and address<br/>(re-read up to 4 times within about 1.5 s), typing is read back
+    alt It worked
+      W-->>AI: delivered
+    else I See off, can't be done
+      F-->>U: Floating window expands "Stuck: why / what to do"
+      W-->>AI: Failed (why · what to do)
+    else I See on, the page changed
+      W->>W: Look again and retry automatically, 3 times at most
+    end
+  end
+  opt The AI wants to open a site that isn't on the list (I See off)
+    W-->>AI: Not opened, the AI should ask you first
+    AI-->>U: "Allow xxx.com?"
+    U-->>AI: Yes
+    AI->>W: Add it to the list (with your exact words)
+    W->>F: Toast says which site was added and the first 40 characters of your words<br/>(empty words → refused)
+    Note over U,F: On the extension route you also click the SeeU icon on the page once yourself
+  end
+```
+
+Things it doesn't do: no long-press, dragging or clicking by screen position in browsers. Before scrolling it asks the page whether it can scroll.
+
+### 3.13 Several tasks using SeeU at once (queueing)
+
+> A "task" = one AI conversation or one automation project. Only one task at a time acts on the same app (on Windows and Linux, the same window). Borrowing the real mouse goes to one task at a time for the whole computer.
+
+```mermaid
+sequenceDiagram
+  autonumber
+  participant T1 as Task 1<br/>(e.g. Claude)
+  participant T2 as Task 2<br/>(e.g. Codex)
+  participant Q as SeeU queue
+  participant A as The same app
+  participant F as Desktop feedback
+  T1->>Q: Wants to click a button in A
+  Q->>A: Nobody holds it → task 1 acts
+  F-->>F: Task 1's cursor (name tag "Claude")
+  T2->>Q: Also wants to act on A
+  Q-->>T2: Waits in the queue (30 s at most)
+  F-->>F: Task 2's cursor dozes (Zz) and fades,<br/>the island's lower part says "queued"
+  loop Task 1 takes long (e.g. typing a long passage)
+    T1->>Q: Reports "still working" every 20 s, nobody can cut in
+  end
+  A-->>T1: This step is done
+  Q->>Q: Keeps A for task 1 for 5 s to do its next step<br/>(not renewed if someone has already waited 10 s or more)
+  alt Task 2's turn comes within 30 s
+    opt This step clicks by position and waited 3 s or more
+      Q->>A: Compare the picture near the click point and the window position
+      alt Changed (over 3%) / window moved
+        Q-->>T2: Not clicked, stale "look again first"
+      end
+    end
+    opt Task 1 moved A's focus and task 2 types / presses keys without naming a field
+      Q-->>T2: failed (focus_moved)<br/>"name the field, clicking it and typing happen in one go"
+    end
+    Q->>A: Task 2 acts
+  else 30 s are up
+    Q-->>T2: busy "busy, try again later" (no pushing in)
+  end
+  opt Any task wants to borrow the real mouse
+    Q->>Q: One queue for the whole computer, waits 15 s at most<br/>(no turn → busy)
+    Q->>Q: If it waited, takes a fresh "before" picture when its turn comes
+  end
+  opt A task quits unexpectedly without letting go
+    Q->>Q: No report for 2 minutes → treated as stuck, cleared automatically
+  end
+```
+
+Queueing is **per app** only: task 1 in Notes and task 2 in VS Code each get on with their own work, no waiting. On Mac and Linux, in browsers and in SeeU's own copy, clicks and scrolling go through scripts in the page and don't hold the app, only typing does. On Windows they always hold it.
 
 ## ④ State diagrams
 
@@ -720,7 +1094,7 @@ stateDiagram-v2
   NotOpen --> Hidden: Launch in stealth (left alone if you have it open)
   Hidden --> Hidden: Read / click / type
   Hidden --> Out: You click the Dock icon or live view
-  Out --> Stopped: Noticed within about 0.24 s, window expands + toast + evidence
+  Out --> Stopped: Noticed within about 0.3 s (about 1.5 s on another desktop), window expands + toast + evidence
   Stopped --> Stopped: Any further action refused (even if hidden again)
   Stopped --> Hidden: You run the one-command reopen (tabs as they were)
   Hidden --> NotOpen: Quit when done
@@ -790,7 +1164,7 @@ stateDiagram-v2
     Halt: Stuck
     [*] --> Work
     Work --> Try: Hits a problem, doesn't stop to ask
-    Try --> Work: Found a way (at most 3 routes / 60 s per spot)
+    Try --> Work: Found a way (if the page changed, look again and retry, 3 times at most)
     Try --> Skip: Can't do it, nothing later depends on it (noted, reported at the end)
     Skip --> Work
     Try --> Halt: Everything later depends on it (stops and reports at once)

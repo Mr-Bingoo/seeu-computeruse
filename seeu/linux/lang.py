@@ -150,12 +150,7 @@ USAGE_EN = """SeeU for Linux (preview)
   python3 -m seeu update [--check]                 update to the new version on GitHub (git clone installs only)"""
 
 
-def is_en():
-    try:
-        from seeu.i18n import lang
-        return lang() == "en"
-    except Exception:   # noqa: BLE001
-        return False
+from seeu.common.lang import is_en    # noqa: E402,F401 A3:三个系统共用一份
 
 
 def _table():

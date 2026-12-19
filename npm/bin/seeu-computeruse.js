@@ -2,7 +2,8 @@
 // SeeU launcher: some AI apps (e.g. Qwen / 千问) only accept MCP servers started with `npx`.
 // This tiny package finds the SeeU you installed (it leaves a note at ~/.seeu/seeu_server.json
 // when you run `python3 -m seeu install ...` or whenever its MCP server starts) and runs it,
-// passing stdin/stdout straight through. No dependencies, nothing is downloaded.
+// passing stdin/stdout straight through. If SeeU isn't installed but uv is (Mac / Windows), it lets uv
+// download and run the same version of SeeU. No dependencies of its own.
 "use strict";
 const fs = require("fs");
 const os = require("os");
@@ -48,6 +49,30 @@ function findSeeU() {
   return null;
 }
 
+// uvx, for when SeeU isn't installed: PATH first, then the places uv's installers use (apps opened from the
+// Dock / Start menu often get a short PATH without them). Only a real file named uvx / uvx.exe counts.
+function findUvx() {
+  if (process.platform === "linux") return null;      // SeeU on Linux needs system packages uv can't bring
+  const win = process.platform === "win32", home = realHome(), env = process.env;
+  const dirs = String(env.PATH || env.Path || "").split(path.delimiter)
+    .concat([env.XDG_BIN_HOME, path.join(home, ".local", "bin"), path.join(home, ".cargo", "bin")])
+    .concat(win ? [env.LOCALAPPDATA && path.join(env.LOCALAPPDATA, "Microsoft", "WinGet", "Links"), path.join(home, "scoop", "shims")]
+      : ["/opt/homebrew/bin", "/usr/local/bin"]);
+  for (const d of dirs) {
+    if (!d || !path.isAbsolute(d)) continue;
+    const f = path.join(d, win ? "uvx.exe" : "uvx");
+    try {
+      if (!fs.statSync(f).isFile()) continue;
+      if (!win) fs.accessSync(f, fs.constants.X_OK);
+      return f;
+    } catch (e) { /* not here: try the next one */ }
+  }
+  return null;
+}
+
+const VERSION = require("../package.json").version;   // npm and PyPI are released together with the same number
+
+const UV_EN = "https://docs.astral.sh/uv/getting-started/installation/";
 const SETUP_EN = "https://github.com/Mr-Bingoo/seeu-computeruse/blob/main/README.en.md#install";
 const SETUP_ZH = "https://github.com/Mr-Bingoo/seeu-computeruse#安装";
 
@@ -73,12 +98,16 @@ function setupText(client) {
   const cmdEn = `${py} -m seeu install ${app || "<app>"}`;
   const cmdZh = `${py} -m seeu install ${app || "<客户端名>"}`;
   return (
-    "SeeU is not installed on this computer yet (or it was moved / never set up), so its tools can't run.\n" +
+    "SeeU is not installed on this computer yet (or it was moved / never set up), and uv wasn't found either, so its tools can't run.\n" +
+    `Easiest: install uv (${UV_EN}), then quit and reopen this app. SeeU is downloaded by itself the first time (a few minutes on a slow network).\n` +
+    "Or install SeeU yourself:\n" +
     `1. Install SeeU: ${SETUP_EN}\n` +
     `2. Run once in Terminal: ${cmdEn}${app ? "" : "   (app names are listed in the README)"}\n` +
     "3. Quit and reopen this app (or restart the SeeU MCP server in it).\n" +
     "Installed SeeU with pip or uvx? Then skip this: in this app's MCP settings, replace the npx command with `uvx seeu-computeruse@latest`.\n\n" +
-    "这台电脑上还没装 SeeU(或装好后挪了位置、还没接入过),所以 SeeU 的工具用不了。\n" +
+    "这台电脑上还没装 SeeU(或装好后挪了位置、还没接入过),也没找到 uv,所以 SeeU 的工具用不了。\n" +
+    `最省事:装好 uv(${UV_EN}),再退出并重新打开这个 App,第一次会自动下载 SeeU(网慢时要等几分钟)。\n` +
+    "或者自己装 SeeU:\n" +
     `1. 先安装 SeeU:${SETUP_ZH}\n` +
     `2. 在终端里运行一次:${cmdZh}${app ? "" : "(客户端名见 README)"}\n` +
     "3. 退出并重新打开这个 App(或在它里面重启 SeeU 这个 MCP 服务)。\n" +
@@ -156,22 +185,26 @@ function serveSetupOnly() {
 }
 
 const d = findSeeU();
-if (!d) {
-  serveSetupOnly();
+const uvx = d ? null : findUvx();
+if (d) {
+  run(d.python, [d.server]);
+} else if (uvx) {
+  process.stderr.write(`SeeU isn't installed here; starting seeu-computeruse ${VERSION} with uv (the first time it downloads about 60 MB).\n`);
+  run(uvx, [`seeu-computeruse==${VERSION}`]);
 } else {
-  startSeeU(d);
+  serveSetupOnly();
 }
 
-function startSeeU(d) {
+function run(cmd, args) {
   const env = Object.assign({}, process.env);
   const home = realHome();
   if (home && env.HOME !== home) {
     env.SEEU_HOST_HOME = env.HOME || "";   // keep what the app set, in case anyone needs it
     env.HOME = home;
   }
-  const child = spawn(d.python, [d.server], { stdio: "inherit", env });
+  const child = spawn(cmd, args, { stdio: "inherit", env });
   child.on("error", (e) => {
-    process.stderr.write(`Could not start SeeU (${d.python} ${d.server}): ${e.message}\n`);
+    process.stderr.write(`Could not start SeeU (${cmd} ${args.join(" ")}): ${e.message}\n`);
     process.exit(1);
   });
   child.on("exit", (code) => process.exit(code === null ? 1 : code));

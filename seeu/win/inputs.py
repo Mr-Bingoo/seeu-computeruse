@@ -86,7 +86,7 @@ def drag(top, pts, hold_ms=0, step_ms=15):
 def type_target(top):
     """往哪个子窗口发字:线程焦点是个真子窗口就用它;读出来是外壳本身(WinUI、后台 Chrome)就找能打字的子窗口。"""
     f = W.focus_of(top)
-    # 🔴 焦点是按「线程」记的:Chrome 好几个窗口共用一个界面线程,读出来的可能是别的窗口里的控件(真机:字打进了另一个 Chrome 窗口)
+    # 🔴 焦点是按「线程」记的:Chrome 好几个窗口共用一个界面线程,读出来的可能是别的窗口里的控件(字会打进另一个 Chrome 窗口)
     if f != int(top) and W.cls(f) != W.cls(top) and W.top_of(f) == int(top):
         return f
     kids = [c for c in W.children(top) if c["visible"]]
@@ -102,9 +102,9 @@ CHROMIUM_TOPS = ("Chrome_WidgetWin_1",)
 
 
 class fake_active:
-    """Chrome / Electron(VS Code)只在「自认为被激活」时才处理后台发来的按键和字符(重启后真机:回车、打字时灵时不灵,
+    """Chrome / Electron(VS Code)只在「自认为被激活」时才处理后台发来的按键和字符(重启后回车、打字时灵时不灵,
     之前靠的是被点过、切过之后残留的激活状态)。动手前给目标窗口补发「你被激活了」(不真的切前台),做完补发「你失去激活了」还原。
-    真机:前台是别的程序时 Chrome / VS Code 回车、打字都稳,前台一直没动;做完不还原,下一次不补发就又不认 → 还原有效。
+    前台是别的程序时 Chrome / VS Code 回车、打字都稳,前台一直没动;做完不还原,下一次不补发就又不认 → 还原有效。
     🔴 只补发「拿到焦点」(WM_SETFOCUS)不够。只对 Chromium 系窗口做,别的程序不需要、也别乱发。"""
     def __init__(self, top):
         self.top = int(top)
@@ -250,7 +250,7 @@ def _key(top, name, mods=(), target=None):
         for m in reversed(mvk):
             post(t, upm, m, lp(m, True))
     if mvk:
-        # 带修饰键:Post 完把「按着」的状态多留 0.5 秒,等对方处理完再改回去(真机:留 0.15 秒时 Chrome 时好时坏,
+        # 带修饰键:Post 完把「按着」的状态多留 0.5 秒,等对方处理完再改回去(留 0.15 秒时 Chrome 时好时坏,
         # Ctrl+A 变成打出 a)。🔴 同步发(SendMessage)试过,Chrome 完全不认修饰键,别再试。
         _with_mods(t, mvk, lambda: send(u.PostMessageW), hold=0.5)
     else:
@@ -282,18 +282,18 @@ class wt_MSG(ctypes.Structure):
 
 
 def _with_mods(t, mvk, fn, hold=0.15):
-    """程序判断 Ctrl / Shift / Alt 按没按,看的是它线程的键盘状态,光发消息改不了(真机:Ctrl+A 变成打出 a)。
+    """程序判断 Ctrl / Shift / Alt 按没按,看的是它线程的键盘状态,光发消息改不了(Ctrl+A 会变成打出 a)。
     挂到目标线程上(共用键盘状态),临时把修饰键设成「按着」,发完等它处理掉再改回去、解挂。不碰用户正在用的前台线程。"""
     import ctypes
     _, tt = W.pid_tid(W.top_of(t))
     _mods_wait(t)       # 跟用户正在用的前台窗口同线程、用户还在打字就不按,报 user_busy
     me = api.kernel32.GetCurrentThreadId()
-    # 🔴 线程要先有自己的消息队列才挂得上别的线程(真机:每个进程第一次 Ctrl+A 都失败,后面的都成 —— 第一次挂失败了没查)。
+    # 🔴 线程要先有自己的消息队列才挂得上别的线程(否则每个进程第一次 Ctrl+A 都失败,后面的都成 —— 第一次挂失败了没查)。
     # PeekMessage 一下就会建队列。
     msg = wt_MSG()
     u.PeekMessageW(ctypes.byref(msg), None, 0x0400, 0x0400, 0)     # WM_USER,PM_NOREMOVE
     if (me, tt) not in _WARMED:
-        # 🔴 每个进程第一次挂到某个线程上,键盘状态设了也不生效(真机:新进程第一次 Ctrl+A 在 Chrome、VS Code 里都打出了 a,
+        # 🔴 每个进程第一次挂到某个线程上,键盘状态设了也不生效(新进程第一次 Ctrl+A 在 Chrome、VS Code 里都打出了 a,
         # 之后的都对);先空挂一次再松开就好了(对照 2/2)。原因没查清,照做就行。
         if u.AttachThreadInput(me, tt, True):
             time.sleep(0.05)
@@ -334,7 +334,7 @@ def scroll(top, sx, sy, dy=0, dx=0):
     t, _, _ = W.child_at(top, sx, sy)
     c = W.cls(t)
     if c in CHROMIUM_CLASSES:
-        # Chrome / Electron:滚轮消息不认,滚动条消息认,一格约 100 像素(真机)
+        # Chrome / Electron:滚轮消息不认,滚动条消息认,一格约 100 像素
         for amount, msg in ((dy, api.WM_VSCROLL), (dx, api.WM_HSCROLL)):
             n = max(1, round(abs(amount) / 100)) if amount else 0
             code = api.SB_LINEDOWN if amount < 0 else api.SB_LINEUP

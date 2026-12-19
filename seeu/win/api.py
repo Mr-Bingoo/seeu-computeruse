@@ -2,7 +2,7 @@
 """SeeU Windows 版 · 系统接口声明(ctypes,只用标准库)。
 
 从探路程序挪过来整理的。🔴 64 位 Windows 上句柄、指针都是 8 字节,
-不声明类型 ctypes 会按 int 传 → OverflowError(真机踩过),所以每个用到的函数都写明参数类型。
+不声明类型 ctypes 会按 int 传 → OverflowError,所以每个用到的函数都写明参数类型。
 Mac 上 import 这个文件会失败(没有 windll),替身测试用 SEEU_WIN_FAKE 换掉整个模块。
 """
 import ctypes
@@ -62,6 +62,7 @@ _sig(user32.ReleaseDC, [wt.HWND, wt.HDC], ctypes.c_int)
 _sig(user32.IsWindow, [wt.HWND], wt.BOOL)
 _sig(user32.IsWindowVisible, [wt.HWND], wt.BOOL)
 _sig(user32.IsIconic, [wt.HWND], wt.BOOL)
+_sig(user32.GetWindowDisplayAffinity, [wt.HWND, ctypes.POINTER(wt.DWORD)], wt.BOOL)
 _sig(user32.GetWindowRect, [wt.HWND, ctypes.POINTER(wt.RECT)], wt.BOOL)
 _sig(user32.GetClientRect, [wt.HWND, ctypes.POINTER(wt.RECT)], wt.BOOL)
 _sig(user32.ClientToScreen, [wt.HWND, ctypes.POINTER(wt.POINT)], wt.BOOL)

@@ -309,7 +309,7 @@ def _auth_hint(key):
            "聊天页 →「SeeU」(SeeU 小程序,首次会自己出现在列表里);终端里用 claude 命令 → 那个终端")
     elif who != app:
         _p(f"   ⚠️ 在 {app} 里用时,要给「{app}」也开这两项:系统设置 → 隐私与安全性 → 辅助功能 / 屏幕录制 → 打开 {app}")
-        _p("      (新版 macOS 里「辅助功能」叫「设备控制和数据访问」(英文 Device Control and Data Access),「屏幕与系统录音」叫「录屏与系统录音」)")
+        _p("      (新版 macOS 里「辅助功能」叫「设备控制和数据访问」或「系统与App保护覆盖」(英文 Device Control and Data Access 或 System & App Protection Override),「屏幕与系统录音」叫「录屏与系统录音」)")
         _p("      (在终端里用 codex 命令的话,授权给的是那个终端)")
 
 
@@ -565,7 +565,7 @@ def install_json(key):
     _p(f"④ 试连一次 {'✅ 能连上,' + str(n) + ' 个工具' if n else '❌ 连不上(运行 python3 -m seeu mcp 看报错)'}")
     _p(f"⑤ 授权:在 {c['label']} 里用时,系统把授权算在「{app}」头上。"
        f"\n   系统设置 → 隐私与安全性 → 辅助功能、屏幕与系统录音 → 都打开「{app}」,开完 ⌘Q 重开 {app}。"
-       f"\n   (新版 macOS 里「辅助功能」叫「设备控制和数据访问」(英文 Device Control and Data Access),「屏幕与系统录音」叫「录屏与系统录音」)"
+       f"\n   (新版 macOS 里「辅助功能」叫「设备控制和数据访问」或「系统与App保护覆盖」(英文 Device Control and Data Access 或 System & App Protection Override),「屏幕与系统录音」叫「录屏与系统录音」)"
        f"\n   也可以先不开:在 {c['label']} 里让它调一次 seeu_check,缺什么它会照原话告诉你。")
     _p(f"\n好了。{c['hint']}\n然后说一句「用 SeeU 看一下访达」试试。")
     _p(f"不想用了:python3 -m seeu 移除 {key}")
@@ -775,7 +775,7 @@ RAYCAST_HOW = (   # 加「Search Servers 搜 seeu」装法(上架后表单自动
     "  → 选 Raycast → 表单已自动填好,⌘回车 保存(在扩展商店里搜不到,SeeU 不是扩展)\n"
     "  也可以自己填:搜「Install MCP Server」→ 名称 SeeU、Transport 选 Standard Input/Output、\n"
     "  Command 填 npx、Arguments 填 -y seeu-computeruse → ⌘回车 安装(这个小启动包会找到本机的 SeeU)\n"
-    "  再给「Raycast」打开辅助功能(新版 macOS 里叫「设备控制和数据访问」)和屏幕与系统录音(新版叫「录屏与系统录音」)(系统问「绕过窗口选择器」时点允许),然后退出 Raycast 再打开。\n"
+    "  再给「Raycast」打开辅助功能(新版 macOS 里叫「设备控制和数据访问」或「系统与App保护覆盖」)和屏幕与系统录音(新版叫「录屏与系统录音」)(系统问「绕过窗口选择器」时点允许),然后退出 Raycast 再打开。\n"
     "  用法:在 Raycast AI 里输入 @SeeU 再说要做什么;第一次说 SeeU 调不了的话,新开一个对话。\n"
     "Raycast keeps MCP servers in its own UI (needs Raycast Pro; 7-day trial for new users; needs Node.js: https://nodejs.org).\n"
     "  Easiest: open Raycast → type \"Search Servers\" and press Return (if that command isn't there yet, first install\n"

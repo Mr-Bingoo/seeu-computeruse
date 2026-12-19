@@ -19,6 +19,9 @@ import sys
 import threading
 import time
 
+from seeu.common import flock as _flk     # B2:文件锁的拿 / 放 / 等,几处共用一份
+from seeu import apps as _apps     # App 名单集中在一处
+
 LEASE_S = 5.0          # 动完一步后接着占这个 App 多久(同一任务下一步直接用)
 WAIT_APP_S = 30.0      # 排队等同一个 App 最多多久
 WAIT_REAL_S = 15.0     # 排队等别的 SeeU 任务借完真鼠标最多多久
@@ -159,7 +162,7 @@ def cursor_color(default=None):
 
 
 def island_wait(app, on, info=None):
-    """排队中:告诉灵动岛(悬浮窗)把这个任务放进下段「排队中」;on=False 收回。悬浮窗关着 / 旧版都不管。"""
+    """排队中:告诉灵动岛(悬浮窗)把这个任务放进下段「排队中」;on=False 收回。悬浮窗关着就不管。"""
     if os.environ.get("SEEU_NO_WATCH"):
         return
     try:
@@ -169,11 +172,9 @@ def island_wait(app, on, info=None):
             from seeu.linux import floatwin as ww
         else:
             from seeu_lib import watch_window as ww
-        f = getattr(ww, "queue", None)
-        if f:
-            info = info or {}
-            f(label_of(_key(app)), on, pos=max(1, int(info.get("ahead") or 1)), holder=info.get("holder") or "",
-              color=cursor_hex())
+        info = info or {}
+        ww.queue(label_of(_key(app)), on, pos=max(1, int(info.get("ahead") or 1)), holder=info.get("holder") or "",
+                 color=cursor_hex())
     except Exception:
         pass
 
@@ -195,7 +196,7 @@ def cursor_hex(default=None):
 
 
 def cursor_wait(on):
-    """排队中:让这个任务的光标打瞌睡(飘 z + 变淡);轮到了收掉。光标没开 / 显示进程是旧版都不管。"""
+    """排队中:让这个任务的光标打瞌睡(飘 z + 变淡);轮到了收掉。光标没开就不管。"""
     if os.environ.get("SEEU_NO_CURSOR"):
         return
     try:
@@ -207,9 +208,7 @@ def cursor_wait(on):
             from seeu.win import cursor as co
         else:
             from seeu_lib import cursor_overlay as co
-        f = getattr(co, "wait", None)
-        if f:
-            f(cursor_key(), on)
+        co.wait(cursor_key(), on)
     except Exception:
         pass
 
@@ -219,7 +218,9 @@ LINUX = sys.platform.startswith("linux")    # Linux 预览版;普通程序也排
 
 
 def _alive(pid):
-    """进程还在不在。🔴 Windows 上不能用 os.kill(pid, 0):那是 TerminateProcess,会把对方直接杀掉。"""
+    """进程还在不在。🔴 Windows 上不能用 os.kill(pid, 0):那是 TerminateProcess,会把对方直接杀掉。
+    拿不准当「还在」:排队和占用靠它判断别的任务还在不在,当没了会把别人还在用的占用清掉、两边同时动一个 App。
+    (几处「查进程还在不在」偏向不同是按用途定的,别合成一个,v2.0.0 结果约定 5.3。)"""
     try:
         pid = int(pid)
     except Exception:
@@ -256,28 +257,14 @@ def _alive(pid):
 
 
 def _lock_nb(fd):
-    """非阻塞拿文件锁:拿到 True,被别人占着 False。Mac 用 flock;Windows 用 msvcrt 锁第一个字节(同 isee._Locked)。"""
-    try:
-        if WIN:
-            import msvcrt
-            os.lseek(fd, 0, 0)
-            msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)
-        else:
-            import fcntl
-            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        return True
-    except OSError:
-        return False
+    """非阻塞拿文件锁:拿到 True,被别人占着 False。Mac 用 flock;Windows 用 msvcrt 锁第一个字节(同 isee._Locked)。
+    B2:拿锁、放锁、等锁的写法收在 seeu/common/flock.py,这里按本模块的 WIN 转过去。
+    🔴 _file_lock 等锁时直接调 flock.wait、不经过这个函数:测试要模拟「拿不到锁」别换这个名字(真占住锁,或换 _flk.wait)。"""
+    return _flk.lock_nb(fd, WIN)
 
 
 def _unlock(fd):
-    if WIN:
-        import msvcrt
-        os.lseek(fd, 0, 0)
-        msvcrt.locking(fd, msvcrt.LK_UNLCK, 1)
-    else:
-        import fcntl
-        fcntl.flock(fd, fcntl.LOCK_UN)
+    _flk.unlock(fd, WIN)
 
 
 class Congested(RuntimeError):
@@ -292,13 +279,9 @@ def _file_lock(name, wait_s, why):
     got = False
     try:
         t0 = time.time()
-        while True:
-            if _lock_nb(fd):
-                got = True
-                break
-            if time.time() - t0 > wait_s:
-                raise Congested(why)
-            time.sleep(0.05)
+        got = _flk.wait(fd, wait_s, 0.05, win=WIN, t0=t0, tm=time)
+        if not got:
+            raise Congested(why)
         yield time.time() - t0
     finally:
         try:
@@ -788,7 +771,7 @@ def mark_focus(app):
         pass
 
 
-DEVICE_APPS = ("iPhone Mirroring", "BlueStacks")      # 状态全局、会留下来的设备画面
+DEVICE_APPS = _apps.DEVICE_APPS      # 名单在 seeu/apps.py
 
 
 def device_busy(app):
@@ -824,8 +807,7 @@ def device_busy(app):
     return (why.format(proj=proj, app=k, ts=cur.get("ts") or "?", label=cur.get("label") or ""))
 
 
-DEVICE_HINTS = {"iPhone Mirroring": re.compile(r"镜像|鏡像|iphone|mirror", re.I),
-                "BlueStacks": re.compile(r"bluestacks|模拟器|模擬器|emulator|安卓|android", re.I)}
+DEVICE_HINTS = _apps.DEVICE_HINTS      # 名单在 seeu/apps.py
 
 
 def _lock_device(cur):
@@ -1153,11 +1135,11 @@ def _stale_why(app, snap, pt, info):
             g1 = None
         if g1 and any(abs(a - b) > 2 for a, b in zip(g0, g1)):    # 窗口挪了内容没变,原来比不出来、照旧位置点偏
             return (f"排队等了 {info['waited']:.0f} 秒,这期间窗口挪动或改了大小,"
-                    "按位置点可能点错;先看一眼(see)再点")
+                    "按位置点 / 滚动可能落错地方;先看一眼(see)再试")
     changed = _changed(app, snap["before"], pt) if snap.get("before") else None
     if changed is not None and changed >= STALE_CHANGE:
         return (f"排队等了 {info['waited']:.0f} 秒,这期间画面变了({changed:.0%}),"
-                "按位置点可能点错;先看一眼(see)再点")
+                "按位置点 / 滚动可能落错地方;先看一眼(see)再试")
     return None
 
 

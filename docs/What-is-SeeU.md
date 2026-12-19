@@ -20,7 +20,7 @@ SeeU lets the AI agent on your device **perform actions and operate apps in the 
   - **AI clients**: connected via MCP and Skill, in three ways: one command (Claude, Codex, Cursor, Trae, VS Code, Kilo Code), added by hand in the client's own settings (WorkBuddy, Doubao, Qwen), or the AI adds SeeU to its own MCP settings (DeepSeek, Kimi Code, Zhipu ZCode and others). For which clients have been tested and how to connect each, see [README "Connect your AI client"](../README.en.md#connect-your-ai-client).
 - **SeeU for Windows** (preview)
   - **Requirements**: Windows 10 version 1607 or later, or Windows 11 (the system features SeeU uses start at 1607; on Windows 10 only version 22H2 has been tested), with Python 3.10 or later. Tested in virtual machines running Windows 10 x64 and Windows 11 ARM; on a physical Windows 11 x64 PC, only installing, viewing windows and typing have been tested. There's no test data yet for physical PCs from various makers or for multiple monitors.
-  - **What it can do**: the everyday things work: look at windows, click, type, press keys, scroll, long-press and drag (background first, borrowing your mouse for a few seconds if that doesn't work); web pages go through SeeU's background browser (Chrome or Edge); a floating badge, an agent cursor and small banners show what's going on. It has a few things fewer than the Mac version (for example, no iPhone Mirroring, and apps built with web technology can't be run as a hidden separate instance).
+  - **What it can do**: the everyday things work: look at windows, click, type, press keys, scroll, long-press and drag (background first, borrowing your mouse for a few seconds if that doesn't work); web pages go through SeeU's background browser (Chrome or Edge); a floating badge, an agent cursor and small banners show what's going on. WeChat 4.2.1 works too: viewing the screen, opening a chat, typing several lines, sending and scrolling; WeChat sometimes jumps to the front for a moment when SeeU types or clicks, SeeU switches straight back to the window you were in, and the AI asks you before sending. It has a few things fewer than the Mac version (for example, no iPhone Mirroring, and apps built with web technology can't be run as a hidden separate instance).
   - **System permissions**: nothing to turn on, unlike Accessibility and Screen & System Audio Recording on the Mac.
   - **AI clients**: connected the same way as on the Mac, and DeepSeek and Zhipu ZCode have been tested too; for Doubao install the x64 build, and Qwen needs updating to a newer build with the "Work" page; the Claude desktop app can be connected with one command but hasn't been tested yet. See [README "Connect your AI client"](../README.en.md#connect-your-ai-client).
 - **SeeU for Linux** (preview)
@@ -45,13 +45,13 @@ It isn't picky about apps and needs no per-app setup. Tell it which app to open,
 |---|---|---|
 | When | Clicking, typing and scrolling all done in the background | Things that can't be done in the background (such as most dragging), or when the background method stops working |
 | On screen | Purple agent cursor with a "SeeU" name tag | Bright orange agent cursor with the name you set (by default this computer's account name, such as "@UserName"); an orange glow around the screen edges reminds you "the computer is being controlled" |
-| While you're using the computer | No effect on each other | If you keep moving the mouse or typing for more than about 1.5 seconds, it pauses; it resumes about 3 seconds after you stop. If you're typing, it waits until you finish |
+| While you're using the computer | No effect on each other | If you've touched the mouse or keyboard in the last second, it doesn't borrow them for that step and tells the AI to try again once you stop (on Windows and Linux it first waits up to about 6 seconds); if you move while they're borrowed, it stops right away and hands back to you. Called from your own program or a scheduled task it uses another level: it pauses after about 1.5 seconds of continuous use and resumes about 3 seconds after you stop |
 | Afterwards | — | Restores your previous front app and mouse position |
 | Other | — | Doesn't click when the target app shows a dialog; never types into password fields |
 
 On Linux, it waits until you've stopped for about 1 second before borrowing, for 6 seconds at most; if you keep using the computer, it doesn't borrow and tells the AI to try again shortly. On Windows, when it needs to borrow the foreground for one press, it also waits until you've stopped (about 3 seconds at most); the cursor keeps its color and gets " · borrowing focus" added to its name. Orange is kept for borrowing your real mouse and keyboard.
 
-**You decide whether it borrows**: "on" by default (with a notice on screen before it borrows); you can switch to "ask" (asks every time) or "off" (never borrows, so steps that need the system mouse will get stuck). To change it, just tell the AI (e.g. "set borrow-mouse to ask"), or run `python3 -m seeu set borrow-mouse on|ask|off` yourself.
+**You decide whether it borrows**: "on" by default (with a notice on screen before it borrows; typing more than 100 characters with your keyboard still asks you first); you can switch to "ask" (asks every time) or "off" (never borrows, so steps that need the system mouse will get stuck). To change it, just tell the AI (e.g. "set borrow-mouse to ask"), or run `python3 -m seeu set borrow-mouse on|ask|off` yourself.
 
 ## Splits itself · several tasks in parallel
 Several conversations in the same AI client, or different clients such as Claude, Codex and Cursor open together, can all use SeeU at the same time.
@@ -88,7 +88,7 @@ On top of the general abilities, the scenarios below get extra handling to stay 
   - **Off (default)**: works on the current tab through Accessibility: it can read, click, type and tick, on any website, even with the window on another desktop. But when the window is minimized it can only read, not type; it can't choose from web drop-downs; it can't read background tabs; forms on modern sites built with React and the like may not register input; no stealth mode.
   - **On**: everything above becomes possible: the window can be minimized, drop-downs work, background tabs can be read and written without switching, modern forms register input, and it can run "stealthily" (no window at all). For safety, SeeU then only works on sites you've added to the allow list; when it meets one that isn't, the AI asks you in the chat first and adds it once you agree.
 - **Stealth Safari**: SeeU starts Safari in the background without ever showing a window (hidden more cleanly than stealth Chrome, which always flashes briefly at startup). Needs the extra permission above. We suggest keeping stealth Safari for SeeU only and using another browser yourself; if Safari is already open, SeeU leaves it alone.
-- **Limits**: on **canvas-based pages** (Tencent Docs, Feishu Sheets and the like) it can only send key presses; for fully background work, use stealth Safari.
+- **Canvas-based pages** (Tencent Docs, Feishu Sheets and the like): can be read in full and written to, see "Online sheets and documents" below; for fully background work, use stealth Safari.
 
 ### 2. Chrome (Chromium engine)
 - **Examples**: Chrome; Edge, Brave, Arc, Vivaldi (untested).
@@ -98,7 +98,7 @@ On top of the general abilities, the scenarios below get extra handling to stay 
   - **Off (default)**: works on the current tab through Accessibility: it can read, click, type and tick, on any website, even with the window on another desktop. But when the window is minimized it can only read, not type; it can't choose from web drop-downs; it can't read background tabs; forms on modern sites built with React and the like may not register input; no stealth mode.
   - **On**: the window can be minimized, drop-downs work, background tabs can be read and written without switching, and modern forms register input. The only catch: when opening a new tab, Chrome jumps to the front for a moment (not with the extension).
 - **Stealth Chrome** (called the "background browser" on Windows and Linux; on the Mac, that means stealth Safari and stealth Chrome): SeeU opens a separate Chrome just for itself and reads and writes pages through the debugging port; neither the extension nor the extra permission is needed.
-- **Limits**: on **canvas-based pages** (Tencent Docs, Feishu Sheets and the like) it can't read cell contents or enter data, so use Safari for those; when stealth Chrome opens a new tab the window flashes briefly and is hidden again right away.
+- **Limits**: **canvas-based pages** (Tencent Docs, Feishu Sheets and the like) need the extension in your own Chrome; the tab to write in must be the one showing in its window, and the window must not be minimized; when stealth Chrome opens a new tab the window flashes briefly and is hidden again right away.
 
 ### 3. Native apps
 - **Examples**: TextEdit, Notes, Finder, and other apps built with the standard Mac interface.
@@ -113,6 +113,8 @@ On top of the general abilities, the scenarios below get extra handling to stay 
 - **Limits**:
   - Where the interface has no readable controls, it can only recognize text on screen.
   - When the app isn't in front, some menu items are greyed out and ⌘ shortcuts may not work (SeeU first presses the matching menu item, so a greyed-out item may not work, e.g. Format → Font → Bold in TextEdit in the background). The most reliable way to clear a field is Delete or the field's ⓧ.
+
+- **WeChat for Mac** (tested with 4.2.1): viewing the screen, opening a chat, typing several lines, sending and scrolling all work in the background. WeChat gives out no information about its buttons and fields, so the AI works from the screenshot and clicks by position. Right-click items such as Recall and Quote work too, but WeChat jumps to the front as soon as the menu opens; SeeU waits until you pause before clicking, then switches straight back to the window you were in. Messages in File Transfer have no Recall item. The AI asks you before sending a message.
 
 ### 4. Electron apps (desktop software built with web tech; Electron, CEF and the like all count)
 - **Examples**: VS Code, GitHub Desktop, Chatbox.
@@ -171,7 +173,7 @@ Read and write ordinary web pages (read, click, fill in, drop-downs, checkboxes,
 | | Safari | Chrome |
 |---|---|---|
 | The "Allow JavaScript from Apple Events" switch | Must be on: Settings → Advanced → tick "Show features for web developers" → Developer → tick the switch, **asks for your password**; macOS also asks once to "allow control of Safari" | Must be on (or install the extension): menu View → Developer, **no password** |
-| Extension | SeeU doesn't offer a Safari extension yet | SeeU offers a developer-mode Chrome extension that you install in your own Chrome (other Chromium-based browsers should take it too, untested). It talks to a local relay program, needs no account and doesn't go online! |
+| Extension | SeeU doesn't offer a Safari extension yet | SeeU offers a developer-mode Chrome extension that you install in your own Chrome (Edge and Brave are tested too; Arc and Vivaldi are not yet). It talks to a local relay program, needs no account and doesn't go online! |
 | For stealth mode | The switch above must be on | Uses the debugging port, **no switches needed** |
 | Which sites it can operate | Switch + website allow list | Extension: the site must be **authorized in Chrome and on the allow list**; the allow list is shared with the switch |
 | Risk of turning the switch on | Any program on your Mac with Automation permission can read and write Safari pages (Safari warns you about this itself) | Switch: any program on your Mac with Automation permission can read and write Chrome pages; extension: only sites authorized in Chrome and on the allow list |
@@ -186,20 +188,57 @@ Read and write ordinary web pages (read, click, fill in, drop-downs, checkboxes,
 | Called out (you open it) | **Noticed within about 0.24 seconds and stops immediately** (all clicks and key presses blocked, and it won't resume on its own even if hidden again); shows a card explaining what happened and records the scene automatically. To continue, one command reopens it in stealth with the tabs as they were | **Noticed within about 0.24 seconds and stops immediately** (all clicks and key presses blocked, and it won't resume on its own even if hidden again); shows a card explaining what happened and records the scene automatically. To continue, one command reopens it in stealth with the tabs as they were |
 | Live view (floating window) | Can't capture anything in stealth (macOS doesn't draw hidden windows). The card's live view button is greyed out with "Stealth mode, no live view" and reminds you "don't open it" | Can't capture anything in stealth (macOS doesn't draw hidden windows). The card's live view button is greyed out with "Stealth mode, no live view" and reminds you "don't open it" |
 
-### Canvas-based pages (Tencent Docs as the example)
-| | Safari | Chrome |
+### Online sheets and documents
+In Safari, and in Chrome with the extension, all of these can be created, written, read back and deleted, entirely in the background and without your mouse.
+
+| | Writing | Reading |
 |---|---|---|
-| Read the selected cell and cell values | ✅ The page has `SpreadsheetApp`, which can be read | ❌ The page has no such object, so nothing can be read; the extension only sees the toolbar and sheet names |
-| Enter data | Can only send key presses to the browser, and only reliably when the page has focus: flaky on another desktop, and on the current desktop it collides with your own typing; with stealth Safari key presses don't interfere, so it can enter data continuously for a long time | Not possible |
-| Known pitfalls | Key names get written in as text, such as "Tab" or "ArrowDown"; unfinished pinyin can get stuck in the edit box (Esc doesn't clear it; only clicking another cell ends editing) | — |
-| Current advice | Have your program put the data on the clipboard and paste with ⌘V yourself; SeeU only reads and checks | — |
+| **Sheets**: Feishu, Tencent, Google | The body is drawn on a canvas: tap the canvas item in the list or select a cell with the arrow keys, type directly, then press Return | The whole sheet at once, or only the selection |
+| **Sheets**: Kingsoft Docs (WPS) | Same as above | The whole sheet at once, or only the selection |
+| **Documents**: Tencent Docs, Google Docs, Kingsoft Writer (WPS) | Tap the canvas item to place the cursor, then type directly; several lines become several paragraphs | The whole document at once |
+| **Databases**: Feishu Base | Select a cell and type directly, or fill in the "add record" card | The whole table at once |
+| **Smart sheets**: Tencent | Select a cell and type directly, one cell at a time | The whole table at once |
+| **Databases**: Notion | Cells are listed as "column name · row number"; open one, type, press Return | Read the page text |
+| **Paragraph-by-paragraph documents**: Feishu Docs, Notion | Type into a paragraph by its number; several lines are fine. In Feishu, consecutive lines share one field: if it already has content, SeeU holds off until it is told to add to the end or replace everything | Read the page text |
+| **One big field**: Yuque | Text can be added after existing content; replacing the whole document needs your explicit OK | Read the page text |
+
+**You can also do this in sheets** (Google, Tencent, Feishu and Kingsoft):
+- **Jump to a cell or select a range**: type `B2` or `A1:C3` into the name box at the top left, then press Return. SeeU checks whether it landed there, and if not, says which cell is selected now.
+- **Write several rows and columns at once**: Feishu is filled cell by cell, at most 60 cells per call; if the position is ever wrong, SeeU stops and says how far it got. The other three take the whole block at once.
+- **Formulas, bold, clearing a range**: type a formula such as `=SUM(A1:A3)` directly; make text bold with the shortcut or the toolbar, and the AI can tell whether the button is on; to clear cells, select them and press delete.
+- **Insert rows and columns**: use the page's own Insert menu; formulas move along.
+- **Merge cells**: select a range, then click the toolbar's merge button.
+- **Insert a chart**: select the data, then use the page's own Insert Chart; you get one in the default style. While the browser is hidden, the chart may appear a few seconds late.
+- **Writing with a range selected**: in Kingsoft and Feishu, SeeU warns first instead of writing. It can't tell when you selected the range yourself with the mouse, and Kingsoft may then drop the extra rows.
+
+**Bold and headings in documents**: select the text, then use the page's own shortcut or toolbar. Tried in Feishu, Tencent, Google, Kingsoft, Notion and Yuque.
+
+**Pictures and comments work in both sheets and documents** (tried in Google, Tencent, Feishu, Kingsoft, Notion and Yuque):
+- **Pictures**: tell the AI where the picture is on your computer. SeeU hands it straight to the page: no file dialog, and your clipboard isn't touched. PNG, JPG, GIF, WebP and BMP, up to 8 MB each. The picture is uploaded to that site, so SeeU only inserts the ones you name.
+- **Comments**: open the page's comment box, write, then submit. Other people can read comments, so the AI asks you before submitting.
+
+**Good to know**:
+- **Tencent Sheets**: while a comment box is open and not submitted, text and pictures you add next may be lost. Submit or cancel it first.
+- **Yuque** saves a draft automatically; click "Update" (更新) before others can see the new content.
+- **Reading everything doesn't touch your clipboard.** It selects everything for a moment, so if you are typing in that browser SeeU waits until you pause.
+- **Direct typing can't be confirmed on the spot**; SeeU says so and has the AI read it back.
+- **While Safari stays hidden**, the body of an empty Feishu document can't be opened for typing; bring Safari into view (it doesn't have to be in front).
+- **When a Feishu Base has just opened**, the table isn't drawn while the browser stays hidden; bring the browser into view once, and it works hidden after that.
+- **The background browser on Windows and Linux** can read and write too; sign in there first. Everything above has been tested with real accounts on Windows; on Linux, the main uses of sheets and docs from all six have been tested with real accounts too; Tencent smart sheets and Notion databases haven't been tried there yet. When Chrome isn't installed and Edge is used as the background browser, it has only been tested on simulated pages. The heading shortcut doesn't work in Kingsoft Writer on Windows.
+
+**Web code editors** (vscode.dev and the like): the editor draws its own text, so text typed in by number may only partly reach it, and SeeU says it can't confirm it; click where to write first, then type without a target (key presses) — Chinese and English both come out right.
 
 ### Other browsers
-Chromium-based browsers like Edge and Arc will most likely work the Chrome way described above, but haven't been tested; Firefox and others haven't been tested either.
+Edge and Brave on the Mac use the same extension and work just like Chrome, online sheets and documents included (tested). Allowing a site takes two clicks: "Allow this site" in SeeU's small window, then Allow in the box the browser itself shows. Arc and Vivaldi are also Chromium-based and will most likely work, but haven't been tested.
+
+**Firefox** on the Mac has its own SeeU extension (tell the AI "install SeeU's Firefox extension"). Reading, clicking and typing all happen in the background. It has been tested with real accounts on Google, Tencent, Feishu, Kingsoft, Notion and Yuque: creating, typing, formulas, merging cells, charts, pictures and comments all work, and Feishu Base, Tencent smart sheets and Notion databases can be filled in too. Good to know:
+- Allowing a site also takes two clicks: one in SeeU's small window, one in the box Firefox shows.
+- It needs Firefox 140 or later. Firefox shows an install prompt; click Add. You only install it once; Firefox updates it by itself when there is a new version.
+- When Firefox isn't on the desktop you're looking at, SeeU can't see the page's latest picture. It says it can't confirm the result and has the AI read the text back.
 
 ### How to choose, in one line
 - Ordinary pages (read, fill in, click): **either works**; use the one you're used to. Chrome flashes briefly when it hides.
-- **No window at all**, or **entering data into Tencent Docs**: only **Safari**.
+- **No window at all**, or **reading and writing online sheets and documents without installing the extension**: use **Safari** on the Mac.
 - We suggest **keeping stealth Safari for SeeU only** and browsing with another browser yourself. If SeeU finds Safari already open at startup, it leaves it alone.
 
 ## I See · I-know-the-risks mode
@@ -233,7 +272,7 @@ The "Safety rules", "Good to know" and "Troubleshooting" sections below match th
 - Never touches terminals, apps that run scripts directly (Script Editor, Automator, Shortcuts), the Privacy & Security pages of System Settings, system password / authorization dialogs, Keychain and password managers, or the AI client running SeeU itself (so the AI can't approve itself).
 - Launchers and automation tools are look-only: SeeU can see them but won't click or type there, because they can run commands directly. On the Mac: Raycast, Alfred, LaunchBar, Spotlight, Keyboard Maestro, BetterTouchTool, Hammerspoon; on Windows: PowerToys Run, Flow Launcher, Listary, uTools, Quicker, AutoHotkey and the like; on Linux: KRunner, Ulauncher, Albert, rofi, AutoKey and the like.
 - No dangerous shortcuts (empty trash, lock screen, log out, force quit…), no clicking buttons or menu items with those names (Empty Trash / Recycle Bin, Shut Down, Log Out…), and no dangerous commands (wiping a disk…; sudo is only blocked where commands can run, such as terminals and editors).
-- Never types into password or verification-code fields; while the cursor is in one it also won't press character keys, Return or Delete, or paste (⌘V / Ctrl+V, Paste in a menu and on-screen buttons named "Paste" all count; keys for leaving the field — Tab, Esc, arrows — still work). It never fills bank-card fields on web pages. (In iPhone Mirroring, emulators and other picture-only scenes, and in Electron apps you installed yourself, SeeU can't tell what kind of field it is, so there this rule relies on the AI; in SeeU's background browser and the Electron apps it opens separately, only standard password inputs are recognised; a frame embedded from another site (common for payments and third-party sign-in) can't be looked into, so it is judged by the frame's own name and address, and one with a plain name is not recognised.)
+- Never types into password, verification-code or bank-card fields; while the cursor is in one it also won't press character keys, Return or Delete, or paste (⌘V / Ctrl+V, Paste in a menu and on-screen buttons named "Paste" all count; keys for leaving the field — Tab, Esc, arrows — still work). (In iPhone Mirroring, emulators and other picture-only scenes, and in Electron apps you installed yourself, SeeU can't tell what kind of field it is, so there this rule relies on the AI; in SeeU's background browser and the Electron apps it opens separately, only standard password inputs are recognised; a frame embedded from another site (common for payments and third-party sign-in) can't be looked into, so it is judged by the frame's own name and address, and one with a plain name is not recognised.)
 - No long-press in browsers: a long-press clicks by screen position, which would bypass the web allow list; things on a page are clicked by number only.
 - Windows only: never touches the Start menu or taskbar search box (typing a program name there and pressing Enter runs it); in the File Explorer address bar, only the path of an existing folder is typed; nothing at all while the screen is locked.
 - Linux only: never touches the Settings app at all or GNOME Shell itself (the Alt+F2 run box, the system menu); nothing at all while the screen is locked; no borrowing your mouse or keyboard while a system dialog (password, authorization) is open; no clicking an editor's "Run" menu that would run the file as a program.
@@ -246,7 +285,7 @@ The "Safety rules", "Good to know" and "Troubleshooting" sections below match th
 
 **Borrowing your mouse:**
 
-- Your real mouse is borrowed for a few seconds only for steps that can't be done in the background (like most dragging): it waits until you stop, restores everything afterwards, and shows a notice. This is on by default (you're notified before it borrows); to change it, tell the AI "set borrow-mouse to off" (never borrow) or "to ask" (ask every time), or run `python3 -m seeu set borrow-mouse off` or `ask` yourself.
+- Your real mouse is borrowed for a few seconds only for steps that can't be done in the background (like most dragging): it waits until you stop, restores everything afterwards, and shows a notice. This is on by default (you're notified before it borrows; typing more than 100 characters with your keyboard still asks you first); to change it, tell the AI "set borrow-mouse to off" (never borrow) or "to ask" (ask every time), or run `python3 -m seeu set borrow-mouse off` or `ask` yourself.
 <!-- /sync:safety -->
 
 <!-- sync:notes -->
@@ -258,7 +297,7 @@ The "Safety rules", "Good to know" and "Troubleshooting" sections below match th
 
 **Mac only:**
 
-- Chrome pages: if you'd rather not turn on Chrome's "Allow JavaScript from Apple Events", install SeeU's Chrome extension instead (it only works on sites you've authorized in Chrome and added to the allow list). Tell the AI "install SeeU's Chrome extension" (or run `python3 -m seeu.web.install` yourself), then load it once on Chrome's extensions page as it explains.
+- Chrome pages: if you'd rather not turn on Chrome's "Allow JavaScript from Apple Events", install SeeU's Chrome extension instead (it only works on sites you've authorized in Chrome and added to the allow list). Tell the AI "install SeeU's Chrome extension" (or run `python3 -m seeu.web.install` yourself), then load it once on Chrome's extensions page as it explains. Edge and Brave use the same extension. Firefox has its own: tell the AI "install SeeU's Firefox extension". Then click Add in the prompt Firefox shows (Firefox 140 or later).
 - Background clicking in iPhone Mirroring uses private macOS interfaces and may stop working after a system update. If that happens, SeeU borrows your mouse to carry on by default (it waits until you stop, shows a notice and restores everything afterwards) — it won't just take over your mouse. If you don't want the "borrow-mouse" setting on by default, you can change the setting (once it's off, some scenarios that must use the system mouse will get completely stuck!)
 
 **Windows only:**
@@ -299,7 +338,8 @@ The "Safety rules", "Good to know" and "Troubleshooting" sections below match th
 ## Known open issues
 - After stealth Safari is called out, it may keep grabbing the keyboard: the cause isn't known yet. It now stops and records the scene as soon as it's called out; if you run into it, please send the recorded scene with your report.
 - Other pop-up panels in some apps in iPhone Mirroring may also stop scrolling: most likely the same cause as "Pop-up panels in iPhone Mirroring" above, not yet tested one by one.
-- Apps that draw their own interface, like WeChat for Mac 4.x (not built with web tech, no debugging port), haven't been tested yet.
+- WeChat for Windows 4.2.1: it can't receive emoji or a few rare characters while SeeU types in the background (all other text goes in, and SeeU says which ones were left out). When a click changes nothing on screen, such as clicking the message box, SeeU can't tell whether it landed and borrows the mouse once more; after opening a chat you can type right away without clicking the box first.
+- Some programs turn on the system's screenshot protection, so their windows come out black. SeeU recognises this and says plainly that the window can't be viewed; it doesn't try to get around it (same on the Mac).
 
 ---
 

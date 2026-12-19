@@ -12,21 +12,25 @@
 
 </div>
 
-Mac 演示 :
+SeeU Multi :
 
-https://github.com/user-attachments/assets/bc5cdecc-fdbd-45fe-918c-b893c1568ebe
+https://github.com/user-attachments/assets/ac5f42b5-a355-4583-b1bf-d2dbae8d94d5
 
-Windows 演示 :
+SeeU Mac :
 
-https://github.com/user-attachments/assets/241a99d8-8a5d-4ac5-8665-6747354fe8f2
+https://github.com/user-attachments/assets/f135689c-560a-4e14-bde6-40d7d98f3367
 
-Linux 演示 :
+SeeU Windows :
 
-https://github.com/user-attachments/assets/a2b8b7fb-6bc3-4e85-8a70-4af7eca8bd3d
+https://github.com/user-attachments/assets/4713b995-fbd8-4e9e-b8b4-570cf92088b5
 
-多任务演示 :
+SeeU Linux :
 
-https://github.com/user-attachments/assets/6684e299-3d3a-41b1-a600-2ae3309a37ab
+https://github.com/user-attachments/assets/396ddd75-95a0-409c-85ed-93b002ca544f
+
+SeeU Multitask :
+
+https://github.com/user-attachments/assets/2522a0f8-04a7-4c0a-89c2-e041b1dd55d1
 
 SeeU 的名字来自发音相同的 CU(Computer Use,让 AI 操作电脑),意思是「先看清，再动手」。
 
@@ -62,9 +66,9 @@ SeeU 的名字来自发音相同的 CU(Computer Use,让 AI 操作电脑),意思�
 
 | 场景 | SeeU 怎么做 |
 |---|---|
-| Safari / Chrome 网页 | 在**后台标签页**里读网页、填表、点按钮，不打扰你正在看的那页 |
+| Safari / Chrome 网页(Edge、Brave、Firefox 要装 SeeU 的插件) | 在**后台标签页**里读网页、填表、点按钮，不打扰你正在看的那页 |
 | 用网页技术做的 App(VS Code 等) | SeeU 在后台另开一份，全程藏着读写，你开着的那份不碰 |
-| iPhone 镜像 | 截图认字，后台点手机屏幕、打开手机上的 App |
+| iPhone 镜像 | 截图认字，后台点手机屏幕（非必要也不会抢你的鼠标）打开手机上的 App |
 
 **Windows 和 Linux 都有的 :**
 
@@ -82,11 +86,14 @@ SeeU 的名字来自发音相同的 CU(Computer Use,让 AI 操作电脑),意思�
 
 ### 最省事 : 把链接丢给 AI
 
-```
-帮我装上 SeeU:https://github.com/Mr-Bingoo/seeu-computeruse
-```
+> [!IMPORTANT]
+> **把下面这句发给你的 AI，就装好了**(Mac、Windows、Linux 都行) :
+>
+> ```
+> 帮我装上 SeeU:https://github.com/Mr-Bingoo/seeu-computeruse
+> ```
 
-AI 会自己下载、装好依赖、接好(认出是哪家 AI 就接哪家)。Mac、Windows、Linux 都行；Linux 上缺的系统软件要用 sudo 装，AI 会把命令给你自己运行，最后还要你注销重新登录一次。
+AI 会自己下载、装好依赖、接好(认出是哪家 AI 就接哪家)。Linux 上缺的系统软件要用 sudo 装，AI 会把命令给你自己运行，最后还要你注销重新登录一次。
 
 ### 也很省事 : 用插件装(Claude Code / Codex)
 
@@ -127,6 +134,21 @@ codex plugin add seeu@seeu-computeruse
 }
 ```
 
+VS Code 里不用自己填，有两种装法(都要先装好 uv) :
+
+- **从 GitHub 的 MCP 市场装** : SeeU 已收录在 [GitHub MCP Registry](https://github.com/mcp/Mr-Bingoo/seeu-computeruse)，在那一页点「Install MCP server」，选「Install in VS Code」。VS Code 默认没打开这个市场，会提示 `not available in the enabled marketplace sources`(找不到)。遇到时打开 VS Code 的设置(Mac 按 `⌘ + ,`，Windows 按 `Ctrl + ,`)，搜 `chat.mcp.gallery.enabled`，勾上，再回去点一次。
+- **一键安装** : 不想动那个开关，或者上面那种装不了，就点这个按钮 :
+
+<a href="https://vscode.dev/redirect/mcp/install?name=seeu&amp;config=%7B%22command%22%3A%22uvx%22%2C%22args%22%3A%5B%22seeu-computeruse%40latest%22%5D%7D"><img src="assets/vscode-zh.png" alt="装进 VS Code" height="36"></a>
+
+浏览器和 VS Code 问要不要打开时点允许，再在打开的那一页点「Install」。没装 uv 的话，右下角会报错，点旁边的「Install uvx」照着装好，完全退出 VS Code 再打开就行。第一次启动要下载几十 MB，网慢时要等几分钟，VS Code 里看不出在下载，别急着关。
+
+GitHub Copilot 的其他软件也能装，同样要先装好 uv :
+
+- **GitHub Copilot 桌面 App** : 在上面那个市场页点「Install MCP server」，选「Install in GitHub Copilot app」，在 App 里点「Allow」，再点「Add server」。这个 App 还要装 [Node.js](https://nodejs.org)。
+- **Xcode**(装了 GitHub Copilot for Xcode) : 打开 GitHub Copilot for Xcode 的设置 → Tools → 「Browse MCP Servers…」，搜 `seeu`，点「Install」。给「GitHub Copilot for Xcode Extension」(不是外面那个 App)开好辅助功能授权，再在 Xcode 里打开一个工程，SeeU 才会启动。
+- **PyCharm 这类 JetBrains 软件**(装了 GitHub Copilot 插件) : 它的市场只列出前 50 个，暂时搜不到 SeeU🤣...要手动加。在 Copilot 聊天面板右上角点「Customizations」→「MCP Servers」→「Add」，Command 填 `uvx seeu-computeruse@latest`，点「Add Server」。
+
 Codex 在终端里一条命令 :
 
 ```bash
@@ -156,7 +178,7 @@ python -m pip install comtypes
 ```
 
 <details>
-<summary>Linux 要先装的系统软件(点开)</summary>
+<summary>Linux 要先装的系统软件(点击可展开查看)</summary>
 
 git 和图片处理库 Pillow 常常没装，先装上；要操作网页还得有 Chromium 或 Chrome，三家默认只带 Firefox :
 
@@ -188,7 +210,7 @@ python3 -m seeu install auto      # 或指定:claude | codex | cursor | vscode |
 python3 -m seeu check             # 看这台电脑上还缺什么，缺的会写怎么办
 ```
 
-Mac 需要打开相关授权(Windows 无需单独设置) : 在 Mac 里跟 AI 说「检查一下 SeeU 还缺什么授权」(或自己运行 `python3 -m seeu check`)，它会告诉你该给谁开(可能是你的 AI 客户端，也可能是 SeeU 小程序)，照着在系统设置 → 隐私与安全性里打开**辅助功能**(新版 macOS 里叫「设备控制和数据访问」，英文界面里叫 Device Control and Data Access)和**屏幕与系统录音**(新版叫「录屏与系统录音」)就行。接上以后由 AI 检查时，缺哪项 SeeU 会直接打开那一页设置(自己在终端检查要加 `--open`)，开关要你亲手打开；系统设置一次只能显示一页，两项都缺时开好一项再检查一次，会打开下一项。开完授权要完全退出 AI 客户端再打开，才会生效。
+Mac 需要打开相关授权(Windows 无需单独设置) : 在 Mac 里跟 AI 说「检查一下 SeeU 还缺什么授权」(或自己运行 `python3 -m seeu check`)，它会告诉你该给谁开(可能是你的 AI 客户端，也可能是 SeeU 小程序)，照着在系统设置 → 隐私与安全性里打开**辅助功能**(新版 macOS 里叫「设备控制和数据访问」或「系统与App保护覆盖」，英文界面里叫 Device Control and Data Access 或 System & App Protection Override)和**屏幕与系统录音**(新版叫「录屏与系统录音」)就行。接上以后由 AI 检查时，缺哪项 SeeU 会直接打开那一页设置(自己在终端检查要加 `--open`)，开关要你亲手打开；系统设置一次只能显示一页，两项都缺时开好一项再检查一次，会打开下一项。macOS 27.3 起，列表里没有要开的程序时，点底部的「+」，在「最近请求」里选它，再点「覆盖系统保护」→「允许」。开完授权要完全退出 AI 客户端再打开，才会生效。
 
 SeeU 显示的文字(检查结果、悬浮标、提示)默认跟着系统语言走 : 系统首选语言是中文就显示中文，否则显示英文。想固定成中文 : 跟 AI 说「把 SeeU 的语言改成中文」，或自己运行 `python3 -m seeu 设置 语言 中文`(改回跟系统走 : `设置 语言 自动`)。用插件或 uvx 装的，终端里没有这个命令，跟 AI 说就行。
 
@@ -196,7 +218,7 @@ Linux 需要运行 `python3 -m seeu check --fix`，它会装上 SeeU 的 GNOME �
 
 ## 接入 AI 客户端
 
-已测试过的 : Claude(Code 以及桌面版聊天页)、Codex、Cursor、Trae 国内版、VS Code + Copilot、Kilo Code、WorkBuddy、豆包、千问、DeepSeek、Kimi Code、智谱 ZCode、MiniMax Code、Google 反重力(Antigravity)、Gemini App(Mac 版，切换到内置的反重力)。
+已测试过的 : Claude(Code 以及桌面版聊天页)、Codex、Cursor、Trae 国内版、VS Code + Copilot、GitHub Copilot 桌面 App、Xcode 和 PyCharm 里的 GitHub Copilot(后面这三个只在 Mac 上测过装好和启动)、Kilo Code、WorkBuddy、豆包、千问、DeepSeek、Kimi Code、智谱 ZCode、MiniMax Code、Google 反重力(Antigravity)、Gemini App(Mac 版，切换到内置的反重力)。
 
 同一家的不同版本(比如 Kimi Code 和 Kimi Work、豆包和豆包的工作版、WorkBuddy 和 CodeBuddy)大多是同一个内核换了个包装 : 测通一个，另一个一般也能用，只是装法可能不同，Mac 上权限也要给它另开一次。
 
@@ -207,8 +229,8 @@ Linux 需要运行 `python3 -m seeu check --fix`，它会装上 SeeU 的 GNOME �
 | Kilo Code(VS Code 插件) | 一条命令 : `install kilo`；接完在 VS Code 里按 ⌘⇧P(Windows / Linux 是 Ctrl+Shift+P)，运行「Kilo Code: Reload Config and Skills」 | Mac / Windows / Linux |
 | WorkBuddy、豆包 | 在它的界面里新建自定义连接器(本机 / STDIO)，填 `python3 -m seeu mcp` | Mac / Windows |
 | 千问 | 步骤多一些，见下面「千问」一段 | Mac / Windows |
-| Raycast(需要 Pro) | 先装 [Node.js](https://nodejs.org)，运行一次 `python3 -m seeu install raycast`(让 Raycast 找得到 SeeU)。再在 Raycast 里输入「Search Servers」回车(第一次没有这个命令的话，先在 Raycast 商店里装「Model Context Protocol Registry」扩展)，搜 `seeu`，选中 SeeU 按回车(Install Server…)，选 Raycast，表单已自动填好，按 ⌘回车 保存(在扩展商店里搜不到，SeeU 不是扩展)；也可以照命令打印的步骤在「Install MCP Server」里自己填。最后给 Raycast 打开辅助功能(新版 macOS 里叫「设备控制和数据访问」)和屏幕与系统录音(新版叫「录屏与系统录音」) | 仅 Mac |
-| Google 反重力(Antigravity)、Gemini App(Mac 版，切换到内置的反重力) | 把「最省事」那句发给它，它会自己装好、加进 MCP 设置。它有时会写进老版本的位置 `~/.gemini/antigravity/mcp_config.json`，而现在的反重力读的是 `~/.gemini/config/mcp_config.json` : 重开后在「Plugins → Installed → MCP Servers」里看不到 seeu，就跟它说「把 seeu 移到 ~/.gemini/config/mcp_config.json」，再完全退出反重力重开。Mac 上最后给 Antigravity 打开辅助功能(新版 macOS 里叫「设备控制和数据访问」)和屏幕与系统录音(新版叫「录屏与系统录音」)。Mac 版 Gemini App 内置的反重力和它共用同一份 MCP 设置 : 在反重力里接好后，Gemini App 里直接能用，权限要给 Gemini 也开一次。Windows 上它有时只装好、没接到自己，跟它说「接到你自己身上」就行；它自己打开的程序没有窗口时，先自己把那个程序打开。Linux 上它只有 Request Review 和 Turbo 两种模式，打开程序都要走终端命令，要你点批准的次数会多一些 | Mac / Windows / Linux |
+| Raycast(需要 Pro) | 先装 [Node.js](https://nodejs.org)，运行一次 `python3 -m seeu install raycast`(让 Raycast 找得到 SeeU)。再在 Raycast 里输入「Search Servers」回车(第一次没有这个命令的话，先在 Raycast 商店里装「Model Context Protocol Registry」扩展)，搜 `seeu`，选中 SeeU 按回车(Install Server…)，选 Raycast，表单已自动填好，按 ⌘回车 保存(在扩展商店里搜不到，SeeU 不是扩展)；也可以照命令打印的步骤在「Install MCP Server」里自己填。最后给 Raycast 打开辅助功能(新版 macOS 里叫「设备控制和数据访问」或「系统与App保护覆盖」)和屏幕与系统录音(新版叫「录屏与系统录音」) | 仅 Mac |
+| Google 反重力(Antigravity)、Gemini App(Mac 版，切换到内置的反重力) | 把「最省事」那句发给它，它会自己装好、加进 MCP 设置。它有时会写进老版本的位置 `~/.gemini/antigravity/mcp_config.json`，而现在的反重力读的是 `~/.gemini/config/mcp_config.json` : 重开后在「Plugins → Installed → MCP Servers」里看不到 seeu，就跟它说「把 seeu 移到 ~/.gemini/config/mcp_config.json」，再完全退出反重力重开。Mac 上最后给 Antigravity 打开辅助功能(新版 macOS 里叫「设备控制和数据访问」或「系统与App保护覆盖」)和屏幕与系统录音(新版叫「录屏与系统录音」)。Mac 版 Gemini App 内置的反重力和它共用同一份 MCP 设置 : 在反重力里接好后，Gemini App 里直接能用，权限要给 Gemini 也开一次。Windows 上它有时只装好、没接到自己，跟它说「接到你自己身上」就行；它自己打开的程序没有窗口时，先自己把那个程序打开。Linux 上它只有 Request Review 和 Turbo 两种模式，打开程序都要走终端命令，要你点批准的次数会多一些 | Mac / Windows / Linux |
 | DeepSeek、Kimi Code、智谱 ZCode、MiniMax Code，以及其他支持 MCP 的 | 把「最省事」那句发给它，它会把 SeeU 加进自己的 MCP 设置；也可以自己在它的 MCP 设置里加一个本机(STDIO)服务，填 `python3 -m seeu mcp` | Mac / Windows(Kimi Code 只测了 Mac)；Linux 上也能这样加(还没测过) |
 
 - **仅 Windows** : Claude 桌面版能一键接入（暂时未测试）；豆包(2026 年 11 月)请装 x64 版，ARM 版暂时接不了。
@@ -221,7 +243,7 @@ Linux 需要运行 `python3 -m seeu check --fix`，它会装上 SeeU 的 GNOME �
 
 1. 照上面装好 SeeU，运行一次 `python3 -m seeu install qianwen`。
 2. 在千问里切到「工作」→「连接」→「+ 添加」→「手动填写配置」，类型选 STDIO，名称填 `seeu`，命令填 `npx -y seeu-computeruse`。
-3. 仅 Mac : 给「千问」打开辅助功能(新版 macOS 里叫「设备控制和数据访问」)和屏幕与系统录音(新版叫「录屏与系统录音」)，开完完全退出千问再打开。
+3. 仅 Mac : 给「千问」打开辅助功能(新版 macOS 里叫「设备控制和数据访问」或「系统与App保护覆盖」)和屏幕与系统录音(新版叫「录屏与系统录音」)，开完完全退出千问再打开。
 
 - 千问第一次加连接常会显示「连接失败」或没反应，重启千问、再进一次「连接」页就好。
 - 仅 Windows : 千问官网(2026 年 11 月)给的安装包版本较旧，没有「工作」页。装好后要在右上角点「新版本」升级(可能要升两次)，升完重启千问，直到左上角出现「日常 / 工作」。
@@ -254,7 +276,7 @@ Linux 需要运行 `python3 -m seeu check --fix`，它会装上 SeeU 的 GNOME �
 - 不碰终端和能直接运行脚本的 App(脚本编辑器、自动操作、快捷指令)、系统设置的「隐私与安全性」、系统密码和授权弹窗、钥匙串和密码类 App，也不碰正在运行 SeeU 的那个 AI 客户端本身(防止 AI 自己批准自己)。
 - 启动器和自动化工具只看画面，不点也不打字 : 它们能直接运行命令。Mac 上是 Raycast、Alfred、LaunchBar、Spotlight(聚焦)、Keyboard Maestro、BetterTouchTool、Hammerspoon；Windows 上是 PowerToys Run、Flow Launcher、Listary、uTools、Quicker、AutoHotkey 这类；Linux 上是 KRunner、Ulauncher、Albert、rofi、AutoKey 这类。
 - 不按危险快捷键(清空废纸篓、锁屏、注销、强制退出…)，也不点叫这些名字的按钮和菜单(清空废纸篓 / 回收站、关机、注销…)，不打危险命令(删整个磁盘…；sudo 只在终端、编辑器这类能执行命令的地方拦)。
-- 不往密码框、验证码框里打字，光标在里面时也不按字符键、回车、删除，不粘贴(⌘V / Ctrl+V、菜单里的粘贴、界面上叫「粘贴」的按钮都算；Tab、Esc、方向键这类用来离开的键照常)；网页里的银行卡框也不填。(iPhone 镜像、模拟器这类只有画面的场景，和你自己装的 Electron App 里，SeeU 认不出是什么框，这一条在那里靠 AI 遵守；SeeU 的后台浏览器和它另开的 Electron App 里，只认得出标准写法的密码框；别的网站嵌进网页的小框(支付、第三方登录常这样做)里面看不到，只能按框的名字和地址判断，名字看不出来的认不出。)
+- 不往密码框、验证码框、银行卡框里打字，光标在里面时也不按字符键、回车、删除，不粘贴(⌘V / Ctrl+V、菜单里的粘贴、界面上叫「粘贴」的按钮都算；Tab、Esc、方向键这类用来离开的键照常)。(iPhone 镜像、模拟器这类只有画面的场景，和你自己装的 Electron App 里，SeeU 认不出是什么框，这一条在那里靠 AI 遵守；SeeU 的后台浏览器和它另开的 Electron App 里，只认得出标准写法的密码框；别的网站嵌进网页的小框(支付、第三方登录常这样做)里面看不到，只能按框的名字和地址判断，名字看不出来的认不出。)
 - 浏览器里不长按 : 长按是按屏幕位置点，会绕开网页的允许名单；点网页上的东西只按编号。
 - 仅 Windows : 开始菜单和任务栏的搜索框不碰(在里面打程序名回车就会运行)；资源管理器地址栏里只打已有文件夹的路径；锁屏时什么都不做。
 - 仅 Linux : 整个「设置」App 和 GNOME Shell 自己(Alt+F2 运行框、系统菜单)都不碰；锁屏时什么都不做；系统弹框(输密码、授权)开着时不借你的鼠标键盘；编辑器里会把文件当程序跑的「运行」菜单不点。
@@ -267,7 +289,7 @@ Linux 需要运行 `python3 -m seeu check --fix`，它会装上 SeeU 的 GNOME �
 
 **借用你的鼠标 :**
 
-- 后台做不到的步骤(比如大多数拖动)才借你的真鼠标几秒 : 先等你停手，用完还原，屏幕上会提示。默认是「开」(借之前在屏幕上提醒你)，想改的话跟 AI 说「借用鼠标改成关」(不借用)或「改成问我」(每次先问你)，也可以自己运行 `python3 -m seeu 设置 借用鼠标 关` 或 `问我`。
+- 后台做不到的步骤(比如大多数拖动)才借你的真鼠标几秒 : 先等你停手，用完还原，屏幕上会提示。默认是「开」(借之前在屏幕上提醒你;要借键盘打的字超过 100 个时也会先问你)，想改的话跟 AI 说「借用鼠标改成关」(不借用)或「改成问我」(每次先问你)，也可以自己运行 `python3 -m seeu 设置 借用鼠标 关` 或 `问我`。
 <!-- /sync:safety -->
 
 ## SeeU 还是官方自带的 Computer Use?
@@ -363,7 +385,7 @@ elif r["outcome"] == "refused":
 
 **Mac 独有 :**
 
-- Chrome 网页 : 不想打开 Chrome 的「允许来自 Apple 事件的 JavaScript」，可以改装 SeeU 的 Chrome 插件(只能操作你在 Chrome 里授权、并且在允许名单里的网站)。跟 AI 说「装 SeeU 的 Chrome 插件」(或自己运行 `python3 -m seeu.web.install`)，再照提示在 Chrome 的扩展程序页加载一次。
+- Chrome 网页 : 不想打开 Chrome 的「允许来自 Apple 事件的 JavaScript」，可以改装 SeeU 的 Chrome 插件(只能操作你在 Chrome 里授权、并且在允许名单里的网站)。跟 AI 说「装 SeeU 的 Chrome 插件」(或自己运行 `python3 -m seeu.web.install`)，再照提示在 Chrome 的扩展程序页加载一次。Edge、Brave 装的是同一个插件；Firefox 有自己的一份，跟 AI 说「装 SeeU 的火狐插件」，在 Firefox 弹出的框里点「添加」就行(要 Firefox 140 或更新的版本)。
 - iPhone 镜像后台点击用的是 macOS 的私有接口，系统更新后可能会失效，遇到这种情况时 SeeU 会默认借用你的鼠标继续(先等你停手、屏幕上有提示、用完还原)，不会直接就抢你的鼠标。如果你不愿意「借用鼠标」的设置为默认打开，可以更改对应配置(关闭后部分必须使用系统鼠标的场景会完全卡住！)
 
 **Windows 独有 :**
@@ -371,7 +393,7 @@ elif r["outcome"] == "refused":
 - 以管理员身份运行的窗口 SeeU 碰不了(系统规定)；最小化的窗口看不到画面。
 - 模拟器、自绘界面的 App 要靠截图认字，需要装 Windows 的文字识别语言包(设置 → 时间和语言 → 语言 → 语言选项里的「光学字符识别」)；`python -m seeu check` 会告诉你装没装。
 - 窗口在别的虚拟桌面上时，SeeU 不会借你的鼠标、也不会把你切过去。
-- 你自己正在用的 Chrome 被别的窗口挡着时，网页里点不进去，这时请用后台浏览器；多块显示器还没测过。
+- 你自己正在用的 Chrome 被别的窗口挡着时，网页里点不进去，这时请用后台浏览器；多块显示器暂时没测。
 
 **Linux 独有 :**
 

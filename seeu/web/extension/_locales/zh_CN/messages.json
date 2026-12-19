@@ -1,0 +1,134 @@
+{
+ "extName": {
+  "message": "SeeU 浏览器助手"
+ },
+ "extDesc": {
+  "message": "让本机的 SeeU 在你允许的网站上后台读网页、点按钮、填表。只跟本机程序通信,不联网上传。"
+ },
+ "statusChecking": {
+  "message": "检查连接中…"
+ },
+ "statusOk": {
+  "message": "已连上本机 SeeU"
+ },
+ "statusBad": {
+  "message": "没连上本机 SeeU"
+ },
+ "setupAsk": {
+  "message": "本机这一半还没装好:跟 AI 说「装 SeeU 的 $BROWSER$ 插件」,它会装。",
+  "placeholders": {
+   "browser": {
+    "content": "$1"
+   }
+  }
+ },
+ "setupCmd": {
+  "message": "下载了 SeeU 代码的,也可以在它的文件夹里打开终端运行:"
+ },
+ "copy": {
+  "message": "复制"
+ },
+ "copied": {
+  "message": "已复制"
+ },
+ "currentSite": {
+  "message": "当前网站"
+ },
+ "siteUnsupported": {
+  "message": "这个页面不支持(只支持 http/https 网页)"
+ },
+ "allowThis": {
+  "message": "允许这个网站"
+ },
+ "disallowThis": {
+  "message": "取消允许"
+ },
+ "listTitle": {
+  "message": "已允许的网站"
+ },
+ "none": {
+  "message": "还没有"
+ },
+ "remove": {
+  "message": "移除"
+ },
+ "notGranted": {
+  "message": "还差你在 $BROWSER$ 里点一下允许",
+  "placeholders": {
+   "browser": {
+    "content": "$1"
+   }
+  }
+ },
+ "foot": {
+  "message": "只和本机 SeeU 通信,不联网上传;只操作你允许的网站。"
+ },
+ "privacy": {
+  "message": "隐私说明"
+ },
+ "errNoHost": {
+  "message": "没连上本机 SeeU"
+ },
+ "errNoReply": {
+  "message": "本机 SeeU 5 秒没回话"
+ },
+ "errBadList": {
+  "message": "允许名单文件读不懂(可能被手改坏了)。为了不丢掉原来的名单,这次没改,$BROWSER$ 里的授权也没动;请检查 ~/.seeu/seeu_web/allow.json",
+  "placeholders": {
+   "browser": {
+    "content": "$1"
+   }
+  }
+ },
+ "errBusy": {
+  "message": "允许名单正被别的程序改着,过一会儿再试"
+ },
+ "privacyTitle": {
+  "message": "SeeU 浏览器助手 · 隐私说明"
+ },
+ "browserGeneric": {
+  "message": "浏览器"
+ },
+ "allowInBrowser": {
+  "message": "在 $BROWSER$ 里允许",
+  "placeholders": {
+   "browser": {
+    "content": "$1"
+   }
+  }
+ },
+ "ready": {
+  "message": "能用"
+ },
+ "siteBrowserPage": {
+  "message": "这一页是浏览器自己的页面,插件碰不了。打开要用的网站,再点这里允许。"
+ },
+ "listNote": {
+  "message": "SeeU 只能碰这些;Safari 开关那条路也认这份"
+ },
+ "listPartial": {
+  "message": "没连上 SeeU,名单看不全"
+ },
+ "notGrantedLegend": {
+  "message": "还差在 $BROWSER$ 里点允许",
+  "placeholders": {
+   "browser": {
+    "content": "$1"
+   }
+  }
+ },
+ "removeSure": {
+  "message": "确定移除?"
+ },
+ "builtinTitle": {
+  "message": "不用插件也能使用完整能力"
+ },
+ "builtinText": {
+  "message": "在 $OS$ 上，SeeU 自带后台浏览器，有什么需求和操作直接跟 AI 说就行，不需要借助插件的能力！",
+  "placeholders": {
+   "os": {
+    "content": "$1"
+   }
+  }
+ }
+}

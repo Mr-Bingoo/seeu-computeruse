@@ -14,6 +14,8 @@ import os
 import sys
 import time
 
+from seeu.common import settings as _cfg     # A3:设置文件的读写三个系统共用一份
+
 TEXT = {
     # 悬浮标 / 卡片按钮(英文要短:卡片 300 宽一排四个)
     "btn.isee": ("I See", "I See"),
@@ -84,6 +86,7 @@ TEXT = {
     "step.点菜单": ("点菜单", "Using menu"),
     "step.回主屏": ("回主屏", "Going home"),
     "step.打开 App": ("打开 App", "Opening app"),
+    "step.插图片": ("插图片", "Inserting image"),
     "step.开标签页": ("开标签页", "Opening tab"),
     "step.列标签页": ("列标签页", "Listing tabs"),
     "step.隐身干活": ("隐身干活", "Working hidden"),       # 隐身浏览器被叫出来时卡片 / 岛上的步骤名
@@ -134,7 +137,7 @@ TEXT = {
                  "  Codex:codex mcp add seeu -- uvx seeu-computeruse@latest\n"
                  "  Mac 上的 Claude(桌面版、Claude Code)请改用插件装:用 uvx 的话权限会记在「uv」这个通用工具上。\n"
                  "  其他客户端:{\"command\": \"uvx\", \"args\": [\"seeu-computeruse@latest\"]}\n"
-                 "  只支持 Mac / Windows(Linux 请照 README 用 git clone 装)。Mac 上接好后,在那家客户端里让 AI 调一次 seeu_check,它会说要给哪个程序打开辅助功能(新版 macOS 里叫「设备控制和数据访问」)和屏幕与系统录音(新版叫「录屏与系统录音」)。",
+                 "  只支持 Mac / Windows(Linux 请照 README 用 git clone 装)。Mac 上接好后,在那家客户端里让 AI 调一次 seeu_check,它会说要给哪个程序打开辅助功能(新版 macOS 里叫「设备控制和数据访问」或「系统与App保护覆盖」)和屏幕与系统录音(新版叫「录屏与系统录音」)。",
                  "This copy of SeeU was installed from PyPI, so there is no install command: add a local (STDIO) server in your AI client's "
                  "MCP settings with command uvx and argument seeu-computeruse@latest (install uv first: https://docs.astral.sh/uv/; if a desktop "
                  "client can't find uvx, use the full path that which uvx prints).\n"
@@ -174,8 +177,8 @@ TEXT = {
     "upd.new": ("有新版:{n} 个更新\n{log}", "New version available: {n} change(s)\n{log}"),
     "upd.done": ("✅ 更新好了:v{oldv} → v{newv}({old} → {new})", "✅ Updated: v{oldv} → v{newv} ({old} → {new})"),
     "upd.pull_fail": ("拉取新版失败,这次没更新(原因:{err})。", "Pulling the new version failed, nothing was updated ({err})."),
-    "upd.launcher": ("SeeU 小程序有改动,已经重新生成。⚠️ 系统会把它当成新程序:请到「系统设置 → 隐私与安全性」的「辅助功能」(新版 macOS 里叫「设备控制和数据访问」,英文 Device Control and Data Access)和「屏幕与系统录音」(新版叫「录屏与系统录音」)里,把 SeeU 关掉再打开一次。",
-                     "The SeeU helper app changed and was rebuilt. ⚠️ macOS treats it as a new app: in System Settings → Privacy & Security, turn SeeU off and on again under Accessibility (called “Device Control and Data Access” in newer macOS) and Screen & System Audio Recording."),
+    "upd.launcher": ("SeeU 小程序有改动,已经重新生成。⚠️ 系统会把它当成新程序:请到「系统设置 → 隐私与安全性」的「辅助功能」(新版 macOS 里叫「设备控制和数据访问」或「系统与App保护覆盖」,英文 Device Control and Data Access 或 System & App Protection Override)和「屏幕与系统录音」(新版叫「录屏与系统录音」)里,把 SeeU 关掉再打开一次。",
+                     "The SeeU helper app changed and was rebuilt. ⚠️ macOS treats it as a new app: in System Settings → Privacy & Security, turn SeeU off and on again under Accessibility (called “Device Control and Data Access” or “System & App Protection Override” in newer macOS) and Screen & System Audio Recording."),
     "upd.launcher_fail": ("SeeU 小程序有改动,但重新生成失败(原因:{err})。可以手动运行:sh {path}",
                           "The SeeU helper app changed but rebuilding it failed ({err}). You can run it yourself: sh {path}"),
     "upd.restart": ("已经开着的 AI 客户端还在用旧版:把 Claude / Codex / Cursor 这些退出再打开,新版才生效。",
@@ -206,21 +209,31 @@ except Exception:   # noqa: BLE001
     _SETTINGS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "设置.json")
 
 
-def lang():
-    """当前语言 'zh' | 'en'。设置文件每 2 秒最多读一次。"""
+def _env_lang():
+    """环境变量 SEEU_LANG 管事时返回 'zh' | 'en',否则 None。
+    v2.0.0 4.6:en-US、zh_CN 这类按前两个字母认;lang() 和「设置」那两处提示共用这一处判断。"""
     env = (os.environ.get("SEEU_LANG") or "").strip().lower()
     if env in ("zh", "en"):
+        return env
+    if env.startswith(("en-", "en_", "zh-", "zh_")):
+        return env[:2]
+    return None
+
+
+def lang():
+    """当前语言 'zh' | 'en'。设置文件每 2 秒最多读一次。"""
+    env = _env_lang()
+    if env:
         return env
     now = time.time()
     if now - _C["t"] > 2.0:
         _C["t"] = now
         try:
             # 定下「改成跟系统」:设置里没写语言 / 设置文件读不到 → 自动(原来兜底中文,跟说明「自动(默认)」对不上)
-            with open(_SETTINGS, encoding="utf-8-sig") as f:       # 认记事本存的带 BOM 的
-                v = str(json.load(f).get("语言", "自动")).strip().lower()
+            v = str(_cfg.load(_SETTINGS).get("语言", "自动")).strip().lower()       # 认记事本存的带 BOM 的
         except Exception:
             v = "自动"
-        if v in ("english", "en", "英文"):
+        if v in ("english", "en", "英文") or v.startswith(("en-", "en_")):     # v2.0.0 4.6:en-US、en_GB 这类也当英文
             _C["lang"] = "en"
         elif v in ("自动", "auto"):
             try:
@@ -262,13 +275,12 @@ def _py():
 def settings_line(en=False):
     """「设置」命令不带参数时列的那一行:设置里写的值 + 现在实际用的语言。"""
     try:
-        with open(_SETTINGS, encoding="utf-8-sig") as f:
-            raw = str(json.load(f).get("语言", "自动")).strip()
+        raw = str(_cfg.load(_SETTINGS).get("语言", "自动")).strip()
     except Exception:   # noqa: BLE001
         raw = "自动"
     v = LANG_VALS.get(raw.lower(), raw)
     now = lang()
-    env = (os.environ.get("SEEU_LANG") or "").strip().lower() in ("zh", "en")
+    env = _env_lang() is not None
     if en:
         return (f"language: {LANG_EN.get(v, v)}  (zh / en / auto; auto = follow the system, now {now})"
                 + ("   (SEEU_LANG overrides it)" if env else ""))
@@ -289,10 +301,7 @@ def settings_set(args, path=None, en=None):
         return 2
     from collections import OrderedDict
     try:
-        with open(path, encoding="utf-8-sig") as f:
-            d = json.load(f, object_pairs_hook=OrderedDict)
-        if not isinstance(d, dict):
-            raise ValueError("not a dict")
+        d = _cfg.load(path, ordered=True)
     except FileNotFoundError:
         d = OrderedDict()
     except Exception as ex:   # noqa: BLE001
@@ -301,18 +310,13 @@ def settings_set(args, path=None, en=None):
     v = LANG_VALS[str(args[1]).strip().lower()]
     d["语言"] = v
     try:
-        os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
-        tmp = f"{path}.{os.getpid()}.tmp"
-        with open(tmp, "w", encoding="utf-8") as f:
-            json.dump(d, f, ensure_ascii=False, indent=2)
-            f.write("\n")
-        os.replace(tmp, path)
+        _cfg.save(path, d, mkdir=True)
     except OSError as ex:
         print(f"Couldn't save: {ex}" if en else f"保存不了:{ex}")
         return 1
     _C["t"] = 0.0                       # 马上按新值重读
     now = lang() if path == _SETTINGS else ("en" if v == "English" else "zh" if v == "中文" else lang())
-    env = (os.environ.get("SEEU_LANG") or "").strip().lower() in ("zh", "en")
+    env = _env_lang() is not None
     if now == "en":
         print(f"Changed: language → {LANG_EN[v]}" + (" (SEEU_LANG is set and still wins)" if env else ""))
     else:

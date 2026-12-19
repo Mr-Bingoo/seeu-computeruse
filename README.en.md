@@ -13,7 +13,13 @@ For macOS, plus Windows and Linux previews
 
 </div>
 
-https://github.com/user-attachments/assets/2cf10239-4812-431d-b872-fc1a0cd9cf7a
+SeeU Multi :
+
+https://github.com/user-attachments/assets/877c96fc-4b54-4243-b319-8e652c595042
+
+SeeU Story :
+
+https://github.com/user-attachments/assets/4e28a0d6-f4cc-479e-864c-0064dc2da593
 
 The name comes from CU (Computer Use — letting AI operate a computer), pronounced the same: *see first, then act*.
 
@@ -49,9 +55,9 @@ A floating badge on screen (open it to see what the AI is doing, or a live view 
 
 | Scenario | How SeeU does it |
 |---|---|
-| Safari / Chrome pages | Reads pages, fills forms and clicks in a **background tab**, without disturbing the page you're reading |
+| Safari / Chrome pages (Edge, Brave and Firefox need SeeU's extension) | Reads pages, fills forms and clicks in a **background tab**, without disturbing the page you're reading |
 | Apps built with web technology (VS Code, etc.) | Starts SeeU's own instance in the background and works on it fully hidden; your own instance is left alone |
-| iPhone Mirroring | Reads the phone screen with OCR, taps it in the background, opens apps on the phone |
+| iPhone Mirroring | Reads the phone screen with OCR, taps it in the background (without taking your mouse unless it has to), opens apps on the phone |
 
 **On both Windows and Linux:**
 
@@ -69,11 +75,14 @@ A floating badge on screen (open it to see what the AI is doing, or a live view 
 
 ### Easiest: give the link to your AI
 
-```
-Install SeeU for me: https://github.com/Mr-Bingoo/seeu-computeruse
-```
+> [!IMPORTANT]
+> **Send this line to your AI and it installs SeeU for you** (Mac, Windows or Linux):
+>
+> ```
+> Install SeeU for me: https://github.com/Mr-Bingoo/seeu-computeruse
+> ```
 
-The AI downloads it, installs the dependencies and connects it (to whichever AI client is running it). Works on Mac, Windows and Linux; on Linux, missing system packages need sudo, so the AI gives you the command to run yourself, and at the end you log out and back in once.
+The AI downloads it, installs the dependencies and connects it (to whichever AI client is running it). On Linux, missing system packages need sudo, so the AI gives you the command to run yourself, and at the end you log out and back in once.
 
 ### Also easy: install the plugin (Claude Code / Codex)
 
@@ -114,6 +123,21 @@ Install [uv](https://docs.astral.sh/uv/getting-started/installation/), then add 
 }
 ```
 
+In VS Code there's nothing to fill in, and you can install it in two ways (both need uv first):
+
+- **From GitHub's MCP marketplace**: SeeU is listed in the [GitHub MCP Registry](https://github.com/mcp/Mr-Bingoo/seeu-computeruse). On that page, click "Install MCP server" and choose "Install in VS Code". VS Code has this marketplace turned off by default and may say `not available in the enabled marketplace sources`. If so, open VS Code's settings (`⌘ + ,` on Mac, `Ctrl + ,` on Windows), search for `chat.mcp.gallery.enabled`, tick it, then go back and click install again.
+- **One-click install**: if you'd rather not change that setting, or the way above doesn't work, click this button:
+
+<a href="https://vscode.dev/redirect/mcp/install?name=seeu&amp;config=%7B%22command%22%3A%22uvx%22%2C%22args%22%3A%5B%22seeu-computeruse%40latest%22%5D%7D"><img src="assets/vscode-en.png" alt="Install in VS Code" height="36"></a>
+
+Allow it when your browser and VS Code ask to open the link, then click "Install" on the page that opens. If uv isn't installed, an error appears in the bottom right: click "Install uvx" next to it, follow the steps, then quit VS Code completely and open it again. The first start downloads tens of MB and can take a few minutes on a slow connection. VS Code doesn't show the download, so give it time.
+
+Other GitHub Copilot apps can use SeeU too (uv first, as above):
+
+- **GitHub Copilot app (desktop)**: on the marketplace page above, click "Install MCP server", choose "Install in GitHub Copilot app", then click "Allow" and "Add server" in the app. This app also needs [Node.js](https://nodejs.org).
+- **Xcode** (with GitHub Copilot for Xcode): open GitHub Copilot for Xcode's settings → Tools → "Browse MCP Servers…", search for `seeu`, and click "Install". SeeU starts once you've given "GitHub Copilot for Xcode Extension" (not the outer app) the Accessibility permission and opened a project in Xcode.
+- **PyCharm and other JetBrains IDEs** (with the GitHub Copilot plugin): their marketplace lists only the first 50 servers, so SeeU doesn't show up there for now 🤣... Add it by hand instead. At the top right of the Copilot chat panel, click "Customizations" → "MCP Servers" → "Add", enter `uvx seeu-computeruse@latest` as the Command, and click "Add Server".
+
 Codex takes one command in Terminal:
 
 ```bash
@@ -143,7 +167,7 @@ python -m pip install comtypes
 ```
 
 <details>
-<summary>System packages to install first on Linux (click to open)</summary>
+<summary>System packages to install first on Linux (click to expand)</summary>
 
 git and the Pillow image library are often missing, so install them first; for web pages you also need Chromium or Chrome — all three distros ship only Firefox:
 
@@ -175,7 +199,7 @@ python3 -m seeu install auto      # or name one: claude | codex | cursor | vscod
 python3 -m seeu check             # shows what this computer is still missing and how to fix it
 ```
 
-The Mac needs some permissions turned on (nothing to set up on Windows): on the Mac, ask the AI to "check what permissions SeeU is missing" (or run `python3 -m seeu check` yourself). It tells you which app to grant (your AI client, or the SeeU helper app); turn on **Accessibility** (called **Device Control and Data Access** in newer macOS) and **Screen & System Audio Recording** for it in System Settings → Privacy & Security. Once connected, when the AI runs the check, SeeU opens the settings page for whatever is missing (when you check in a terminal yourself, add `--open`); you flip the switch yourself. System Settings shows one page at a time: if both are missing, switch on one, then check again to open the next. Quit the AI client completely and reopen it afterwards, or the new permissions won't take effect.
+The Mac needs some permissions turned on (nothing to set up on Windows): on the Mac, ask the AI to "check what permissions SeeU is missing" (or run `python3 -m seeu check` yourself). It tells you which app to grant (your AI client, or the SeeU helper app); turn on **Accessibility** (called **Device Control and Data Access** or **System & App Protection Override** in newer macOS) and **Screen & System Audio Recording** for it in System Settings → Privacy & Security. Once connected, when the AI runs the check, SeeU opens the settings page for whatever is missing (when you check in a terminal yourself, add `--open`); you flip the switch yourself. System Settings shows one page at a time: if both are missing, switch on one, then check again to open the next. From macOS 27.3, if the app isn't in the list, click + at the bottom, pick it under "Recently Requested", then click "Override System Protections" and "Allow". Quit the AI client completely and reopen it afterwards, or the new permissions won't take effect.
 
 SeeU's messages (check results, floating badge, prompts) follow your system language by default: Chinese if your system's preferred language is Chinese, English otherwise. To pick one yourself, tell the AI "set SeeU's language to English", or run `python3 -m seeu set language en` (`zh` for Chinese, `auto` to follow the system again). If you installed it as a plugin or with uvx, that command isn't available in Terminal: just tell the AI.
 
@@ -183,7 +207,7 @@ Linux needs you to run `python3 -m seeu check --fix`. It installs SeeU's GNOME e
 
 ## Connect your AI client
 
-Tested so far: Claude (Code and the desktop chat page), Codex, Cursor, Trae (China edition), VS Code + Copilot, Kilo Code, WorkBuddy, Doubao, Qwen, DeepSeek, Kimi Code, Zhipu ZCode, MiniMax Code, Google Antigravity, the Gemini app (Mac, switched to its built-in Antigravity).
+Tested so far: Claude (Code and the desktop chat page), Codex, Cursor, Trae (China edition), VS Code + Copilot, the GitHub Copilot desktop app, GitHub Copilot in Xcode and PyCharm (these three: only installing and starting, on Mac), Kilo Code, WorkBuddy, Doubao, Qwen, DeepSeek, Kimi Code, Zhipu ZCode, MiniMax Code, Google Antigravity, the Gemini app (Mac, switched to its built-in Antigravity).
 
 Different editions from the same maker (such as Kimi Code and Kimi Work, Doubao and Doubao's work edition, WorkBuddy and CodeBuddy) are mostly the same core in a different wrapper: if one works, the other usually does too, though it may install differently, and on the Mac it needs its own permissions.
 
@@ -195,7 +219,7 @@ Different editions from the same maker (such as Kimi Code and Kimi Work, Doubao 
 | WorkBuddy, Doubao | Create a custom connector (local / STDIO) in its own settings and enter `python3 -m seeu mcp` | Mac / Windows |
 | Qwen | A few more steps, see "Qwen" below | Mac / Windows |
 | Raycast (needs Pro) | Install [Node.js](https://nodejs.org) and run `python3 -m seeu install raycast` once (so Raycast can find SeeU). Then in Raycast type "Search Servers" and press Return (if that command isn't there yet, first install the "Model Context Protocol Registry" extension from the Raycast Store), search `seeu`, select SeeU and press Return (Install Server…), choose Raycast; the form is filled in for you, press ⌘Return to save (SeeU is not an extension, so the Store won't find it). Or fill in Raycast's "Install MCP Server" yourself, following the printed steps. Finally give Raycast Accessibility and Screen & System Audio Recording | Mac only |
-| Google Antigravity, and the Gemini app (Mac, switched to its built-in Antigravity) | Send it the line from "Easiest"; it installs SeeU and adds it to its MCP settings. It sometimes writes to the old location `~/.gemini/antigravity/mcp_config.json`, but current Antigravity reads `~/.gemini/config/mcp_config.json`: if seeu isn't listed under "Plugins → Installed → MCP Servers" after a restart, tell it "move seeu to ~/.gemini/config/mcp_config.json", then quit Antigravity completely and reopen it. On the Mac, finally turn on Accessibility (called "Device Control and Data Access" in newer macOS) and Screen & System Audio Recording for Antigravity. The Antigravity built into the Gemini app for Mac shares the same MCP settings: once SeeU is connected in Antigravity it works in the Gemini app too, and Gemini needs the same permissions turned on once. On Windows it sometimes installs SeeU without connecting it to itself; just tell it "connect it to yourself". If an app it opens has no window, open that app yourself first. On Linux it only has the Request Review and Turbo modes and opens apps through terminal commands, so you'll be asked to approve more often | Mac / Windows / Linux |
+| Google Antigravity, and the Gemini app (Mac, switched to its built-in Antigravity) | Send it the line from "Easiest"; it installs SeeU and adds it to its MCP settings. It sometimes writes to the old location `~/.gemini/antigravity/mcp_config.json`, but current Antigravity reads `~/.gemini/config/mcp_config.json`: if seeu isn't listed under "Plugins → Installed → MCP Servers" after a restart, tell it "move seeu to ~/.gemini/config/mcp_config.json", then quit Antigravity completely and reopen it. On the Mac, finally turn on Accessibility (called "Device Control and Data Access" or "System & App Protection Override" in newer macOS) and Screen & System Audio Recording for Antigravity. The Antigravity built into the Gemini app for Mac shares the same MCP settings: once SeeU is connected in Antigravity it works in the Gemini app too, and Gemini needs the same permissions turned on once. On Windows it sometimes installs SeeU without connecting it to itself; just tell it "connect it to yourself". If an app it opens has no window, open that app yourself first. On Linux it only has the Request Review and Turbo modes and opens apps through terminal commands, so you'll be asked to approve more often | Mac / Windows / Linux |
 | DeepSeek, Kimi Code, Zhipu ZCode, MiniMax Code, and other MCP clients | Send it the line from "Easiest"; it adds SeeU to its own MCP settings. Or add a local (STDIO) server in its MCP settings yourself and enter `python3 -m seeu mcp` | Mac / Windows (Kimi Code tested on Mac only); the same works on Linux (not tested yet) |
 
 - **Windows only**: the Claude desktop app can be connected with one command (not tested yet); for Doubao (as of November 2026), install the x64 build, the ARM build can't connect yet.
@@ -241,7 +265,7 @@ Different editions from the same maker (such as Kimi Code and Kimi Work, Doubao 
 - Never touches terminals, apps that run scripts directly (Script Editor, Automator, Shortcuts), the Privacy & Security pages of System Settings, system password / authorization dialogs, Keychain and password managers, or the AI client running SeeU itself (so the AI can't approve itself).
 - Launchers and automation tools are look-only: SeeU can see them but won't click or type there, because they can run commands directly. On the Mac: Raycast, Alfred, LaunchBar, Spotlight, Keyboard Maestro, BetterTouchTool, Hammerspoon; on Windows: PowerToys Run, Flow Launcher, Listary, uTools, Quicker, AutoHotkey and the like; on Linux: KRunner, Ulauncher, Albert, rofi, AutoKey and the like.
 - No dangerous shortcuts (empty trash, lock screen, log out, force quit…), no clicking buttons or menu items with those names (Empty Trash / Recycle Bin, Shut Down, Log Out…), and no dangerous commands (wiping a disk…; sudo is only blocked where commands can run, such as terminals and editors).
-- Never types into password or verification-code fields; while the cursor is in one it also won't press character keys, Return or Delete, or paste (⌘V / Ctrl+V, Paste in a menu and on-screen buttons named "Paste" all count; keys for leaving the field — Tab, Esc, arrows — still work). It never fills bank-card fields on web pages. (In iPhone Mirroring, emulators and other picture-only scenes, and in Electron apps you installed yourself, SeeU can't tell what kind of field it is, so there this rule relies on the AI; in SeeU's background browser and the Electron apps it opens separately, only standard password inputs are recognised; a frame embedded from another site (common for payments and third-party sign-in) can't be looked into, so it is judged by the frame's own name and address, and one with a plain name is not recognised.)
+- Never types into password, verification-code or bank-card fields; while the cursor is in one it also won't press character keys, Return or Delete, or paste (⌘V / Ctrl+V, Paste in a menu and on-screen buttons named "Paste" all count; keys for leaving the field — Tab, Esc, arrows — still work). (In iPhone Mirroring, emulators and other picture-only scenes, and in Electron apps you installed yourself, SeeU can't tell what kind of field it is, so there this rule relies on the AI; in SeeU's background browser and the Electron apps it opens separately, only standard password inputs are recognised; a frame embedded from another site (common for payments and third-party sign-in) can't be looked into, so it is judged by the frame's own name and address, and one with a plain name is not recognised.)
 - No long-press in browsers: a long-press clicks by screen position, which would bypass the web allow list; things on a page are clicked by number only.
 - Windows only: never touches the Start menu or taskbar search box (typing a program name there and pressing Enter runs it); in the File Explorer address bar, only the path of an existing folder is typed; nothing at all while the screen is locked.
 - Linux only: never touches the Settings app at all or GNOME Shell itself (the Alt+F2 run box, the system menu); nothing at all while the screen is locked; no borrowing your mouse or keyboard while a system dialog (password, authorization) is open; no clicking an editor's "Run" menu that would run the file as a program.
@@ -254,7 +278,7 @@ Different editions from the same maker (such as Kimi Code and Kimi Work, Doubao 
 
 **Borrowing your mouse:**
 
-- Your real mouse is borrowed for a few seconds only for steps that can't be done in the background (like most dragging): it waits until you stop, restores everything afterwards, and shows a notice. This is on by default (you're notified before it borrows); to change it, tell the AI "set borrow-mouse to off" (never borrow) or "to ask" (ask every time), or run `python3 -m seeu set borrow-mouse off` or `ask` yourself.
+- Your real mouse is borrowed for a few seconds only for steps that can't be done in the background (like most dragging): it waits until you stop, restores everything afterwards, and shows a notice. This is on by default (you're notified before it borrows; typing more than 100 characters with your keyboard still asks you first); to change it, tell the AI "set borrow-mouse to off" (never borrow) or "to ask" (ask every time), or run `python3 -m seeu set borrow-mouse off` or `ask` yourself.
 <!-- /sync:safety -->
 
 ## SeeU or built-in Computer Use?
@@ -350,7 +374,7 @@ If the app isn't found, or a safety rule blocks it, `see` raises an error, so wr
 
 **Mac only:**
 
-- Chrome pages: if you'd rather not turn on Chrome's "Allow JavaScript from Apple Events", install SeeU's Chrome extension instead (it only works on sites you've authorized in Chrome and added to the allow list). Tell the AI "install SeeU's Chrome extension" (or run `python3 -m seeu.web.install` yourself), then load it once on Chrome's extensions page as it explains.
+- Chrome pages: if you'd rather not turn on Chrome's "Allow JavaScript from Apple Events", install SeeU's Chrome extension instead (it only works on sites you've authorized in Chrome and added to the allow list). Tell the AI "install SeeU's Chrome extension" (or run `python3 -m seeu.web.install` yourself), then load it once on Chrome's extensions page as it explains. Edge and Brave use the same extension. Firefox has its own: tell the AI "install SeeU's Firefox extension". Then click Add in the prompt Firefox shows (Firefox 140 or later).
 - Background clicking in iPhone Mirroring uses private macOS interfaces and may stop working after a system update. If that happens, SeeU borrows your mouse to carry on by default (it waits until you stop, shows a notice and restores everything afterwards) — it won't just take over your mouse. If you don't want the "borrow-mouse" setting on by default, you can change the setting (once it's off, some scenarios that must use the system mouse will get completely stuck!)
 
 **Windows only:**

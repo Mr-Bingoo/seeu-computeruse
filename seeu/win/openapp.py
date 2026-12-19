@@ -15,7 +15,7 @@ import re
 import subprocess
 import time
 
-# 自己打不开 App 的客户端(程序名,小写)。千问 Windows 版的程序名还没在真机上对过,先按常见写法列,装上后核对
+# 自己打不开 App 的客户端(程序名,小写)。千问 Windows 版的程序名还没核对过,先按常见写法列,装上后核对
 NEED_OPEN = {"qianwen.exe", "千问.exe", "qwen.exe", "tongyi.exe",
              # 照 Mac:DeepSeek Harness(装在 %LOCALAPPDATA%\\Programs\\DeepSeek Harness)、Kimi Code、ZCode。
              # Win11 虚拟机核对:DeepSeek Harness.exe、ZCode.exe ✅;千问目录里还有 new_qianwen.exe(一并加);Kimi 没在 Windows 装过、没核对
@@ -296,7 +296,8 @@ def _shell_open(target):
 
 
 def open_app(app, wait_s=15):
-    from seeu.win import window as W, inputs
+    from seeu.win import window as W, inputs, act as _act
+    _act._RESEL.clear()          # 打开 App 可能换了前台、换了光标所在的框:刚才的全选不算了
     name = W.split_target(app)[0]
     if not name:
         return {"outcome": "failed", "reason": "没写要打开哪个 App"}

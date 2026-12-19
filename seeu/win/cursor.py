@@ -50,12 +50,7 @@ TOAST_W, TOAST_H, TOAST_GAP, TOAST_BTN_W, TOAST_PAD = 340, 66, 10, 58, 10   # �
 OPEN_ZH, OPEN_EN = "打开 ›", "Open ›"
 
 
-def _en():
-    try:
-        from seeu.i18n import lang
-        return lang() == "en"
-    except Exception:   # noqa: BLE001
-        return False
+from seeu.common.lang import is_en as _en    # noqa: E402 A3:三个系统共用一份
 # 箭头外形(相对尖端,同 Mac):("M", x, y) 起点,("L", x, y) 直线,("Q", cx, cy, x, y) 二次曲线
 ARROW = [("M", 0.5, 1.5), ("L", 4, 17.5), ("Q", 4.6, 19.8, 6.2, 18.2), ("L", 9.2, 13.5), ("L", 14.8, 12.6),
          ("Q", 17, 12.1, 15.3, 10.6), ("L", 2, 0), ("Q", 0, -0.8, 0.5, 1.5)]
@@ -548,13 +543,13 @@ def serve():
             draw_zz(gr, st, now, tx, ty, s)
 
     def draw_zz(gr, st, now, tx, ty, s):
-        """打瞌睡:箭头右上方飘起 3 个 z(任务色、白描边),越飘越大、淡出;3 个错开 1/3(同 Mac 和小样)。"""
+        """打瞌睡:箭头右上方飘起 3 个 z(任务色、白描边),越飘越大、淡出;3 个错开 1/3(同 Mac)。"""
         for i in range(3):
             q = ((now - st["wait_t"]) / ZZ_S - i / 3.0) % 1.0
             if now - st["wait_t"] < i * ZZ_S / 3.0:
                 continue                                          # 后两个还没轮到出场
             op = q / 0.2 if q < 0.2 else max(0.0, 1 - (q - 0.2) / 0.8)
-            e = 1 - (1 - q) ** 2                                  # 越飘越慢(小样 ease-out)
+            e = 1 - (1 - q) ** 2                                  # 越飘越慢(ease-out)
             cx = tx + (ZZ_FROM[0] + (ZZ_TO[0] - ZZ_FROM[0]) * e) * s
             cy = ty + (ZZ_FROM[1] + (ZZ_TO[1] - ZZ_FROM[1]) * e) * s
             sc = round((0.6 + 0.9 * q) * 20) / 20.0               # 按 0.05 一档取字号(字体对象有缓存,别每帧一个新字号)

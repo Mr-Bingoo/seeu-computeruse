@@ -51,6 +51,8 @@ FRAME_NAMES = {"最小化", "最大化", "还原", "关闭", "系统", "Minimize
 CANVAS_EXES = {"hd-player.exe", "mumuplayer.exe", "nemuplayer.exe", "dnplayer.exe", "nox.exe", "ldplayer.exe"}
 # 环境变量 SEEU_SETTINGS_FILE:开发测试时把设置换到别的文件(虚拟机里的代码是共享目录,不设会改到开发机上真的设置;同 isee.SETTINGS)
 from seeu.where import settings_file as _sf
+from seeu.common import settings as _cfg     # A3:设置文件的读写三个系统共用一份
+from seeu.common import borrow as _borrow     # v2.0.0:借真键盘打字前「字多先问」
 _SETTINGS = _sf()   # SEEU_SETTINGS_FILE 优先(在 where 里);插件版存用户文件夹
 
 
@@ -112,11 +114,7 @@ def _settings():
     """读 设置.json。没有这个文件 = 全用默认;文件在但读不出来(格式坏了、不是一组设置)→ 借用鼠标按「问我」算
     (原来一律当成空,用户手改成「关」但存坏了的话会被当成「开」)。记事本存的带 BOM 的也认。"""
     try:
-        with open(_SETTINGS, encoding="utf-8-sig") as f:
-            d = json.load(f)
-        if not isinstance(d, dict):
-            raise ValueError("not a dict")
-        return d
+        return _cfg.load(_SETTINGS)
     except FileNotFoundError:
         return {}
     except Exception:
@@ -149,15 +147,13 @@ def settings_cmd(args):
         v = {"on": "开", "ask": "问我", "off": "关"}[_mode_of(_settings().get("借用鼠标"))]     # 跟 real_mode 一个认法,显示的就是生效的
         print(f"borrow-mouse: {EN_VAL[v]}  (on / ask / off)" if en else f"借用鼠标: {v}  (开 = on / 问我 = ask / 关 = off)")
         try:                                             # 文件在但读不出来:上面显示的是兜底的「问我」,说一声为什么
-            with open(_SETTINGS, encoding="utf-8-sig") as f:
-                if not isinstance(json.load(f), dict):
-                    raise ValueError("not a dict")
+            _cfg.load(_SETTINGS)
         except FileNotFoundError:
             pass
         except Exception as ex:   # noqa: BLE001
             print(f"(the settings file can't be read, so \"ask\" is used until it is fixed: {_SETTINGS} · {ex})" if en else
                   f"(设置文件读不出来,修好之前先按「问我」算:{_SETTINGS} · {ex})")
-        if os.environ.get("SEEU_REAL_MOUSE") is not None:
+        if _cfg.env("SEEU_REAL_MOUSE") is not None:
             print("(SEEU_REAL_MOUSE is set and wins: now " + real_mode() + ")" if en else
                   "(设了环境变量 SEEU_REAL_MOUSE,以它为准:现在是 " + real_mode() + ")")
         try:                                             # 自动检查更新(同 Mac)
@@ -188,10 +184,7 @@ def settings_cmd(args):
               else "用法:python -m seeu 设置 借用鼠标 开|问我|关 | 自动检查更新 开|关 | 语言 中文|English|自动")
         return 2
     try:
-        with open(_SETTINGS, encoding="utf-8-sig") as f:
-            d = json.load(f, object_pairs_hook=OrderedDict)
-        if not isinstance(d, dict):
-            raise ValueError("not a dict")
+        d = _cfg.load(_SETTINGS, ordered=True)
     except FileNotFoundError:
         d = OrderedDict()
     except (OSError, ValueError) as ex:              # 读不出来就不写:别把用户别的设置盖掉
@@ -217,7 +210,7 @@ def settings_cmd(args):
 
 def real_mode():
     """借用鼠标(Windows 上也管「借前台」):on(默认)| off | ask。环境变量 SEEU_REAL_MOUSE 优先。"""
-    v = os.environ.get("SEEU_REAL_MOUSE")
+    v = _cfg.env("SEEU_REAL_MOUSE")      # v2.0.0 4.7:写了名字、值是空的当没设
     if v is None:
         v = _settings().get("借用鼠标")
     return _mode_of(v)
@@ -379,11 +372,13 @@ def _stale_pixel(h):
     if not why:
         return None
     tip = {COVER_WHY: COVER_TIP, DESK_WHY: DESK_TIP}.get(why, LAG_TIP)
-    return dict(outcome="failed", route=None, tried=[], png=None, stale=True, reason=STALE_PIXEL.format(why=why, tip=tip))
+    # v2.0.0 结果约定 2.3:带子码 shot_untrusted(Mac / Windows 一样;Linux 没有这道检查)
+    return dict(outcome="failed", route=None, tried=[], png=None, stale=True, code="shot_untrusted",
+                reason=STALE_PIXEL.format(why=why, tip=tip))
 
 
 def _sig(hwnd):
-    """窗口标题 + 控件名字和值的指纹。🔴 Chrome 窗口被完全挡住时不重画,截到的是旧图(真机:点成功了却判没变,
+    """窗口标题 + 控件名字和值的指纹。🔴 Chrome 窗口被完全挡住时不重画,截到的是旧图(点成功了却判没变,
     换下一档又点一次,按钮被点了 3 下)—— 所以画面没变时还要看这个。"""
     try:
         parts = [W.text(hwnd)] + [f"{e['name']}={e.get('value') or ''}" for e in uia.elements(hwnd, limit=400)]
@@ -498,6 +493,7 @@ def _verify(hwnd, act, near=None, read=None, timeout=2.5):
         return "unverified", None, f"{SENT_BUT}({ex})"
 
 
+NO_CAP_WHY = "这个窗口不让截图(程序自己打开了 Windows 的防截图保护),结果没法核实;请用户看一眼"
 SENT_BUT = "动作已经发出去了,但核实时出了错;先 see 看一眼有没有生效,别直接重做"
 
 
@@ -512,7 +508,11 @@ def _safe_png(cap):
 def _after(hwnd, before, near, read, timeout, txt0, title0, chrome, sig0, names0, tops0=None):
     """_verify 的后半段:动作做完之后比画面、标题、控件内容,和同一个程序的别的窗口(tops0 = 动作前的 _tops)。"""
     if before is None:
-        return "unverified", None, "窗口截不到(最小化了?)"
+        try:
+            nc = W.no_capture(hwnd)
+        except Exception:   # noqa: BLE001
+            nc = False
+        return "unverified", None, NO_CAP_WHY if nc else "窗口截不到(最小化了?)"
     t0 = time.time()
     after = before
     while time.time() - t0 < timeout:
@@ -551,7 +551,7 @@ def _after(hwnd, before, near, read, timeout, txt0, title0, chrome, sig0, names0
 
 def _keep_front(hwnd, act, info):
     """后台动作做完盯 0.5 秒:前台被目标窗口拿走了就还回去。
-    真机:用户在 Chrome 窗口 A 里,后台点 Chrome 窗口 B,Chrome 自己把 B 换到前台(同一个程序的窗口之间系统不拦)。"""
+    例:用户在 Chrome 窗口 A 里,后台点 Chrome 窗口 B,Chrome 自己把 B 换到前台(同一个程序的窗口之间系统不拦)。"""
     def run():
         fg0 = W.foreground() or inputs._front_before(hwnd)     # 一时读成 0 也找个能还的
         act()
@@ -606,7 +606,7 @@ def see(app):
     items = []
     elems = uia.elements(h)
     if win["class"] == "Chrome_WidgetWin_1" and not any(e["type"] == 50030 for e in elems):
-        time.sleep(1.5)             # Chrome / Electron 第一次被 UIA 查时网页那部分是空的,隔一两秒才有(真机)
+        time.sleep(1.5)             # Chrome / Electron 第一次被 UIA 查时网页那部分是空的,隔一两秒才有
         elems = uia.elements(h)
     for e in elems:
         x, y, w, hh = e["rect"]
@@ -658,7 +658,7 @@ def see(app):
         note = ("这个窗口在另一个虚拟桌面上,控件可能读不全(有些程序只剩窗口边框那几项);可以看截图、按截图位置点(Chrome / Electron 类窗口除外)、"
                 "直接打字和按键,清单里有的输入框也能按编号打字;但后台点不动时 SeeU 不借鼠标(会把用户切过去)。清单里没有要操作的东西时,请用户切到那个桌面或把窗口挪过来。")
     return {"png": png, "items": items, "windows": wins, "window_ids": win_ids, "window": {k: win[k] for k in ("hwnd", "title", "exe", "rect")},
-            "cap": cap, "ocr_note": ocr_note, "note": note, "stale": stale}
+            "cap": cap, "ocr_note": ocr_note, "note": note, "stale": stale, "no_shot": not cap and W.no_capture(h)}
 
 
 def windows_line(v):
@@ -675,6 +675,7 @@ def describe(items):
 
 class Stale(RuntimeError):
     """按编号操作时发现画面已经不是 see 那时候的样子(那个控件不在了)。不点,让调用方重新 see。"""
+    code = "stale"      # v2.0.0 结果约定 2.8:跟 Linux 一样带在异常上,程序直接调用时也能认(MCP 层原来就按类名认)
 
 
 def _still_there(it, hwnd=None):
@@ -789,6 +790,7 @@ def _gate(r, allow, what, h=None):
             pass
     else:
         r["reason"] = OFF_REASON
+        r.setdefault("code", "real_off")      # v2.0.0 结果约定 2.2:三个系统同一个子码
     return r
 
 
@@ -897,8 +899,23 @@ def _with_hit(fn):
     return wrap
 
 
+def _drop_resel(app=None):
+    """这个窗口点过、滚过、长按 / 拖动过 → 刚才的全选作废(只去掉这个窗口的,别的任务在别的窗口做的不动)。找不到窗口就全去掉。"""
+    if not _RESEL:
+        return
+    try:
+        _RESEL.pop(int(_win(app)["hwnd"]), None)
+    except Exception:   # noqa: BLE001
+        _RESEL.clear()
+
+
 @_with_hit
 def tap(app, target, allow=None, real=True, stale_check=True):
+    _drop_resel(app)         # 点过别处:刚才的全选不算了
+    return _tap(app, target, allow=allow, real=real, stale_check=stale_check)
+
+
+def _tap(app, target, allow=None, real=True, stale_check=True):
     """点:后台点击 → 借前台按下(控件能按时,约 0.03~0.2 秒)→ 真鼠标(让路后约 0.2 秒,点完还原)。后两档归「借用鼠标」设置管。"""
     try:
         win = _win(app)
@@ -937,7 +954,7 @@ def tap(app, target, allow=None, real=True, stale_check=True):
     r = _ladder(h, [("后台点击", lambda: inputs.click(h, round(x), round(y)))], near=near, read=st_read)
     r["xy"] = (round(x), round(y))
     if r["outcome"] not in ("ineffective", "failed") or not real:
-        # real=False:只走后台(打字前点输入框用。点空输入框画面只多一个光标,常判「没变」,不能因此借用户的鼠标 —— 真机每次打字都借了一次)
+        # real=False:只走后台(打字前点输入框用。点空输入框画面只多一个光标,常判「没变」,不能因此借用户的鼠标,否则每次打字都会借一次)
         return r
     blocked = _gate(r, allow, "前台约 0.2 秒按下这个控件,或借鼠标点一下", h)
     if blocked:
@@ -1025,6 +1042,7 @@ def _real_step(r, h, name, fn, near, allow, what):
 @_with_hit
 def long_press(app, target, ms=1000, allow=None):
     """长按:后台按住 ms 毫秒 → 没效果再借真鼠标(归「借用鼠标」设置管)。浏览器里不做(跟 Mac 版一样)。"""
+    _drop_resel(app)
     try:
         win = _win(app)
     except safety.Refused as ex:
@@ -1057,6 +1075,7 @@ def long_press(app, target, ms=1000, allow=None):
 
 def drag(app, pts, hold_ms=0, allow=None):
     """拖动:pts = 屏幕点列表(至少两个,起点在前),每个点都要在窗口里。后台拖 → 没效果再借真鼠标拖。浏览器里不做。"""
+    _drop_resel(app)
     try:
         win = _win(app)
     except safety.Refused as ex:
@@ -1296,7 +1315,7 @@ DIALOG_BLOCKS = ("挡着,字会打进弹窗、到不了后面的输入区,SeeU �
 def _blocking_dialog(h, field=None):
     """有模态弹窗挡着、而要打字的地方不在弹窗里 → 返回弹窗;否则 None。
     要打字的地方:先点过的输入框(field),没有就看窗口记的焦点。焦点读不出 = 按「不在弹窗里」算(弹窗挡着时字本来就进不去)。
-    Win10 真机:VS Code 欢迎弹窗挡着,后台打字画面变了报 delivered,文件却是空的。"""
+    Win10:VS Code 欢迎弹窗挡着,后台打字画面变了报 delivered,文件却是空的。"""
     try:
         dlg = uia.blocking_dialog(h)
     except Exception:
@@ -1312,8 +1331,80 @@ def _blocking_dialog(h, field=None):
     return dlg
 
 
+_RESEL = {}              # 窗口号 → 全选(Ctrl+A)按成、但选中被它自己取消了的时刻
+RESEL_S = 30             # 这么久以内、用户又没碰过电脑,下一步才替它重新全选
+RESEL_OLD_S = 600        # 再久一点:不重新全选,也不照旧做(选中早没了,照做会只删一个字 / 接在旧字后面),说清楚让 AI 重来
+RESEL_NOTE = "这个程序一切回后台就取消选中;接着按退格 / 删除、或直接打字,SeeU 会先重新全选再做"
+RESEL_DONE = "先重新全选了一次"
+RESEL_LOST = ("没做:刚才全选的内容已经不是选中的了(这个程序一切回后台就取消选中,之后用户动过电脑、或隔得太久),照做会删错、接错地方。"
+              "先 see 确认现在是哪个框、里面是什么,再按一次 Ctrl+A、紧接着做这一步")
+EMOJI_LOST = "表情或生僻字没打进去(这个程序后台收不到),别的字都打了:没打的是「{e}」。{enter}需要的话请用户自己加,表情也可以点它自己的表情按钮"
+EMOJI_ALSO = "另外「{e}」没打(这个程序后台收不到表情和生僻字)"
+EMOJI_ONLY = "没打:要打的只有「{e}」,这个程序后台收不到表情和生僻字。请用户自己加,表情也可以点它自己的表情按钮"
+
+
+def _resel(h, at):
+    """微信 Windows 版这类(Qt 5):后台一收到按键就自己跳到前面;SeeU 还前台时它把选中取消了,接着按退格只删一个字。
+    → 刚全选过的下一步(退格 / 删除 / 打字)前重新全选一次、连着做。只用一次;中间点过、滚过、按过别的就作废。
+    回:全选那一刻的时间 = 可以重新全选;None = 没这回事,照常做;False = 用户动过电脑 / 隔得太久 → 别做(用户可能换了框、刚写了字,全选会连它一起盖掉)。"""
+    t = _RESEL.pop(int(h), None)
+    if at is not None or t is None or time.time() - t > RESEL_OLD_S:
+        return None
+    try:
+        calm = W.foreground() != int(h) and inputs.idle_seconds() >= time.time() - t - 0.3
+    except Exception:   # noqa: BLE001 —— 查不出当动过
+        calm = False
+    return t if calm and time.time() - t < RESEL_S else False
+
+
+def _resel_lost():
+    return dict(outcome="ineffective", route=None, tried=[], png=None, code="selection_lost", reason=RESEL_LOST)
+
+
+def _select_all(h, target):
+    inputs.key(h, "a", ["ctrl"], target=target)
+    time.sleep(0.2)
+
+
+def _qt5(h):
+    return str(W.cls(h)).startswith("Qt5")
+
+
+def _split_wide(text):
+    """→ (打得进去的, 打不进去的)。用零宽连接符连着的一整串(🤷‍♂️)当一个:拆开会漏出半个「♂」。"""
+    keep, lost = [], []
+    for t in re.findall("[^\u200d](?:[\ufe0f\u20e3\U0001F3FB-\U0001F3FF]|\u200d.)*|\u200d", str(text), re.S):
+        (lost if any(ord(c) > 0xFFFF for c in t) else keep).append(t)
+    return "".join(keep), "".join(lost)
+
+
 def type(app, text, enter=False, at=None, allow=None):
-    """后台打字。at = 先后台点一下的位置(编号 / 名字 / 屏幕点;Electron 程序打字前要先点,真机)。
+    """见 _type_one。Qt 5 的程序(微信)后台收不到表情这类占两个单元的字:先把别的字打完,再如实说哪些没打。"""
+    rest, lost = _split_wide(text)
+    qt = False
+    if lost:
+        try:
+            qt = _qt5(_win(app)["hwnd"])
+        except Exception:   # noqa: BLE001 —— 找不到窗口这类:照旧往下走,由下面报
+            pass
+    if not qt:
+        return _type_one(app, text, enter=enter, at=at, allow=allow)
+    e = lost[:20]
+    if not rest.strip():
+        r = dict(outcome="failed", route=None, tried=[], png=None, reason=EMOJI_ONLY.format(e=e))
+    else:
+        r = _type_one(app, rest, enter=False, at=at, allow=allow)
+        if r.get("outcome") == "delivered":
+            r.update(outcome="partial", reason=EMOJI_LOST.format(e=e, enter="没按回车。" if enter else ""))
+        else:                            # 没核实到、打到一半、用户在忙:原来的原因留着
+            r["reason"] = "。".join(x.rstrip("。") for x in (r.get("reason"), EMOJI_ALSO.format(e=e)) if x)
+    if enter:
+        r["enter"] = "skipped"
+    return r
+
+
+def _type_one(app, text, enter=False, at=None, allow=None):
+    """后台打字。at = 先后台点一下的位置(编号 / 名字 / 屏幕点;Electron 程序打字前要先点)。
     核实:读得回文字就看里面有没有打的字,读不回看画面。回车只在核实打进去后单独按。"""
     try:
         win = _win(app)
@@ -1368,14 +1459,34 @@ def type(app, text, enter=False, at=None, allow=None):
                 return None
     before_val = read()
     part = {}
+    resel = _resel(h, at)
+    if resel is False:
+        r = _resel_lost()
+        if enter:
+            r["enter"] = "skipped"
+        return r
 
     def bg():
+        if resel:
+            _select_all(h, target)
         try:
             inputs.type_text(h, text, target=target)
         except inputs.PartlyTyped as ex:
             part["ex"] = ex
             raise
     r = _ladder(h, [("后台打字", bg)], read=read)
+    if r["outcome"] == "ineffective" and at is not None and not part and not _is_browser(win) \
+            and "目标窗口自己跑到了前台" not in str(r.get("note")) + str((r0 or {}).get("note")):
+        # v2.0.0(同 Mac):带 at 打字后台没打进,读得回、确认一个字都没进 → 先再后台点一下框、再后台打一次,还不行才借真键盘
+        got0 = read()
+        if got0 is not None and text not in got0:     # 空框读回 "" 也算读得到(原来空框不重试)
+            r1 = tap(app, (ax_, ay_), real=False, stale_check=False)
+            if r1["outcome"] in ("refused", "busy", "failed"):   # 点框失败也停(同 Mac)
+                return r1
+            time.sleep(0.2)
+            r2 = _ladder(h, [("后台打字", bg)], read=read)
+            r2["tried"] = r["tried"] + [("再点一下框", r1["outcome"])] + r2["tried"]
+            r = r2
     if _is_browser(win) and ("\n" in str(text) or "\r" in str(text)):
         # 正文里的换行在浏览器里按 Shift+回车,单行框里同样会提交表单、跳页(比如账号页跳到密码页)→ 记住的输入框作废(同下面的回车)
         _FIELD.pop(h, None)
@@ -1392,7 +1503,11 @@ def type(app, text, enter=False, at=None, allow=None):
         if enter:
             r["enter"] = "skipped"
         return r
+    if resel and r["outcome"] not in ("failed", "refused", "ineffective"):
+        r["note"] = ((r.get("note") or "") + ";" + RESEL_DONE).lstrip(";")
     busy = [t for t in r["tried"] if _is_busy(t[1])]
+    if busy and resel:
+        _RESEL[int(h)] = resel      # 一个字都没打:AI 等一下重试时还认
     if busy:        # 多行字的换行要带修饰键、目标就是用户正在用的程序时,用户还在打字就一个字都不打(inputs.type_text)
         r = _busy(r, busy[0][1][len("error:"):])
         if enter:
@@ -1414,9 +1529,9 @@ def type(app, text, enter=False, at=None, allow=None):
         got = read()
         t1 = time.time()
         while got is not None and tail and _tail_missing(tail, got, before_val, text) and time.time() - t1 < 1.2:   # 跟下面判「缺结尾」用同一个条件
-            time.sleep(0.3)             # Chrome 的网页结构比打字慢半拍(真机:字对了却读成「只打进一部分」)
+            time.sleep(0.3)             # Chrome 的网页结构比打字慢半拍(字对了却会读成「只打进一部分」)
             got = read()
-        # 读回空串、或跟打字前一模一样 = 网页结构没跟上(Chrome 真机:一直读成空 / 读成打字前的旧内容),当「不知道」;
+        # 读回空串、或跟打字前一模一样 = 网页结构没跟上(Chrome:会一直读成空 / 读成打字前的旧内容),当「不知道」;
         # 只有内容真变了、却缺最后几个字,才报只打进一部分
         # 原来只核对最后 3 个字 → 中间相邻两个字对调(Win11 新记事本偶发,如「pkg」读回「gpk」)也报 delivered。
         # 读回里字都在、整段却连不上 = 字序乱了,报 unverified 让 AI 看一眼(对调落在最后 3 个字里时原来报「只打进一部分」,原因说错);
@@ -1456,6 +1571,17 @@ def type(app, text, enter=False, at=None, allow=None):
             blocked = _gate(r, allow, BORROW_TYPE_ENTER if enter else BORROW_TYPE, h)
             if blocked:
                 return blocked
+            if _borrow.long_type_ask(text, allow, _SESSION_AUTO[0]):
+                # v2.0.0(同 Mac / Linux):借用鼠标 = 开也一样,要借真键盘打的字超过 100 个先问
+                r.update(outcome="ask_user", reason=_borrow.LONG_TYPE_REASON, code=_borrow.LONG_TYPE_CODE)
+                try:
+                    from seeu.i18n import T
+                    from seeu.win import cursor, lang
+                    shown = ASK_WHAT_EN.get(BORROW_TYPE, lang.tx(BORROW_TYPE)) if lang.is_en() else BORROW_TYPE
+                    cursor.toast(T("ask.title"), T("ask.body", what=shown), 12, color=cursor.ORANGE)
+                except Exception:   # noqa: BLE001
+                    pass
+                return r
             from seeu.win import real
             info = {}
             try:
@@ -1728,7 +1854,7 @@ def _caret(h, target):
 
 
 def press(app, key, *mods, at=None):
-    """后台按键。at = 先后台点一下的位置(Chrome / Electron 换了进程或被切过前台后,不先点收不到键,真机)。"""
+    """后台按键。at = 先后台点一下的位置(Chrome / Electron 换了进程或被切过前台后,不先点收不到键)。"""
     try:
         win = _win(app)
         safety.check_keys(key, mods, win["exe"], win)
@@ -1782,11 +1908,29 @@ def press(app, key, *mods, at=None):
         _note_menu_secret(h)        # Shift+F10 / Alt 组合 / F10 开菜单前记下焦点框种类(见 _remembered_secret)
     # 「打开文件」对话框里的 Shift+Delete 只在开头 check_keys 拦一次就够:type_target 只会挑这个窗口自己或它的子窗口,
     # 键不会发进它弹出的对话框(对话框是另一个顶层窗口);要往对话框里按,目标就得是对话框本身,开头那次已经认出来了
-    mods = [safety.MOD_ALIAS.get(m.lower(), m.lower()) for m in mods]
+    mods = safety.norm_mods(mods)      # 同 check_keys 的整理(去首尾空格、空白 / null 不算);原来「 ctrl」真按时 KeyError
     # 只给不带修饰键的挪光标键读(省时间;Shift+End 这种改的是选区)
     car0 = _caret(h, target) if safety.norm_key(key) in CARET_KEYS and not mods else None
-    r = _ladder(h, [("后台按键", lambda: inputs.key(h, safety.norm_key(key), mods, target=target))], read=_reader(h))
+    nk = safety.norm_key(key)
+    resel = _resel(h, at)
+    if nk not in ("backspace", "forwarddelete", "delete") or mods:
+        resel = None                 # 按的是别的键:全选那回事作废,照常按
+    if resel is False:
+        return _resel_lost()
+
+    def bg():
+        if resel:
+            _select_all(h, target)
+        inputs.key(h, "backspace" if resel else nk, mods, target=target)      # 全选着时删除 = 退格;微信认「删除」键不稳
+    r = _ladder(h, [("后台按键", bg)], read=_reader(h))
+    if nk == "a" and list(mods) == ["ctrl"] and _qt5(h) and "目标窗口自己跑到了前台,已还回去" in str(r.get("note")):
+        _RESEL[int(h)] = time.time()
+        r["note"] = (r.get("note") or "") + ";" + RESEL_NOTE
+    elif resel:
+        r["note"] = ((r.get("note") or "") + ";" + RESEL_DONE).lstrip(";")
     busy = [t for t in r["tried"] if _is_busy(t[1])]
+    if busy and resel:
+        _RESEL[int(h)] = resel
     if busy:        # 带修饰键、目标就是用户正在用的程序时,用户还在打字就不按(inputs._with_mods)
         return _busy(r, busy[0][1][len("error:"):])
     if safety.moves_focus(key, mods) or (_is_browser(win) and safety.norm_key(key) in ("return", "enter")):
@@ -1807,6 +1951,7 @@ def press(app, key, *mods, at=None):
 
 
 def scroll(app, dy=0, dx=0, at=None):
+    _drop_resel(app)
     try:
         win = _win(app)
     except safety.Refused as ex:
@@ -1822,7 +1967,7 @@ def scroll(app, dy=0, dx=0, at=None):
     _cursor(h, "move", at[0], at[1])
     steps = [("后台滚动", lambda: how.append(inputs.scroll(h, round(at[0]), round(at[1]), dy, dx)))]
     if win["class"] == "Chrome_WidgetWin_1":
-        # Chrome 的滚动条消息要真鼠标在它窗口里才认(Win10 真机),不认就改走辅助功能的滚动接口
+        # Chrome 的滚动条消息要真鼠标在它窗口里才认(Win10),不认就改走辅助功能的滚动接口
         def _uia_scroll():
             if not uia.scroll(h, round(at[0]), round(at[1]), dy, dx):
                 raise RuntimeError("辅助功能里找不到能滚的区域")
@@ -1908,6 +2053,8 @@ def _report(r):
             _say(f"refused  {r}")
             return 3
         _say(f"failed  {r}")
+        if getattr(r, "code", None):        # v2.0.0 2.8:命令行也带上「编号过期」标签(同 Mac / Linux)
+            _say(f"code  {r.code}")
         return 1
     try:
         from seeu.win import lang

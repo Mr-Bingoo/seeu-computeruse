@@ -18,10 +18,12 @@ import time
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if ROOT not in sys.path:
     sys.path.insert(0, ROOT)
+from seeu.common import proc as _proc     # B2
 from seeu_lib import home   # 状态/日志目录统一取法(SEEU_HOME,没设 = ~/.seeu;开源包里默认 ~/.seeu)
+from seeu import apps as _apps     # App 名单集中在一处
 OUT_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "参考/取证")
 SHOT_DIR = home("seeu_evidence")
-BROWSERS = ["Safari", "Google Chrome", "Microsoft Edge", "Brave Browser", "Arc", "Chromium"]
+BROWSERS = _apps.EVIDENCE_BROWSERS      # 名单在 seeu/apps.py
 # 网页焦点:焦点在哪个元素(穿过 shadow DOM),可不可编辑;页面在不在显示
 PAGE_JS = ("(function(){var a=document.activeElement;while(a&&a.shadowRoot&&a.shadowRoot.activeElement)a=a.shadowRoot.activeElement;"
            "var d=a?(a.tagName+(a.id?'#'+a.id:'')+(a.className&&typeof a.className=='string'?'.'+a.className.split(' ')[0]:'')):'无';"
@@ -54,8 +56,14 @@ def front_app():
     return name, win
 
 
+def _proc_name(app):
+    """进程名:多数跟 App 名一样,Firefox(含开发者版、Nightly)的是小写的 firefox。"""
+    return "firefox" if app.startswith("Firefox") else app
+
+
 def running(app):
-    return subprocess.run(["pgrep", "-x", app], capture_output=True).returncode == 0
+    # 查进程也设上限,系统卡住时别一直等(查不到当没开)。B2:写法跟 stealth、web.aejs 共用一份
+    return _proc.pgrep(_proc_name(app), 3, os_error=True)
 
 
 def windows():
@@ -64,7 +72,7 @@ def windows():
 
 
 def browser_state(app, wins):
-    pids = _run(["pgrep", "-x", app]).split()
+    pids = _run(["pgrep", "-x", _proc_name(app)]).split()
     pid = int(pids[0]) if pids and pids[0].isdigit() else None
     vis = _osa(f'tell application "System Events" to get visible of process "{app}"')
     mine = [w for w in wins if w.get("kCGWindowOwnerPID") == pid and w.get("kCGWindowLayer") == 0

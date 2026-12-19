@@ -2,7 +2,7 @@
 """SeeU Windows 版 · UI 自动化(UIA):读控件清单、读文字、认密码框、按按钮。
 
 在本进程里直接调(comtypes);探路时另起 PowerShell 一次约 1 秒,太慢。
-🔴 读(控件清单、文字、密码框)不抢前台;**按(Invoke / Toggle / 选中…)会把目标拉到前台**(真机,记事本、Chrome 都抢),
+🔴 读(控件清单、文字、密码框)不抢前台;**按(Invoke / Toggle / 选中…)会把目标拉到前台**(记事本、Chrome 都抢),
    所以「按」只能放在 inputs.borrow_front 里做(借前台再还),由动作层决定什么时候走这一档。
 依赖:comtypes(pip install comtypes,纯 Python)。
 """
@@ -351,7 +351,7 @@ def caret(hwnd):
 
 def read_text(hwnd):
     """读窗口里输入区的文字(只读):优先有焦点的控件,再找第一个输入框 / 文档。读不到返回 None。
-    VS Code(Monaco)没开屏幕阅读模式时只给一句提示,当成读不到(真机)。"""
+    VS Code(Monaco)没开屏幕阅读模式时只给一句提示,当成读不到。"""
     U = _U()
     cands = []
     f = focused_in(hwnd)
@@ -388,7 +388,7 @@ def read_text(hwnd):
 
 def scroll(hwnd, sx, sy, dy=0, dx=0):
     """用辅助功能的「滚动」接口后台滚 (sx, sy) 处能滚的区域(找不到就滚整个网页文档)。dy 负 = 往下翻,单位约像素。
-    不碰鼠标、不抢前台(旧 Intel Mac 的 Win10 + Chrome 真机:小步一次约 40 像素,前台不变)。
+    不碰鼠标、不抢前台(Win10 + Chrome:小步一次约 40 像素,前台不变)。
     Chrome 的滚动条消息要真鼠标在窗口里才认,这条是它的补位。
     注意:Win10 虚拟机窗口没显示在 Mac 屏幕上时,Chrome 不给网页文档(找到 0 个),这时也滚不了。
     返回实际滚了几步;找不到能滚的区域返回 0。"""
@@ -445,7 +445,7 @@ def scroll(hwnd, sx, sy, dy=0, dx=0):
 def blocking_dialog(hwnd):
     """窗口里挡着的弹窗(网页 / Electron 里的模态对话框,如 VS Code 第一次打开的「欢迎 / 登录」窗)。没有返回 None。
     认法:窗口里面(不含窗口本身)类型是「窗口」、且标了模态或网页角色是 dialog / alertdialog、在屏幕上有大小。
-    Win10 真机:VS Code 欢迎窗 = 类型 50032「对话框」、role=dialog、模态 True;被它挡着时后台打字画面会变,却打不进编辑区。
+    Win10:VS Code 欢迎窗 = 类型 50032「对话框」、role=dialog、模态 True;被它挡着时后台打字画面会变,却打不进编辑区。
     注意:Chrome / VS Code 的辅助功能是用到才建,刚打开时可能只给十几个元素、认不出,读不到就当没有。"""
     a = _auto()
     cond = a.CreatePropertyCondition(P_TYPE, 50032)

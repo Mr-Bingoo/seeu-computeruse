@@ -30,6 +30,9 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 # 环境变量 SEEU_SETTINGS_FILE 可以把 I See 的开关换到别的文件(只给开发测试用:虚拟机里的代码是共享目录,
 # 不换的话在虚拟机里点 I See 会改到这台 Mac 上真的 设置.json)。平时不设。
 from seeu.where import settings_file as _sf
+from seeu.common import settings as _cfg     # A3:设置文件的写回三个系统共用一份
+from seeu.common import flock as _flk        # B2:文件锁的拿 / 放 / 等,几处共用一份
+from seeu import apps as _apps     # App 名单集中在一处
 SETTINGS = _sf()   # 环境变量 SEEU_SETTINGS_FILE 优先(在 where 里);插件版存用户文件夹
 LOG = home("seeu_isee.log")
 KEY, KEY_UNTIL, KEY_PROOF = "I See", "I See 到期", "I See 凭证"
@@ -47,7 +50,7 @@ FIXES = {
     "plugin": ("装 SeeU 浏览器插件", "跟 AI 说一声它来装(也可以终端 python3 -m seeu.web.install),装完在网页上点浏览器右上角的 SeeU 图标「允许这个网站」", None),
     "aejs_safari": ("打开 Safari 开关", "Safari 菜单 → 设置 → 高级 → 勾「显示网页开发者功能」;再到 设置 → 开发者 → 勾「允许来自 Apple 事件的 JavaScript」(旧版 Safari 在菜单栏的「开发」菜单里)", None),
     "aejs_chrome": ("打开 Chrome 开关", "Chrome 菜单 查看 → 开发者 → 勾「允许 Apple 事件中的 JavaScript」", None),
-    "accessibility": ("给辅助功能授权", "系统设置 → 隐私与安全性 → 辅助功能(新版 macOS 里叫「设备控制和数据访问」,英文 Device Control and Data Access) → 打开运行 SeeU 的程序(终端 / Claude)", _PANE + "Privacy_Accessibility"),
+    "accessibility": ("给辅助功能授权", "系统设置 → 隐私与安全性 → 辅助功能(新版 macOS 里叫「设备控制和数据访问」或「系统与App保护覆盖」,英文 Device Control and Data Access 或 System & App Protection Override) → 打开运行 SeeU 的程序(终端 / Claude)", _PANE + "Privacy_Accessibility"),
     "screen": ("给屏幕录制授权", "系统设置 → 隐私与安全性 → 屏幕与系统录音(新版 macOS 里叫「录屏与系统录音」) → 打开运行 SeeU 的程序", _PANE + "Privacy_ScreenCapture"),
     "automation": ("允许控制这个 App", "系统设置 → 隐私与安全性 → 自动化 → 在运行 SeeU 的程序下面勾上要控制的 App(Safari / Chrome / 备忘录…,每个 App 单独一项)", _PANE + "Privacy_Automation"),
 }
@@ -82,31 +85,15 @@ class _Locked:
     def __enter__(self):
         os.makedirs(os.path.dirname(LOCK), exist_ok=True)
         self.f = open(LOCK, "a+b")
-        t0 = time.time()
-        while True:
-            try:
-                if _fcntl:
-                    _fcntl.flock(self.f.fileno(), _fcntl.LOCK_EX | _fcntl.LOCK_NB)
-                else:
-                    import msvcrt
-                    self.f.seek(0)
-                    msvcrt.locking(self.f.fileno(), msvcrt.LK_NBLCK, 1)
-                return self
-            except OSError:
-                if time.time() - t0 > LOCK_WAIT_S:
-                    self.f.close()
-                    raise RuntimeError(_L("I See 的设置正被别的程序改着,等了几秒还没好,没改;过一会儿再试",
-                                          "Another program is changing the I See setting; gave up after a few seconds, try again shortly"))
-                time.sleep(0.05)
+        if _flk.wait(self.f.fileno(), LOCK_WAIT_S, 0.05, win=not _fcntl, tm=time):      # B2:等锁的循环共用一份
+            return self
+        self.f.close()
+        raise RuntimeError(_L("I See 的设置正被别的程序改着,等了几秒还没好,没改;过一会儿再试",
+                              "Another program is changing the I See setting; gave up after a few seconds, try again shortly"))
 
     def __exit__(self, *exc):
         try:
-            if _fcntl:
-                _fcntl.flock(self.f.fileno(), _fcntl.LOCK_UN)
-            else:
-                import msvcrt
-                self.f.seek(0)
-                msvcrt.locking(self.f.fileno(), msvcrt.LK_UNLCK, 1)
+            _flk.unlock(self.f.fileno(), win=not _fcntl)
         except OSError:
             pass
         self.f.close()
@@ -114,11 +101,7 @@ class _Locked:
 
 
 def _save(d):
-    tmp = SETTINGS + f".{os.getpid()}.tmp"
-    with open(tmp, "w", encoding="utf-8") as f:
-        json.dump(d, f, ensure_ascii=False, indent=2)
-        f.write("\n")
-    os.replace(tmp, SETTINGS)
+    _cfg.save(SETTINGS, d)
 
 
 def _L(zh, en):
@@ -409,6 +392,8 @@ def checkup():
         if app in aejs.CHROME_LIKE and plugin_ready(app):
             txt += ";插件在线 ✅"
         out[app] = txt
+    if plugin_ready("Firefox"):
+        out["Firefox"] = "插件在线 ✅"
     return out
 
 
@@ -494,8 +479,7 @@ def stuck(app, step, why, fix=None, todo=None, open_page=False):
             pass
     try:
         from seeu_lib import watch_window as ww
-        if getattr(ww, "stuck", None):
-            ww.stuck(app, step, why_s[:120], todo_s[:160], False)
+        ww.stuck(app, step, why_s[:120], todo_s[:160], False)
     except Exception:
         pass
     try:
@@ -578,11 +562,7 @@ def _expired_notice():
         pass
 
 
-AI_PROCS = ("claude", "codex", "cursor", "trae", "windsurf", "gemini", "workbuddy", "doubao", "copilot", "aider", "opencode",
-            # 跟 openapp.AI_OR_REMOTE 里的 AI 客户端对齐(那张表还含远程协助,这里只认 AI,不直接共用)
-            "chatgpt", "qianwen", "qwen", "tongyi", "lingma", "qoder", "deepseek", "kimi", "moonshot", "yuanbao", "zcode",
-            "chatbox", "codebuddy", "kiro", "antigravity", "zhipu", "chatglm",
-            "raycast", "kilo")      # Raycast AI、Kilo Code(自带的 kilo 程序)也是 AI 客户端
+AI_PROCS = _apps.AI_PROCS      # 名单在 seeu/apps.py
 
 
 def from_ai():

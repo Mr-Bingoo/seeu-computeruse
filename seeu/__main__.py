@@ -206,7 +206,11 @@ if __name__ == "__main__":
         if cmd in ("allow", "disallow", "allowed"):
             from seeu.web import aejs as _aejs
             if cmd == "allowed":
-                print("\n".join(_aejs.allowed_list()) or "(允许名单是空的)")
+                try:
+                    print("\n".join(_aejs.allowed_list(strict=True)) or "(允许名单是空的)")
+                except _aejs.AEError as ex:
+                    print(ex)
+                    sys.exit(1)
                 sys.exit(0)
             from seeu.linux.lang import L as _LL
             args, ok = _ai_gate(args, lambda a: _LL(("把 " if cmd == "allow" else "从允许名单拿掉 ") + " ".join(a[1:])
@@ -216,7 +220,11 @@ if __name__ == "__main__":
             if not ok:
                 sys.exit(3)
             for u in args[1:]:
-                _aejs.allow(u, on=(cmd == "allow"))
+                try:
+                    _aejs.allow(u, on=(cmd == "allow"))
+                except _aejs.AEError as ex:      # 名单文件读不懂 / 网址不对:说一句原因,别吐一屏报错
+                    print(ex)
+                    sys.exit(1)
                 print(("已加进允许名单:" if cmd == "allow" else "已从允许名单拿掉:") + u)
             sys.exit(0)
         if cmd in ("更新", "update"):
@@ -248,7 +256,11 @@ if __name__ == "__main__":
             from seeu.web import aejs
             from seeu.win import lang as _lg
             if cmd == "allowed":
-                print(_lg.L("允许名单:", "Allow list:"), aejs.allowed_list())
+                try:
+                    print(_lg.L("允许名单:", "Allow list:"), aejs.allowed_list(strict=True))
+                except aejs.AEError as ex:
+                    print(ex)
+                    sys.exit(1)
                 sys.exit(0)
             rest = list(args[1:])
             said = ""
@@ -270,7 +282,11 @@ if __name__ == "__main__":
                 sys.exit(2)
             if cmd == "allow" and said:
                 _win_gate_log("allow " + rest[0], said)
-            print(_lg.L("允许名单:", "Allow list:"), aejs.allow(rest[0], on=cmd == "allow"))
+            try:
+                print(_lg.L("允许名单:", "Allow list:"), aejs.allow(rest[0], on=cmd == "allow"))
+            except aejs.AEError as ex:          # 名单文件读不懂 / 网址不对:说一句原因,别吐一屏报错
+                print(ex)
+                sys.exit(1)
             sys.exit(0)
         if cmd == "isee":                    # 照 Mac 版 isee on|off|status|report
             from seeu import isee
@@ -385,7 +401,11 @@ if __name__ == "__main__":
             print(__doc__)
             sys.exit(2)
         from seeu.web import aejs
-        print("允许名单(Safari 开关、Chrome 插件共用一份):", aejs.allow(args[1], on=cmd == "allow"))
+        try:
+            print("允许名单(Safari 开关、Chrome 插件共用一份):", aejs.allow(args[1], on=cmd == "allow"))
+        except aejs.AEError as ex:              # 名单文件读不懂 / 网址不对:说一句原因,别吐一屏报错
+            print(ex)
+            sys.exit(1)
         if cmd == "allow":
             print("用 Chrome 插件的话,还要在这个网页上点浏览器右上角的 SeeU 图标、选「允许这个网站」一次(Chrome 规定要你亲手点)")
     elif cmd in ("取证", "evidence"):
@@ -418,6 +438,10 @@ if __name__ == "__main__":
         mcp_server.main()
     elif cmd == "allowed":
         from seeu.web import aejs
-        print("允许名单(Safari 开关、Chrome 插件共用一份):", aejs.allowed_list())
+        try:
+            print("允许名单(Safari 开关、Chrome 插件共用一份):", aejs.allowed_list(strict=True))
+        except aejs.AEError as ex:
+            print(ex)
+            sys.exit(1)
     else:
         print(__doc__)

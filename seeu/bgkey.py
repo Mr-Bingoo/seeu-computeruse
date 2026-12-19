@@ -12,6 +12,7 @@ import time
 import Quartz
 
 from seeu import bgclick as bg
+from seeu import apps as _apps     # App 名单集中在一处
 
 # 美式键盘虚拟键码
 KEYCODE = {
@@ -83,18 +84,125 @@ def _safety(pid, key=None, mods=(), text=None):
 
 
 def _called_out(pid):
-    """隐身浏览器被叫出来过 → 抛 bgclick.CalledOut,不发(见 bgclick.CALLED_OUT)。长进程里旧版 bgclick 没有就跳过。"""
-    fn = getattr(bg, "check_called_out", None)
-    if fn:
-        fn(pid)
+    """隐身浏览器被叫出来过 → 抛 bgclick.CalledOut,不发(见 bgclick.CALLED_OUT)。"""
+    bg.check_called_out(pid)
+
+
+_waked = {}          # {火狐 pid: 上次垫成的时刻}
+WAKE_OFF = (80, 60)    # 垫在窗口左上角外面这么远:紧贴角落会碰到「拖角改大小」那一小块(见 apps.PRIME_APPS 的注)
+WAKE_KEEP_S = 1.0      # 连着按键、打字时不重复垫
+
+
+def _wake(pid):
+    """真火狐:用户切走过别的窗口以后,火狐在后台不收键(辅助功能说焦点在网页里,键还是全丢;Chrome 没这毛病,Safari 见 revive_safari)。
+    先发「窗口得到焦点」、再在窗口外面远处垫一下,键就收了:不切前台、不动真鼠标、网页里的光标不动。
+    只发焦点记录、只挪不按都没用(已排除)。用户正用着火狐(在最前面)不垫。垫不成照旧按。"""
+    try:
+        if not _bundle_of(pid).startswith("org.mozilla."):
+            return False
+        if time.time() - _waked.get(pid, 0) < WAKE_KEEP_S or _front_pid() == pid:
+            return False
+        w = _key_window(pid)
+        if not w or not bg._wait_mouse_up():
+            return False
+        _pad(pid, *w)
+        _waked[pid] = time.time()        # 真垫成了才算:用户中途切走窗口,最多 1 秒后再按键又会重新垫
+        return True
+    except Exception:   # noqa: BLE001 —— 垫一下只是帮忙,垫不成照旧按键
+        return False
+
+
+def _pad(pid, wid, x, y):
+    """给这个窗口发「得到焦点」,再在它左上角外面远处垫一下。"""
+    bg.focus_without_raise(pid, wid)
+    time.sleep(0.03)
+    dx, dy = WAKE_OFF
+    group = int(time.time() * 1000) & 0x7FFFFFFF
+    at = (pid, wid, x - dx, y - dy, -dx, -dy)
+    bg._post(bg.MOVED, *at, 0, group, False)
+    time.sleep(0.02)
+    try:
+        bg._post(bg.LDOWN, *at, 1, group, False)
+        time.sleep(0.05)
+    finally:
+        bg._post(bg.LUP, *at, 1, group, False)
+    time.sleep(0.1)
+
+
+AX_NO_VALUE = -25212       # 辅助功能:问到了,就是没有值(超时、没权限是别的号)
+
+
+def _safari_lost(pid):
+    """Safari 开着窗口却说没有当前窗口 = 后台按键会全丢(后台点过、关掉那个窗口再新开就会这样)。超时、读不出算没有。"""
+    try:
+        from seeu import ax
+        return ax._AX["AXUIElementCopyAttributeValue"](ax.app_element(int(pid))[0], "AXFocusedWindow", None)[0] == AX_NO_VALUE
+    except Exception:   # noqa: BLE001
+        return False
+
+
+REVIVE_WAIT_S = 0.6        # 垫完等 Safari 报出当前窗口的上限
+
+
+def revive_safari(pid, wid, key=None, mods=()):
+    """Safari 不收键了(见 _safari_lost)→ 给要操作的那个窗口 wid 垫一下,让它重新收键;垫了回 True。key = 接着要按的键,None = 要打字。
+    🔴 要在查密码框、查焦点之前调:没收键时焦点读不出,垫完才读得到;已经查过的网站名单、浏览器自己的按钮在这里重查一遍。
+    垫完当前窗口不是 wid、光标不在网页里(打字时)→ 抛 AXRetry;名单不让、会按到浏览器自己的按钮 → 抛 AXRefused。
+    用户正用着 Safari(在最前面)、按着鼠标不放 → 不垫。"""
+    try:
+        if _bundle_of(pid) != "com.apple.Safari" or _front_pid() == pid or not _safari_lost(pid):
+            return False
+        w = next((c for c in bg.window_candidates("Safari") if c["id"] == wid and c["pid"] == pid), None)
+        if not w or not bg._wait_mouse_up() or _front_pid() == pid:      # 等松手的时候用户可能点回了 Safari
+            return False
+        _pad(pid, wid, w["x"], w["y"])
+    except Exception:   # noqa: BLE001 —— 垫之前出错:照旧按
+        return False
+    from seeu import act, ax, web
+    end = time.monotonic() + REVIVE_WAIT_S
+    while _safari_lost(pid) and time.monotonic() < end:
+        time.sleep(0.05)
+    if _safari_lost(pid):
+        raise ax.AXRetry(web.SAFARI_DEAF, "failed", "no_reply")
+    if not bg._safari_has_focus(pid, wid):
+        raise ax.AXRetry(web.WEB_KEYS_MANY_WINDOWS, "failed", "many_windows")
+    if key is None and act._focus_in_webarea("Safari") is False:
+        raise ax.AXRetry(web.WEB_KEYS_NOT_IN_PAGE, "failed", "focus_not_in_page")
+    blk = act._browser_allow_block("Safari", key, mods)
+    why = blk["reason"] if blk else None
+    if not why and key is not None:
+        from seeu import safety
+        nk = safety.norm_key(key)
+        why = act._browser_ui_why("Safari", nk) if nk in act.ACTIVATE_KEYS else None
+    if why:
+        raise ax.AXRefused(why)
+    return True
+
+
+def _front_pid():
+    from seeu_lib import input_guard as ig       # 它会先收一下系统通知:直接问 NSWorkspace 会拿到旧的
+    return (ig.frontmost_app() or {}).get("pid")
+
+
+def _key_window(pid):
+    """这个程序收键的那个窗口:(窗口号, x, y)。开着几个时按辅助功能说的「当前窗口」认,认不出就不垫。"""
+    ws = [w for w in bg.window_candidates(_app_of(pid)) if w["pid"] == pid and w["name"]]
+    if len(ws) > 1:
+        from seeu import ax
+        el = ax.app_element(_app_of(pid))[0]
+        fw = ax.attr(el, "AXFocusedWindow") or ax.attr(el, "AXMainWindow")
+        f = ax.frame(fw) if fw is not None else None
+        ws = [w for w in ws if f and (w["x"], w["y"], w["w"], w["h"]) == tuple(int(v) for v in f)]
+        if len(ws) > 1:                  # 位置大小全一样(都最大化):再比标题;还分不出就不垫,免得键进了另一个窗口
+            t = str(ax.attr(fw, "AXTitle") or "")
+            ws = [w for w in ws if w["name"] == t]
+    return (ws[0]["id"], ws[0]["x"], ws[0]["y"]) if len(ws) == 1 else None
 
 
 def _set_step(step):
-    """step= 参数:同 bgclick.set_step(长进程里旧版 bgclick 没有就跳过)。"""
+    """step= 参数:同 bgclick.set_step。"""
     if step:
-        fn = getattr(bg, "set_step", None)
-        if fn:
-            fn(step)
+        bg.set_step(step)
 
 
 def one_newline(text):
@@ -122,6 +230,7 @@ def press(pid, key, mods=(), auth=True, step=None):
     _safety(pid, key=key, mods=mods)
     _set_step(step)
     _watch(pid, "按键")
+    _wake(pid)
     getattr(bg, "PENDING_TAP", {}).pop(pid, None)     # 按过键(Tab/方向键…)就不再自动重点,免得点回旧格子
     flags = 0
     held = []
@@ -143,10 +252,8 @@ def press(pid, key, mods=(), auth=True, step=None):
 
 
 def _watch(pid, step):
-    """浏览器上打字/按键时悬浮标卡片写这一步(镜像等不是浏览器的照旧不画)。长进程里旧版 bgclick 没这个函数就跳过。"""
-    fn = getattr(bg, "watch_pid", None)
-    if fn:
-        fn(pid, step)
+    """浏览器上打字/按键时悬浮标卡片写这一步(镜像等不是浏览器的照旧不画)。"""
+    bg.watch_pid(pid, step)
 
 
 class FocusError(RuntimeError):
@@ -204,7 +311,7 @@ def verify_focus(pid):
 # 出问题把 SHIFT_REAL 改 False 就回到老做法。
 _PLAIN = {ch: c for ch, c in KEYCODE.items() if len(ch) == 1 and not ch.isupper()}
 SHIFT_REAL = True
-SHIFT_SKIP_APPS = {"iPhone Mirroring"}
+SHIFT_SKIP_APPS = _apps.SHIFT_SKIP_APPS      # 名单在 seeu/apps.py
 
 
 def _shifted_code(ch):
@@ -281,6 +388,7 @@ def type_unicode(pid, text, auth=True, step=None):
     _watch(pid, "打字")
     verify_focus(pid)
     _wait_user_keys()
+    _wake(pid)
     shift_ok = SHIFT_REAL and not _skip_shift(pid)
     nl = _newline_mods(pid)
     for ch in one_newline(text):
@@ -314,6 +422,7 @@ def type_physical(pid, text, auth=True, step=None):
     _set_step(step)
     _watch(pid, "打字")
     verify_focus(pid)
+    _wake(pid)
     nl = _newline_mods(pid)
     for ch in one_newline(text):
         _called_out(pid)       # 每个字前查一次:打到一半被叫出来也马上停(整组按下/松开不拆开)
@@ -348,7 +457,8 @@ def type_to(app_name, text, enter=False, prime=None, check=None):
     g = bg.main_window(app_name)
     if not g:
         raise RuntimeError(f"找不到 {app_name} 的窗口")
-    pid, _wid, _xy = bg._prepare(app_name, g["x"] + g["w"] / 2, g["y"] + g["h"] / 2, prime)
+    pid, wid, _xy = bg._prepare(app_name, g["x"] + g["w"] / 2, g["y"] + g["h"] / 2, prime, keys=True)
+    revive_safari(pid, wid)      # 在下面的核对之前
     if check:
         _wait_user_keys()      # 等用户停手放在核对前面,免得核对完又等几秒、焦点已经换了(type_unicode 里那次通常马上过)
         check(pid)

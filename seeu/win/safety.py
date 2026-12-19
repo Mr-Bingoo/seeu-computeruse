@@ -34,6 +34,9 @@ MOD_ALIAS = {"control": "ctrl", "ctl": "ctrl", "cmd": "ctrl", "command": "ctrl",
              "option": "alt", "opt": "alt", "⌥": "alt", "⇧": "shift", "win": "win", "meta": "win", "super": "win"}
 
 
+KNOWN_MODS = {"ctrl", "alt", "shift", "win"}
+
+
 def norm_key(key):
     k = str(key).strip().lower()
     return KEY_ALIAS.get(k, k)
@@ -42,7 +45,9 @@ def norm_key(key):
 def norm_mods(mods=()):
     if isinstance(mods, str):
         mods = [mods]
-    return [MOD_ALIAS.get(str(m).strip().lower(), str(m).strip().lower()) for m in mods or ()]
+    # 空白不算修饰键(AI 传 [""] / [null] 时别被 check_keys 的「不认识的修饰键」误拦;同 Linux)
+    return [MOD_ALIAS.get(str(m).strip().lower(), str(m).strip().lower()) for m in mods or ()
+            if m is not None and str(m).strip()]
 
 
 _EDIT_KEYS = {"return", "backspace", "forwarddelete", "space"}
@@ -106,6 +111,10 @@ def is_editor(exe):
 def check_keys(key, mods=(), exe="", win=None):
     """win = 目标窗口(window.info),给了就顺带认「打开文件」对话框。"""
     k, m = norm_key(key), set(norm_mods(mods))
+    # v2.0.0:不认识的修饰键直接拒(同 Linux)。原来真按时被悄悄丢掉:「fn+return」按出去就是一个光秃秃的回车
+    unknown = sorted(m - KNOWN_MODS)
+    if unknown:
+        raise Refused(f"不认识的修饰键「{unknown[0]}」(只认 ctrl / shift / alt),SeeU 不按(这一步请你自己来)")
     if "win" in m:
         raise Refused("带 Windows 键的组合 SeeU 不按(这一步请你自己来)")
     # 原来按 m == {"shift"} 全等,Ctrl+Shift+Delete 绕过去了 → 只要带着 Shift 就拦
@@ -124,14 +133,15 @@ EDITOR_SHIFT_DEL = ("代码编辑器的文件树里 Shift+Delete 是永久删除
 # 原来 Windows 只认 UIA 标了「是密码」的框;验证码框、新密码框、卡号框(网页、程序里多是普通输入框)认不出。
 # 词表照 Mac ax.SECRET_WORDS(顺序有讲究:先新密码、再验证码(含「动态密码」)、再银行卡、最后普通密码);
 # 银行卡那条照网页插件 secretKind 的「银行卡框」。看控件名字、自动化编号(AutomationId)、说明文字(HelpText)。
+# 安全对齐:三个系统同一份词(Windows 这份补储蓄卡 / 借记卡 / debit card)
 SECRET_WORDS = [
     ("新密码框", r"新密码|确认密码|重复密码|再次输入密码|new[ _-]?pass(word)?|confirm[ _-]?pass(word)?|re-?type[ _-]?pass(word)?|repeat[ _-]?pass(word)?"),
     ("验证码框", r"验证码|校验码|动态码|动态密码|短信码|一次性密码|captcha|verif(y|ication)[ _-]?code|sms[ _-]?code|"
                 r"one[ _-]?time[ _-]?(code|pass)|(?-i:(?<![A-Za-z])otp(?![a-z])|Otp(?![a-z])|(?<![A-Z])OTP(?![A-Z]))|security[ _-]?code|auth(entication)?[ _-]?code|\b2fa\b|two[ _-]?factor|vcode|checkcode"),
-    # 去掉光秃秃的「卡号」(会员卡号、借书卡号误拦),留银行卡号 / 信用卡号
-    ("银行卡框", r"银行卡号?|信用卡号?|持卡人|安全码|card[ _-]?(number|num|no)\b|credit[ _-]?card|cc[ _-]?(num|number)\b|"
-                r"\bcvv2?\b|\bcvc2?\b|\bcsc\b|card[ _-]?(expir|security)"),
-    # pin 要带 code / 码(光秃秃的 pin 会误拦「Pin to taskbar」这类);pwd 加词边界(同 otp 认驼峰:txtPwd、user_pwd、PWD)
+    # 光秃秃的「卡号」不算(会员卡号、借书卡号会误拦),要带银行卡 / 信用卡 / 储蓄卡 / 借记卡
+    ("银行卡框", r"银行卡号?|信用卡号?|储蓄卡号?|借记卡号?|持卡人|安全码|card[ _-]?(number|num|no)\b|credit[ _-]?card|debit[ _-]?card|"
+                r"cc[ _-]?(num|number)\b|\bcvv2?\b|\bcvc2?\b|\bcsc\b|card[ _-]?(expir|security)"),
+    # pin 要带 code / 码(光秃秃的 pin 会误拦「Pin to taskbar」这类);pwd / otp 认驼峰(txtPwd、userPwd、txtOtp)
     ("密码框", r"密码|口令|pass(word|code|phrase)|(?-i:(?<![A-Za-z])pwd(?![a-z])|Pwd(?![a-z])|(?<![A-Z])PWD(?![A-Z]))|"
               r"\bpin[ _-]?(code|码)|pin码"),
 ]
@@ -179,12 +189,16 @@ BLOCKED_TEXT = [
     ("下载后直接运行", r"\b(iwr|irm|invoke-webrequest|invoke-restmethod|curl|wget)\b[^\n|]*\|\s*(iex|invoke-expression)\b"),
     ("下载后直接运行", r"\b(iex|invoke-expression)\b[^\n]*(downloadstring|iwr|irm|invoke-webrequest|invoke-restmethod)"),
     ("下载后直接运行", r"\bmshta\s+(https?|vbscript|javascript):"),
-    ("用管理员权限运行", r"(^|[\s;&|`(])sudo\s+[-a-zA-Z/.~$]"),
+    # 安全对齐:照 Linux 认「!sudo」、引号里的 sudo、pkexec / doas(WSL、Git Bash 里一样能跑)
+    ("用管理员权限运行", r"(^|[\s;&|`(!'\"\[])(sudo|pkexec|doas)(\s+[-a-zA-Z/.~$]|['\"],)"),
     ("用管理员权限运行", r"-verb\s+runas\b|\brunas\s+/"),
-    ("删整个硬盘 / 家目录", r"\brm\s+(-[a-zA-Z]*[rf][a-zA-Z]*\s+)+(--no-preserve-root\s+)?(/|~/?|\$\{?HOME\}?/?|/\*|~/\*)(\s|$)"),
-    ("删整个硬盘 / 用户目录", r"\b(rd|rmdir)\s+(/[sq]\s+)+[\"']?([a-z]:\\?|%userprofile%|%systemroot%|%homepath%)[\"']?(\s|$)"),
-    ("删整个硬盘 / 用户目录", r"\bdel\s+(/[fsqa]\s+)+[\"']?([a-z]:\\?\*?|%userprofile%\\?\*?)[\"']?(\s|$)"),
-    ("删整个硬盘 / 用户目录", r"\bremove-item\b[^\n]*-recurse[^\n]*[\"' ]([a-z]:\\?|\$env:userprofile|~)[\"']?(\s|$)"),
+    ("删整个硬盘 / 家目录", r"\brm\s+(-[a-zA-Z]*[rf][a-zA-Z]*\s+)+(--no-preserve-root\s+)?(/|~/?|\$\{?HOME\}?/?|/\*|~/\*|\$\{?HOME\}?/\*|/Users/?\S*|/home/?\S*|/(?!var/(tmp|lib/apt/lists)(/|\s|$))(bin|sbin|etc|boot|lib|lib32|lib64|var|root)(/\S*)?|/opt/?|/usr(/(?!local(/|\s|$))\S*)?)(\s|$)"),   # 补系统目录,跟 Mac 一样(/usr/local、/var/tmp、Dockerfile 常写的 /var/lib/apt/lists 放行);三边都认 /Users、/home
+    ("下载后直接运行", r"\b(ba|z)?sh\s+(-c\s+)?[\"']?\$\(\s*(curl|wget)\b"),   # 照 Mac / Linux(WSL、Git Bash)
+    # 认整个盘、%userprofile%、C:\Users\…、C:\Windows\…(跟 Mac / Linux 认用户目录、系统目录一个意思),
+    # Remove-Item 的 -Recurse(或缩写 -r)写在路径后面也认。普通文件夹(.\build、C:\tmp\x)照旧放行
+    ("删整个硬盘 / 用户目录", r"\b(rd|rmdir)\s+(/[sq]\s+)+[\"']?([a-z]:\\?|[a-z]:\\(users|windows)(\\[^\s\"']*)?|%userprofile%|%systemroot%|%homepath%)[\"']?(\s|$)"),
+    ("删整个硬盘 / 用户目录", r"\bdel\s+(/[fsqa]\s+)+[\"']?([a-z]:\\?\*?|[a-z]:\\(users|windows)(\\[^\s\"']*)?|%userprofile%\\?\*?)[\"']?(\s|$)"),
+    ("删整个硬盘 / 用户目录", r"\bremove-item\b(?=[^\n]*\s-r(ecurse)?\b)[^\n]*?[\"' ]([a-z]:\\?|[a-z]:\\(users|windows)(\\[^\s\"']*)?|\$env:(userprofile|systemroot|windir)|~)[\"']?(\s|$)"),
     ("格式化磁盘", r"\bformat(\.com)?\s+[a-z]:"),
     ("格式化磁盘", r"\b(format-volume|clear-disk|initialize-disk)\b"),
     ("抹盘", r"\bdiskpart\b|\bcipher\s+/w"),
@@ -341,6 +355,10 @@ def host_pids():
     """本进程往上的父进程链(不含系统那几层)。Claude 桌面版 / 别的 AI 客户端跑 SeeU 时,它们就在这条链上。"""
     if not _HOST:
         table = _process_table()
+        if os.getpid() not in table:
+            # 安全对齐:进程表读失败(空的、或里面没有自己)时别把空结果记到进程结束(那之后「不碰运行 SeeU 的程序」就失效了),
+            #   这次当认不出、下次再读(同 Mac host_pids 出错不缓存)
+            return set()
         pids, cur, seen = set(), os.getpid(), set()
         while cur and cur not in seen and cur in table:
             seen.add(cur)
@@ -442,7 +460,7 @@ BLOCKED_MENU = re.compile(r"清空回收站|清[空倒]废纸篓|[清倒]空?垃
 BLOCKED_RESTART = re.compile(r"^\s*(重新启动|重新開機|重启|Restart|Reboot)(\s*(Now|Computer|电脑|计算机|系统))?\s*(\(&?[A-Za-z]\))?\s*(\.{3}|…)?\s*$|"
                              r"\bUpdate and restart\b|更新并重启", re.I)
 # 只有整个名字正好是这些才算(「锁定任务栏」「睡眠模式设置」这类不算);后面带的快捷键字母「(L)」不影响
-BLOCKED_MENU_EXACT = re.compile(r"^\s*(锁定|睡眠|切换用户|Lock|Sleep|Switch user)\s*(\(&?[A-Za-z]\))?\s*$", re.I)
+BLOCKED_MENU_EXACT = re.compile(r"^\s*(锁定|睡眠|切换用户|切換使用者|Lock|Sleep|Switch user)\s*(\(&?[A-Za-z]\))?\s*(\.{3}|…)?\s*$", re.I)   # 补繁体、带省略号的写法
 # 资源管理器里磁盘右键的「格式化(A)...」/「Format...」:只在资源管理器里、只认整个名字(Word 的「格式」、VS Code 的「格式化文档」不算)
 FORMAT_MENU = re.compile(r"^\s*(格式化\s*(\(&?[A-Za-z]\))?\s*(\.{3}|…)?|Format\s*(\.{3}|…))\s*$", re.I)
 
@@ -459,7 +477,7 @@ def check_menu(path, exe=""):
 # ---------------------------------------------------------------- 锁屏
 # 原来没有锁屏检查(Mac / Linux 都有)。锁屏、屏保(要密码的)、管理员授权框(UAC)出来时,
 # 接收键盘鼠标的「输入桌面」不是平时那个 Default:普通程序打不开它(拒绝访问),或打开了名字不是 Default。
-# 🔴 判断出错一律当「没锁」(免得把正常使用卡死)。真机还没验过。
+# 🔴 判断出错一律当「没锁」(免得把正常使用卡死)。还没在锁屏状态下验过。
 ERROR_ACCESS_DENIED = 5
 
 

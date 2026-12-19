@@ -86,17 +86,43 @@ def read(app=None, tab=None):
     return _call(_b().read, tab)
 
 
+def read_body(app=None, tab=None, whole=True):
+    """画布做的表格 / 文档:读整份(whole=True)或选中的那片(同 Mac)。"""
+    return _call(_b().read_body, tab, whole=whole)
+
+
+def insert_image(app=None, path=None, target=None, tab=None):
+    """往网页里插一张图片(同 Mac)。"""
+    return _call(_b().insert_image, path, target=target, tab=tab)
+
+
 def tabs(app=None):
     """标签页清单:{route, tabs: [{id, title, url}], hidden}(名单外的只给个数,同 Mac)。"""
     return dict(route="调试端口", **_call(_b().tabs_view))
 
 
-def tap(app, target=None, tab=None):
-    """按编号(或文字)点。也可以不写 App 名:tap(编号, tab=…)。"""
+def tap(app, target=None, tab=None, allow=None, real=True):
+    """按编号(或文字)点。也可以不写 App 名:tap(编号, tab=…)。allow / real 照收(隐形浏览器不借用户的鼠标,用不上)。"""
     if target is None:
         app, target = None, app
         _not_browser(target, "tap(App, 编号, tab=…)")
     return _call(_b().tap, target, tab=tab)
+
+
+def context(app, target=None, tab=None, allow=None):
+    """右键(同 Mac)。"""
+    if target is None:
+        app, target = None, app
+        _not_browser(target, "context(App, 编号, tab=…)")
+    return _call(_b().tap, target, tab=tab, button="right")
+
+
+def hover(app, target=None, tab=None):
+    """悬停(同 Mac)。"""
+    if target is None:
+        app, target = None, app
+        _not_browser(target, "hover(App, 编号, tab=…)")
+    return _call(_b().tap, target, tab=tab, button="hover")
 
 
 def type(app, target, text=None, mode="replace", tab=None, enter=False):   # noqa: A001
@@ -145,4 +171,4 @@ can_scroll = _unsupported("can_scroll", "直接 scroll,再 see 看有没有变")
 activate = _unsupported("activate", "SeeU 自己的后台浏览器没有前台标签页可切,按 tab 编号操作就行")
 unlock = _unsupported("unlock", "要登录的网站让用户在叫出来的浏览器窗口里自己登")
 
-EXPORTS = ("open", "see", "read", "tabs", "tap", "type", "scroll", "close_tab", "select", "check", "can_scroll", "activate", "unlock")
+EXPORTS = ("open", "see", "read", "read_body", "insert_image", "tabs", "tap", "context", "hover", "type", "scroll", "close_tab", "select", "check", "can_scroll", "activate", "unlock")

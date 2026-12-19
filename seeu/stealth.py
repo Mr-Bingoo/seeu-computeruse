@@ -37,6 +37,7 @@ class StealthBusy(RuntimeError):
 
 
 from seeu.bgclick import CalledOut      # noqa: E402  被叫出来过,SeeU 已停手(见 guard)
+from seeu.common import proc as _cproc   # noqa: E402 B2(原来叫 _proc,被下面同名的函数盖掉,隐身浏览器一起就报错)
 
 
 class StealthStop(RuntimeError):
@@ -53,17 +54,11 @@ class Handle:
 
 def _osa(s, timeout=15):
     """跑一句 AppleScript,返回输出;出错 / 超时返回空串(原来超时异常直接往外抛,launch / precheck 都没接)。"""
-    try:
-        return subprocess.run(["osascript", "-e", s], capture_output=True, text=True, timeout=timeout).stdout.strip()
-    except subprocess.TimeoutExpired:
-        return ""
+    return _cproc.osa(s, timeout)        # B2:跟 cdp 共用一份
 
 
 def _running(app):
-    try:
-        return subprocess.run(["pgrep", "-x", app], capture_output=True, timeout=5).returncode == 0
-    except subprocess.TimeoutExpired:
-        return False
+    return _cproc.pgrep(app, 5)          # B2:查 App 在不在的写法跟 evidence、web.aejs 共用一份(各自的秒数照旧)
 
 
 def _front():
@@ -343,6 +338,7 @@ def _app_name(b):
 
 
 def _alive(pid):
+    # 拿不准当「没了」:看门狗靠它决定还要不要盯着隐身浏览器,进程真没了还盯着只会白占一个线程
     try:
         os.kill(pid, 0)
         return True

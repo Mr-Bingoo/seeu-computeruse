@@ -61,17 +61,23 @@ TEXT_ROLES = {"AXTextField", "AXTextArea", "AXSearchField", "AXComboBox"}
 
 # 认"不碰的框"的词(参照 Codex:验证码、改密码这类最后一步交给用户)。
 # 🔴 web/extension/background.js 里 secretKind() 抄了同一套词,改这里要一起改。顺序有讲究:先新密码、再验证码(含"动态密码")、最后普通密码。
+# 安全对齐:三个系统同一份词(原来 Mac 没有银行卡这一类,也不认驼峰 otp / pwd、passphrase、pin code)
 SECRET_WORDS = [
     ("新密码框", r"新密码|确认密码|重复密码|再次输入密码|new[ _-]?pass(word)?|confirm[ _-]?pass(word)?|re-?type[ _-]?pass(word)?|repeat[ _-]?pass(word)?"),
     ("验证码框", r"验证码|校验码|动态码|动态密码|短信码|一次性密码|captcha|verif(y|ication)[ _-]?code|sms[ _-]?code|"
-                r"one[ _-]?time[ _-]?(code|pass)|\botp\b|security[ _-]?code|auth(entication)?[ _-]?code|\b2fa\b|two[ _-]?factor|vcode|checkcode"),
-    ("密码框", r"密码|口令|pass(word|code)|\bpwd\b"),
+                r"one[ _-]?time[ _-]?(code|pass)|(?-i:(?<![A-Za-z])otp(?![a-z])|Otp(?![a-z])|(?<![A-Z])OTP(?![A-Z]))|security[ _-]?code|auth(entication)?[ _-]?code|\b2fa\b|two[ _-]?factor|vcode|checkcode"),
+    # 光秃秃的「卡号」不算(会员卡号、借书卡号会误拦),要带银行卡 / 信用卡 / 储蓄卡 / 借记卡
+    ("银行卡框", r"银行卡号?|信用卡号?|储蓄卡号?|借记卡号?|持卡人|安全码|card[ _-]?(number|num|no)\b|credit[ _-]?card|debit[ _-]?card|"
+                r"cc[ _-]?(num|number)\b|\bcvv2?\b|\bcvc2?\b|\bcsc\b|card[ _-]?(expir|security)"),
+    # pin 要带 code / 码(光秃秃的 pin 会误拦「Pin to taskbar」这类);pwd / otp 认驼峰(txtPwd、userPwd、txtOtp)
+    ("密码框", r"密码|口令|pass(word|code|phrase)|(?-i:(?<![A-Za-z])pwd(?![a-z])|Pwd(?![a-z])|(?<![A-Z])PWD(?![A-Z]))|"
+              r"\bpin[ _-]?(code|码)|pin码"),
 ]
 _SECRET_RES = [(k, re.compile(w, re.I)) for k, w in SECRET_WORDS]
 
 
 def secret_kind(role, subrole=None, *texts):
-    """这个控件是不是 SeeU 不碰的框:返回「密码框 / 新密码框 / 验证码框」,不是返回 None。
+    """这个控件是不是 SeeU 不碰的框:返回「密码框 / 新密码框 / 验证码框 / 银行卡框」,不是返回 None。
     系统密码框(AXSecureTextField)一定是;普通文本框看标题/说明/占位字里有没有上面的词。"""
     if role == "AXSecureTextField" or subrole == "AXSecureTextField":
         t = " ".join(str(x) for x in texts if x)
@@ -413,7 +419,7 @@ def _canon_name(app):
 def app_element(name_or_pid):
     """按显示名 / bundle id / pid 找 App,返回 (AX 元素, pid)。"""
     if not trusted():
-        raise AXError("本进程没有辅助功能权限(系统设置 → 隐私与安全性 → 辅助功能;新版 macOS 里叫「设备控制和数据访问」,英文 Device Control and Data Access)")
+        raise AXError("本进程没有辅助功能权限(系统设置 → 隐私与安全性 → 辅助功能;新版 macOS 里叫「设备控制和数据访问」或「系统与App保护覆盖」,英文 Device Control and Data Access 或 System & App Protection Override)")
     pid = None
     if isinstance(name_or_pid, int) or str(name_or_pid).isdigit():
         pid = int(name_or_pid)
@@ -516,9 +522,17 @@ def main_window(app, title=None):
 
 # ---------- 遍历成控件清单 ----------
 
-def _walk(root, path, out, depth, all_roles, budget):
+def _walk(root, path, out, depth, all_roles, budget, seen=None):
     if depth > MAX_DEPTH or budget[0] <= 0:
         return
+    # 表格会把同一批格子报两遍(「行」里一遍、「列」里又一遍;网页里的表格也这样)→ 同一个控件只走一次,不然清单里每个按钮都列两遍
+    seen = set() if seen is None else seen
+    try:
+        if root in seen:
+            return
+        seen.add(root)
+    except TypeError:            # 不能放进集合的就不查重
+        pass
     budget[0] -= 1
     role = attr(root, "AXRole") or ""
     if all_roles or role in INTERESTING:
@@ -533,7 +547,7 @@ def _walk(root, path, out, depth, all_roles, budget):
                             path=path, frame=frame(root), actions=action_names(root),
                             enabled=attr(root, "AXEnabled")))
     for i, ch in enumerate(attr(root, "AXChildren") or []):
-        _walk(ch, f"{path}/{i}", out, depth + 1, all_roles, budget)
+        _walk(ch, f"{path}/{i}", out, depth + 1, all_roles, budget, seen)
 
 
 def elements(app_name, all_roles=False, include_menu=True):
@@ -652,9 +666,13 @@ def _focus(app_name, e):
     import Quartz
     from seeu import bgclick
     _, pid = app_element(app_name)
-    for info in Quartz.CGWindowListCopyWindowInfo(Quartz.kCGWindowListOptionAll, 0) or []:
+    wins = list(Quartz.CGWindowListCopyWindowInfo(Quartz.kCGWindowListOptionAll, 0) or [])
+    normal = bgclick.onscreen_normal_pids(wins)
+    for info in wins:
         b = info.get("kCGWindowBounds") or {}
-        if info.get("kCGWindowOwnerPID") == pid and info.get("kCGWindowLayer", 0) == 0 and \
+        # v2.0.0 4c:App 在屏幕上没有普通窗口时,它的置顶浮动窗口也能聚焦(bgclick._float_ok)
+        if info.get("kCGWindowOwnerPID") == pid and \
+                (info.get("kCGWindowLayer", 0) == 0 or bgclick._float_ok(info, normal)) and \
                 (round(b.get("X", -1)), round(b.get("Y", -1)), round(b.get("Width", -1)), round(b.get("Height", -1))) == \
                 tuple(round(v) for v in f):
             ok = bgclick.focus_without_raise(pid, int(info["kCGWindowNumber"]))

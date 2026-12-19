@@ -15,12 +15,7 @@ OK, BAD, NA = "✅", "❌", "—"
 PY_MIN = (3, 10)
 
 
-def _en():
-    try:
-        from seeu.i18n import lang
-        return lang() == "en"
-    except Exception:
-        return False
+from seeu.common.lang import is_en as _en    # noqa: E402 A3:三个系统共用一份
 
 
 def L(zh, en):

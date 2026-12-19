@@ -3,7 +3,7 @@
 """
 sck_capture.py —— 用 ScreenCaptureKit 画面流截一个窗口(不走 screencapture)。
 
-为什么(真机实验):对 iPhone 镜像窗口用
+为什么:对 iPhone 镜像窗口用
 `screencapture` 截图,iOS 上有的 App 会当成"用户截屏"→ 小程序页面弹分享弹窗;
 改用 ScreenCaptureKit 画面流取帧(Codex/Gemini 的做法),同样的页面 0 次弹窗。
 

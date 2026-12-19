@@ -146,6 +146,7 @@ def has_grant():
 # ─────────────────────────────── 设置(跟 Mac / Windows 同一个「借用鼠标」) ───────────────────────────────
 
 from seeu.where import settings_file as _sf
+from seeu.common import settings as _cfg     # noqa: E402 A3:设置文件的读写三个系统共用一份
 _SETTINGS = _sf()   # SEEU_SETTINGS_FILE 优先(在 where 里);插件版存用户文件夹
 _SESSION_AUTO = [False]
 
@@ -172,7 +173,7 @@ def _mode_of(v):
 
 def mode():
     """借用鼠标:on(默认)| ask | off。环境变量 SEEU_REAL_MOUSE 优先。"""
-    v = os.environ.get("SEEU_REAL_MOUSE")
+    v = _cfg.env("SEEU_REAL_MOUSE")      # v2.0.0 4.7:写了名字、值是空的当没设
     return _mode_of(v if v is not None else settings().get("借用鼠标"))
 
 
@@ -195,10 +196,22 @@ def settings_cmd(args):
         args[0] = "借用鼠标"
     from seeu import upcheck
     from seeu.linux.lang import is_en
+    import builtins
+    en = is_en()
     if not args:
-        print("借用鼠标: " + {"on": "开", "ask": "问我", "off": "关"}[mode()] + "  (开 = on / 问我 = ask / 关 = off)"
-              + ("   (SEEU_REAL_MOUSE overrides it)" if os.environ.get("SEEU_REAL_MOUSE") is not None else ""))
-        import builtins
+        fv = _mode_of(settings().get("借用鼠标"))      # v2.0.0 4.1(同 Windows):先显示文件里的,环境变量盖过时另起一行说生效的
+        builtins.print(f"borrow-mouse: {fv}  (on / ask / off)" if en else
+                       "借用鼠标: " + {"on": "开", "ask": "问我", "off": "关"}[fv] + "  (开 = on / 问我 = ask / 关 = off)", flush=True)
+        try:                                             # 文件在但读不出来:上面是兜底值,说一声为什么(同 Windows)
+            _cfg.load(_SETTINGS, not_dict="不是一组设置")
+        except FileNotFoundError:
+            pass
+        except Exception as ex:   # noqa: BLE001
+            builtins.print(f"(the settings file can't be read, so the default is used until it is fixed: {_SETTINGS} · {ex})" if en else
+                           f"(设置文件读不出来,修好之前按默认算:{_SETTINGS} · {ex})", flush=True)
+        if _cfg.env("SEEU_REAL_MOUSE") is not None:
+            builtins.print("(SEEU_REAL_MOUSE is set and wins: now " + mode() + ")" if en else
+                           "(设了环境变量 SEEU_REAL_MOUSE,以它为准:现在是 " + mode() + ")", flush=True)
         builtins.print(upcheck.settings_line(is_en()), flush=True)       # 自动检查更新(同 Mac)
         from seeu import i18n
         builtins.print(i18n.settings_line(is_en()), flush=True)          # 语言(三个系统共用)
@@ -211,26 +224,26 @@ def settings_cmd(args):
     if rc is not None:
         return rc
     if len(args) != 2 or args[0] != "借用鼠标" or args[1].lower() not in vals:
-        print("用法:python3 -m seeu 设置 借用鼠标 开|问我|关 / 自动检查更新 开|关 / 语言 中文|English|自动")
+        builtins.print("Usage: python3 -m seeu set borrow-mouse on|ask|off | update-check on|off | language zh|en|auto" if en
+                       else "用法:python3 -m seeu 设置 借用鼠标 开|问我|关 | 自动检查更新 开|关 | 语言 中文|English|自动", flush=True)
         return 2
     from collections import OrderedDict
     try:
-        with open(_SETTINGS, encoding="utf-8-sig") as f:
-            d = json.load(f, object_pairs_hook=OrderedDict)
-        if not isinstance(d, dict):
-            raise ValueError("不是一组设置")
+        d = _cfg.load(_SETTINGS, ordered=True, not_dict="不是一组设置")
     except FileNotFoundError:
         d = OrderedDict()
     except (OSError, ValueError) as ex:              # 读不出来就不写:别把用户别的设置盖掉
-        print(f"没改:设置文件读不出来({ex}):{_SETTINGS}")
+        builtins.print(f"Not changed: can't read the settings file ({ex}): {_SETTINGS}" if en
+                       else f"没改:设置文件读不出来({ex}):{_SETTINGS}", flush=True)
         return 1
     d["借用鼠标"] = vals[args[1].lower()]
-    tmp = f"{_SETTINGS}.{os.getpid()}.tmp"
-    with open(tmp, "w", encoding="utf-8") as f:
-        json.dump(d, f, ensure_ascii=False, indent=2)
-        f.write("\n")
-    os.replace(tmp, _SETTINGS)
-    print("已改:借用鼠标 = " + d["借用鼠标"])
+    try:
+        _cfg.save(_SETTINGS, d, mkdir=True)
+    except OSError as ex:                     # v2.0.0 4.1(同 Windows):写不进去说人话
+        builtins.print(f"Not changed: can't write the settings file ({ex})" if en else f"没改:设置文件写不进去({ex})", flush=True)
+        return 1
+    builtins.print("Set: borrow-mouse = " + {"开": "on", "问我": "ask", "关": "off"}[d["借用鼠标"]] if en
+                   else "已改:借用鼠标 = " + d["借用鼠标"], flush=True)
     return 0
 
 
@@ -422,8 +435,11 @@ def check_window(w):
     if w.get("minimized"):
         raise safety.Refused("窗口最小化了,SeeU 不把它拉出来(请先把窗口打开)")
     if not w.get("active_ws", True):
-        raise safety.Refused("窗口在另一个工作区:借鼠标要把它拉到前台,系统会把你切到那个工作区,SeeU 不借;请你切过去,或把窗口挪到现在的工作区")
+        raise safety.Refused(OTHER_WS_WHY)
 
+
+# v2.0.0 结果约定 2.4:这种情况结果带子码 other_desktop(同 Mac / Windows),act._gate 按这句认
+OTHER_WS_WHY = "窗口在另一个工作区:借鼠标要把它拉到前台,系统会把你切到那个工作区,SeeU 不借;请你切过去,或把窗口挪到现在的工作区"
 
 MODAL_WHY = ("系统的弹框开着(密码 / 钥匙环 / 管理员授权框、系统授权确认框或运行框),这时键盘鼠标都给它,"
              "SeeU 不借(防止打进密码框);请用户先处理掉那个框")

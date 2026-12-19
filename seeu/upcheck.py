@@ -15,6 +15,7 @@ import time
 import urllib.request
 
 from seeu import version
+from seeu.common import settings as _cfg     # A3:设置文件的读写三个系统共用一份
 
 try:
     from seeu_lib import home as _home     # 开源包导出时改名成 seeu_lib
@@ -34,12 +35,11 @@ _last_try = [0.0]             # 本进程上次去查的时间:记录文件存�
 
 
 def enabled():
-    v = os.environ.get("SEEU_UPDATE_CHECK")
+    v = _cfg.env("SEEU_UPDATE_CHECK")     # v2.0.0 4.7:写了名字、值是空的当没设
     if v is None:
         try:
             from seeu.where import settings_file
-            with open(settings_file(), encoding="utf-8-sig") as f:      # 记事本存的设置文件开头可能带 BOM
-                v = json.load(f).get("自动检查更新")
+            v = _cfg.load(settings_file()).get("自动检查更新")      # 记事本存的设置文件开头可能带 BOM,也认
         except Exception:   # noqa: BLE001
             v = None
     return str(v if v is not None else "开").strip().lower() not in _OFF
@@ -52,7 +52,7 @@ _SET_KEYS = ("自动检查更新", "update-check")
 def settings_line(en=False):
     """「设置」命令不带参数时列的那一行(三个系统共用)。"""
     v = "开" if enabled() else "关"
-    env = os.environ.get("SEEU_UPDATE_CHECK") is not None
+    env = _cfg.env("SEEU_UPDATE_CHECK") is not None
     if en:
         return f"update-check: {'on' if v == '开' else 'off'}  (on / off)" + ("   (SEEU_UPDATE_CHECK overrides it)" if env else "")
     return f"自动检查更新: {v}  (开 = on / 关 = off)" + ("   (以环境变量 SEEU_UPDATE_CHECK 为准)" if env else "")
@@ -68,10 +68,7 @@ def settings_set(args, path, en=False):
         return 2
     from collections import OrderedDict
     try:
-        with open(path, encoding="utf-8-sig") as f:
-            d = json.load(f, object_pairs_hook=OrderedDict)
-        if not isinstance(d, dict):
-            raise ValueError("not a dict")
+        d = _cfg.load(path, ordered=True)
     except FileNotFoundError:
         d = OrderedDict()
     except Exception as ex:   # noqa: BLE001
@@ -80,12 +77,7 @@ def settings_set(args, path, en=False):
     v = "开" if args[1].lower() in _ON else "关"
     d["自动检查更新"] = v
     try:
-        os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
-        tmp = f"{path}.{os.getpid()}.tmp"
-        with open(tmp, "w", encoding="utf-8") as f:
-            json.dump(d, f, ensure_ascii=False, indent=2)
-            f.write("\n")
-        os.replace(tmp, path)
+        _cfg.save(path, d, mkdir=True)
     except OSError as ex:
         print(f"Couldn't save: {ex}" if en else f"保存不了:{ex}")
         return 1

@@ -101,6 +101,7 @@ print("ok")
 
 
 import threading as _th
+from seeu import apps as _apps     # App 名单集中在一处
 _AUTH_LOCK = _th.Lock()
 
 
@@ -180,10 +181,33 @@ def _attach_auth_raw(ev, pid):
     return False
 
 
-def focus_without_raise(pid, wid):
-    """给目标进程发一条"窗口获得焦点"记录,不把它提到前面(Cua/yabai 的公开做法)。"""
+def _safari_has_focus(pid, wid):
+    """Safari 自己报的当前窗口就是 wid → 打字、按键前不用再发「得到焦点」。
+    🔴 Safari 收过那条记录就一直以为自己在最前面,那个窗口一关,之后新开的窗口不再收后台按键(要垫一下才好,见 bgkey.revive_safari);
+    本来就是当前窗口时,不发记录按键也进得去。🔴 点击不能省:不发记录后台点击点不进网页。别的程序、对不上、读不出 → False(照旧发)。"""
+    try:
+        from AppKit import NSRunningApplication
+        ra = NSRunningApplication.runningApplicationWithProcessIdentifier_(int(pid))
+        if not ra or str(ra.bundleIdentifier() or "") != "com.apple.Safari":
+            return False
+        from seeu import ax
+        fw = ax.attr(ax.app_element(int(pid))[0], "AXFocusedWindow")
+        f = ax.frame(fw) if fw is not None else None
+        if not f:
+            return False
+        f, t = tuple(int(v) for v in f), str(ax.attr(fw, "AXTitle") or "")
+        same = [c["id"] for c in window_candidates("Safari") if c["pid"] == pid and (c["x"], c["y"], c["w"], c["h"]) == f and c["name"] == t]
+        return same == [wid]                # 同框同标题的不止一个 = 分不清
+    except Exception:   # noqa: BLE001
+        return False
+
+
+def focus_without_raise(pid, wid, keys=False):
+    """给目标进程发一条"窗口获得焦点"记录,不把它提到前面(Cua/yabai 的公开做法)。keys=True:只是为了打字、按键(见 _safari_has_focus)。"""
     if not (SLPSPostEventRecordTo and GetProcessForPID):
         return False
+    if keys and _safari_has_focus(pid, wid):
+        return True
     psn = (ctypes.c_uint8 * 8)()
     if GetProcessForPID(pid, psn) != 0:
         return False
@@ -249,17 +273,15 @@ def _watch_on():
         _W["on_t"] = now
         try:
             from seeu.where import settings_file   # 插件版存用户文件夹
-            with open(settings_file(), encoding="utf-8") as f:
-                v = str(json.load(f).get("监看小窗", "开")).strip()
+            from seeu.common import settings as _cfg   # A3:读设置共用一份;这里原来就不认带 BOM 的,照原样
+            v = str(_cfg.load(settings_file(), bom=False).get("监看小窗", "开")).strip()
         except Exception:
             v = "开"
         _W["on"] = not os.environ.get("SEEU_NO_WATCH") and v not in ("关", "off")
     return _W["on"]
 
 
-# 浏览器窗口不弹画面框,弹浏览器卡片写这一步(直接调 bgclick/bgkey 填网页文档时,用户看到的是画面框、没有步骤)
-BROWSERS = {"Safari", "Safari Technology Preview", "Google Chrome", "Microsoft Edge", "Brave Browser", "Arc",
-            "Chromium", "Vivaldi", "Firefox", "Orion"}
+BROWSERS = _apps.BROWSER_CARD_APPS      # 名单在 seeu/apps.py
 _W["owner"] = {}       # 窗口号 -> App 名
 _W["owner_pid"] = {}   # 进程号 -> App 名
 _W["step_t"] = {}
@@ -288,11 +310,10 @@ def watch_step(app, step, wid=None):
         if now - last_t > (WATCH_SHOW_EVERY_S if step == last_step else 0.3):
             _W["step_t"][app] = (step, now)
             from seeu_lib import watch_window as ww
-            fn = getattr(ww, "browser", None)      # 长进程里可能是旧版 watch_window
-            if fn and wid and "wid" in fn.__code__.co_varnames:
-                fn(app, step, wid=int(wid))
-            elif fn:
-                fn(app, step)
+            if wid:
+                ww.browser(app, step, wid=int(wid))
+            else:
+                ww.browser(app, step)
             # 屏幕光圈也要亮(悬浮窗「被控提示」开着,或设置里光圈 = 全部);以前只有 seeu.act 和个别调用方自己点亮,直接调这层的没有
             from seeu import act
             act._halo("bg")
@@ -357,7 +378,7 @@ def _watch(wid, sx=None, sy=None, win_xy=None, step="点击"):
 OVERLAY_WAIT_S = 15.0
 OVERLAY_LAYERS = (8, 999)          # 模态面板 8 … 弹出菜单 101 …;3=浮动面板(悬浮窗等常驻)、1000+=屏保层(代理光标)、输入法超高层都不算
 OVERLAY_BASELINE = {("Dock", "Dock"), ("Window Server", "Menubar")}   # (进程, 窗口名):平时就在
-OVERLAY_OWNERS = {"Siri", "Spotlight"}   # 只等这些进程的浮层(Apps、Spotlight;老系统 Spotlight 是自己的进程)
+OVERLAY_OWNERS = _apps.OVERLAY_OWNERS      # 名单在 seeu/apps.py
 _OV = {"ignore": set()}
 last_overlay = None                 # 最近一次等浮层的结果:dict(waited=秒, overlays=[...], timeout=bool);没等过是 None
 
@@ -666,9 +687,7 @@ def _tap_fail_snap(app_name, pid, wid, sx, sy, before, after, ratio):
 PENDING_TAP = {}            # pid -> (app_name, sx, sy, 时间)
 PENDING_TAP_S = 15.0        # 点完多久内的第一次打字才核实
 
-# 要"垫一下"的 App:聚焦后第一下点击会被吃掉(垫在窗口左上角外面,以前垫标题栏)。
-# 🔴 普通文档类 App 别垫:「文本编辑」标题栏正中是文档名,点了会弹改名小窗(踩过);它们只聚焦就够。
-PRIME_APPS = {"iPhone Mirroring"}   # 只放拖不动尺寸的窗口(垫点在窗口左上角外 1pt,正好是可调尺寸窗口的拉角热区)
+PRIME_APPS = _apps.PRIME_APPS      # 名单在 seeu/apps.py
 TAPPED_FILE = home("seeu_tapped.json")   # {pid: 最近一次点击时间};有的调用方点/滚各开子进程,标记得落文件
 
 
@@ -793,7 +812,7 @@ def _drift_mark(wid, what):
         pass
 
 
-def _prepare(app_name, sx, sy, prime=None):
+def _prepare(app_name, sx, sy, prime=None, keys=False):
     """找窗口 + 聚焦(+ PRIME_APPS 里的再在窗口左上角外面垫一下)。返回 (pid, wid, 窗口左上角)。"""
     if prime is None:
         prime = split_target(app_name)[0] in PRIME_APPS
@@ -812,18 +831,18 @@ def _prepare(app_name, sx, sy, prime=None):
         print("[SeeU] 你正按着鼠标,这次不在镜像上垫一下", file=sys.stderr)
         prime = False
     if prime:
-        # 🔴 (镜像真机对照):垫在标题栏会被系统当成拖标题栏,窗口跟着用户的真鼠标走(6/170,多半是抬起后才开始走,
+        # 🔴 垫在标题栏会被系统当成拖标题栏,窗口跟着用户的真鼠标走(6/170,多半是抬起后才开始走,
         # 等鼠标停、缩短按住都挡不住);垫在窗口左上角外面 0/110,激活点击照样吃得掉(6/6;不垫 0/6)
         click(pid, wid, xy, xy[0] - 1, xy[1] - 1, focus=True)
         time.sleep(0.3)
     else:
-        focus_without_raise(pid, wid)
+        focus_without_raise(pid, wid, **({"keys": True} if keys else {}))
         time.sleep(0.03)
     return pid, wid, xy
 
 
 def drag(app_name, pts, hold_ms=0, step_ms=280, prime=None):
-    """iPhone 镜像里能用(真机:hold_ms=550, step_ms=280 后台画 7 点手势,一次画对、不切前台;翻面板也一直在用)。
+    """iPhone 镜像里能用(hold_ms=550, step_ms=280 后台画 7 点手势,一次画对、不切前台;翻面板也一直在用)。
     早先那次「镜像里不生效」的结论已过时。
     后台沿路径拖(屏幕点坐标)。hold_ms=0 快速划(翻页/上划);>0 先长按再拖(拖图标、手势解锁)。
     事件节奏照 seeu_lib.mac_input.qdrag(真鼠标版已在镜像里验证过)。"""
@@ -900,7 +919,7 @@ def _scroll(app_name, sx, sy, dy, dx=0, steps=6, prime=None, prime_at=None):
     if not _tapped_take(pid):
         _wheel(pid, wid, xy, sx, sy, dy, dx, steps)
         return pid, wid
-    # 🔴 (真机复现):某些 App 的弹出面板里后台点过任何一下,之后后台滚动全卡死(关面板重开才好)——
+    # 🔴 某些 App 的弹出面板里后台点过任何一下,之后后台滚动全卡死(关面板重开才好)——
     # 面板滚不动的真因(打开面板后点过里面的标签)。补一个来回小触摸拖动就解开(2/2),长按一下也行,
     # 按住时长、补 LUP、再移动、再移入都没用。
     # 🔴 那下补拖动起终点同一处,对列表 = 一次点击,弹出面板里误点任务行跳进了别的 App。
@@ -1035,7 +1054,40 @@ def split_target(app_name):
     return (m.group(1), m.group(2)) if m else (app_name, None)
 
 
-def _match(w, app_name):
+FLOAT_MIN = 100     # 置顶浮动窗口至少这么宽、这么高才算(小提示条、小工具条不算)
+
+
+def onscreen_normal_pids(wins):
+    """这份窗口表里,在屏幕上有普通窗口(第 0 层、至少 50×50)的进程号。给 _float_ok 用。"""
+    out = set()
+    for w in wins or []:
+        b = w.get("kCGWindowBounds") or {}
+        if w.get("kCGWindowLayer", 0) == 0 and w.get("kCGWindowIsOnscreen") and \
+                b.get("Width", 0) >= 50 and b.get("Height", 0) >= 50:
+            out.add(w.get("kCGWindowOwnerPID"))
+    return out
+
+
+def _float_ok(w, normal):
+    """普通 App 的置顶浮动窗口(第 1 ~ 24 层)什么时候也当成它的窗口:窗口在屏幕上、够大,
+    而且这个 App 在屏幕上一个普通窗口都没有(normal = onscreen_normal_pids 的结果)。
+    这时后面没有它自己的窗口,按浮动窗口截图、点击不会落到后面去(普通 App 有普通窗口在屏时,浮动面板照旧不认)。
+    例:微信开发者工具只剩置顶的模拟器窗口,另有一个藏着的「Project List」普通窗口。SeeU 自己的悬浮标 / 光标不算。"""
+    try:
+        lay = int(w.get("kCGWindowLayer", 0))
+        b = w.get("kCGWindowBounds") or {}
+        pid = w.get("kCGWindowOwnerPID")
+        if not (0 < lay < 25) or not w.get("kCGWindowIsOnscreen") or pid in normal or \
+                b.get("Width", 0) < FLOAT_MIN or b.get("Height", 0) < FLOAT_MIN:
+            return False
+        from seeu import safety
+        return not safety.is_self_ui(pid)
+    except Exception:   # noqa: BLE001
+        return False
+
+
+def _match(w, app_name, normal=None):
+    """normal:这份窗口表的 onscreen_normal_pids;给了才多认「没有普通窗口在屏时的置顶浮动窗口」,不给跟原来一样。"""
     owner, title = split_target(app_name)
     try:                                        # 英文名在中文系统里也认(Safari → Safari浏览器)
         from seeu.ax import same_app
@@ -1043,7 +1095,8 @@ def _match(w, app_name):
     except Exception:
         same = w.get("kCGWindowOwnerName") == owner
     lay = w.get("kCGWindowLayer", 0)
-    return same and (lay == 0 or (0 < lay < 25 and _accessory(w.get("kCGWindowOwnerPID")))) and \
+    return same and (lay == 0 or (0 < lay < 25 and (_accessory(w.get("kCGWindowOwnerPID")) or
+                                                    (normal is not None and _float_ok(w, normal))))) and \
         (title is None or (w.get("kCGWindowName") or "") == title)
 
 
@@ -1075,23 +1128,10 @@ def _accessory(pid):
 def main_window(app_name, min_w=50, min_h=50):
     """App 的主窗口(面积最大的普通窗口),**包括不在当前桌面的**。返回 dict(x,y,w,h,id,pid,onscreen) 或 None。
     app_name 可写 "应用名「窗口标题」" 只认那个标题的窗口。"""
-    import Quartz
-    cand = []
-    owner, title = split_target(app_name)
-    from seeu_lib import mac_input as _mi
-    # 跑到一半的长进程可能早 import 了旧版 mac_input(没有这个常量),带默认值兜底(撞上过)
-    HIDDEN_WINDOWS = getattr(_mi, "HIDDEN_WINDOWS", {"Welcome to iPhone Mirroring"})
-    for w in Quartz.CGWindowListCopyWindowInfo(Quartz.kCGWindowListOptionAll, 0) or []:
-        if not _match(w, app_name) or (w.get("kCGWindowName") or "") in HIDDEN_WINDOWS:
-            continue
-        b = w.get("kCGWindowBounds") or {}
-        if b.get("Width", 0) < min_w or b.get("Height", 0) < min_h:
-            continue
-        cand.append(dict(x=int(b["X"]), y=int(b["Y"]), w=int(b["Width"]), h=int(b["Height"]),
-                         id=int(w["kCGWindowNumber"]), pid=int(w["kCGWindowOwnerPID"]),
-                         onscreen=bool(w.get("kCGWindowIsOnscreen")), name=w.get("kCGWindowName") or ""))
+    cand = window_candidates(app_name, min_w, min_h)
     if not cand:
         return None
+    owner, title = split_target(app_name)
     # 镜像还有个隐藏的「Welcome to iPhone Mirroring」大窗,同名窗口优先
     # 🔴 同名窗口排最前(隐藏的「Welcome」大窗有时报在屏,见 seeu_lib.mac_input.win_geo)
     try:
@@ -1103,11 +1143,76 @@ def main_window(app_name, min_w=50, min_h=50):
     return cand[0]
 
 
+def window_candidates(app_name, min_w=50, min_h=50):
+    """main_window 挑选的那批窗口(普通窗口、够大、不在隐藏名单里,含不在当前桌面的)。从 main_window 拆出来,
+    给「浏览器开着几个窗口」这类判断用,跟后台打字挑窗口用同一套标准。"""
+    import Quartz
+    cand = []
+    from seeu_lib import mac_input as _mi
+    HIDDEN_WINDOWS = _mi.HIDDEN_WINDOWS
+    wins = list(Quartz.CGWindowListCopyWindowInfo(Quartz.kCGWindowListOptionAll, 0) or [])
+    normal = onscreen_normal_pids(wins)
+    for w in wins:
+        if not _match(w, app_name, normal) or (w.get("kCGWindowName") or "") in HIDDEN_WINDOWS:
+            continue
+        b = w.get("kCGWindowBounds") or {}
+        if b.get("Width", 0) < min_w or b.get("Height", 0) < min_h:
+            continue
+        cand.append(dict(x=int(b["X"]), y=int(b["Y"]), w=int(b["Width"]), h=int(b["Height"]),
+                         id=int(w["kCGWindowNumber"]), pid=int(w["kCGWindowOwnerPID"]),
+                         onscreen=bool(w.get("kCGWindowIsOnscreen")), name=w.get("kCGWindowName") or ""))
+    return _drop_shells(app_name, cand)
+
+
+_CGS = {}
+
+
+def _spaces(wid):
+    """这个窗口在哪几个桌面;查不了回 None。私有接口,只读。"""
+    try:
+        if not _CGS:
+            import objc
+            f = {}
+            objc.loadBundleFunctions(None, f, [("CGSMainConnectionID", b"i"),
+                                               ("CGSCopySpacesForWindows", b"@ii@", "", {"retval": {"already_retained": True}})])
+            _CGS.update(f)
+        sp = _CGS["CGSCopySpacesForWindows"](_CGS["CGSMainConnectionID"](), 7, [int(wid)])
+        return None if sp is None else list(sp)
+    except Exception:   # noqa: BLE001
+        return None
+
+
+def _drop_shells(app_name, cand):
+    """去掉 Safari 关掉的窗口留在系统列表里的空壳(带标题、不在屏,会一直留着):当成真窗口会数错、挑错。
+    空壳不属于任何桌面;最小化的、在别的桌面的都查得到。至少要有一个窗口查得到桌面才信这个接口;查不了的当真窗口留着。"""
+    if len(cand) < 2 or not any(c["name"] and not c["onscreen"] for c in cand):
+        return cand
+    try:
+        from seeu.ax import same_app
+        owner = split_target(app_name)[0]
+        if not (same_app("Safari", owner) or same_app(owner, "Safari")):      # 中文系统里叫「Safari浏览器」
+            return cand
+    except Exception:   # noqa: BLE001
+        return cand
+    try:
+        from AppKit import NSRunningApplication
+        if any(getattr(NSRunningApplication.runningApplicationWithProcessIdentifier_(p), "isHidden", lambda: True)() for p in {c["pid"] for c in cand}):
+            return cand      # 整个藏着(⌘H)的时候查不准,都留着
+    except Exception:   # noqa: BLE001
+        return cand
+    sp = {c["id"]: _spaces(c["id"]) for c in cand if c["name"]}
+    if not any(sp.values()):
+        return cand
+    return [c for c in cand if c["onscreen"] or not c["name"] or sp[c["id"]] != []]
+
+
 def window_of(app_name, sx, sy):
     """找 App 在 (sx,sy) 那一点上的窗口:返回 (pid, wid, (x,y))。"""
     import Quartz
-    for w in Quartz.CGWindowListCopyWindowInfo(Quartz.kCGWindowListOptionOnScreenOnly, 0) or []:
-        if not _match(w, app_name):
+    wins = list(Quartz.CGWindowListCopyWindowInfo(Quartz.kCGWindowListOptionOnScreenOnly, 0) or [])
+    normal = onscreen_normal_pids(wins)
+    for w in wins:
+        if not _match(w, app_name, normal):
             continue
         b = w["kCGWindowBounds"]
         if b["X"] <= sx < b["X"] + b["Width"] and b["Y"] <= sy < b["Y"] + b["Height"]:

@@ -15,15 +15,13 @@ import sys
 import time
 
 from seeu_lib import home
+from seeu import apps as _apps     # App 名单集中在一处
 
 FILE = home("seeu_hosts.json")
 # 进程链走到这些就停(再往上是系统):macOS 的 launchd、Windows 的资源管理器 / 系统服务
 _STOP_WIN = {"explorer.exe", "services.exe", "svchost.exe", "wininit.exe", "winlogon.exe", "system", "smss.exe", "csrss.exe",
              "userinit.exe", "sihost.exe", "prl_tools_service.exe", "prl_tools.exe"}
-# 最外层是这些 = 用户自己在终端里跑的,不提示(终端本来就不会把 SeeU 当工具拉起)
-_TERMINAL_APPS = {"terminal", "iterm", "iterm2", "warp", "ghostty", "wezterm", "wezterm-gui", "alacritty", "kitty", "hyper",
-                  "tabby", "windowsterminal", "cmd", "powershell", "pwsh", "conhost", "openconsole", "mintty", "putty",
-                  "conemu64", "cmder"}
+_TERMINAL_APPS = _apps.TERMINAL_APPS      # 名单在 seeu/apps.py
 
 
 def _mac_chain():

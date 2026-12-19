@@ -21,6 +21,7 @@ import sys
 import time
 
 from seeu_lib import home
+from seeu.common import flock as _flk     # B2:文件锁的拿 / 放 / 等,几处共用一份
 
 STATE = home("seeu_deps.json")
 LOCK = home("seeu_deps.lock")
@@ -143,23 +144,16 @@ class _StateLock:
             f = open(STATE_LOCK, "a")
         except OSError:
             return self
-        t_end = time.time() + STATE_LOCK_WAIT_S
-        while True:
-            try:
-                fcntl.flock(f.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
-                self.f = f
-                return self
-            except OSError:
-                if time.time() >= t_end:
-                    f.close()
-                    return self
-                time.sleep(0.05)
+        if _flk.wait(f.fileno(), STATE_LOCK_WAIT_S, 0.05, inclusive=True, tm=time):      # B2:等锁的循环共用一份
+            self.f = f
+        else:
+            f.close()
+        return self
 
     def __exit__(self, *a):
         if self.f is not None:
             try:
-                import fcntl
-                fcntl.flock(self.f.fileno(), fcntl.LOCK_UN)
+                _flk.unlock(self.f.fileno())
             except Exception:   # noqa: BLE001
                 pass
             self.f.close()
@@ -188,6 +182,7 @@ def _ff(old):
 
 
 def _alive(pid):
+    # 拿不准(查不了、出错)当「没了」:这里问的是「装库的那个进程还在不在装」,当没了顶多再装一遍;当还在会让后来的一直干等
     if not pid:
         return False
     if sys.platform == "win32":

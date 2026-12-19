@@ -21,6 +21,7 @@ import sys
 import time
 
 from seeu.linux import atspi, real, safety, shell, shot, window as W
+from seeu.common import borrow as _borrow     # v2.0.0:借真键盘打字前「字多先问」
 
 _last = {}            # 窗口号 → 上一次 see 的清单
 _FIELD = {}           # 窗口号 → 上一次写过字的输入框(下次不指定 at 就写这里)
@@ -224,7 +225,16 @@ def describe(items, en=None):
 # ─────────────────────────────── 找目标 ───────────────────────────────
 
 class Stale(RuntimeError):
-    pass
+    """按编号操作时那个控件已经不在了(界面变了)。不点,让调用方重新 see。"""
+    code = "stale"      # 跟 Mac / Windows 一样,MCP 结果里带 code: stale
+
+
+def _fail(ex):
+    """按编号 / 找框出错时的失败结果;编号失效(Stale)带 code: stale,AI 照说明先 see 再点。"""
+    r = dict(outcome="failed", route=None, tried=[], reason=str(ex))
+    if isinstance(ex, Stale):
+        r["code"] = "stale"
+    return r
 
 
 def _resolve(app, target, w):
@@ -337,7 +347,9 @@ def _gate(r, allow, what, w=None):
         try:
             real.check_window(w)
         except (safety.Refused, shell.NoHelper) as ex:
-            r.update(outcome="refused", reason=str(ex), code="not_borrowable")
+            # v2.0.0 结果约定 2.4:窗口在另一个工作区 → other_desktop(同 Mac / Windows);锁屏、弹框、最小化照旧 not_borrowable
+            r.update(outcome="refused", reason=str(ex),
+                     code="other_desktop" if str(ex) == real.OTHER_WS_WHY else "not_borrowable")
             return r
     if real.allowed(allow):
         return None
@@ -346,6 +358,7 @@ def _gate(r, allow, what, w=None):
         shell.toast(f"SeeU 想借你的{what.removesuffix('一下')}一下,AI 会问你", 8000)       # shell.toast 里按语言转
     else:
         r.update(outcome="refused", reason=OFF_REASON)
+        r.setdefault("code", "real_off")      # v2.0.0 结果约定 2.2:三个系统同一个子码
     return r
 
 
@@ -438,10 +451,8 @@ def _tap(app, target, allow, real_ok, hit, **kw):
         hit.append(_hit_label(e, w, target))
     except safety.Refused as ex:
         return _refused(ex)
-    except Stale as ex:
-        return dict(outcome="failed", route=None, tried=[], reason=str(ex))
-    except RuntimeError as ex:
-        return dict(outcome="failed", route=None, tried=[], reason=str(ex))
+    except RuntimeError as ex:          # 含 Stale(带 code: stale)
+        return _fail(ex)
     try:
         safety.check_control(e)                  # 内嵌终端
         _check_name(e)
@@ -703,7 +714,7 @@ def _long_press(app, target, ms, allow, hit):
     except safety.Refused as ex:
         return _refused(ex)
     except (Stale, RuntimeError) as ex:
-        return dict(outcome="failed", route=None, tried=[], reason=str(ex))
+        return _fail(ex)
     if e is None and not W.point_visible(w, x, y):
         return _refused("那个位置被别的窗口挡着(截图里那块是盖在上面的窗口),SeeU 不按位置操作;"
                         "按清单里的编号,或请用户把窗口露出来", route="借真鼠标")
@@ -832,7 +843,7 @@ def type(app, text, enter=False, at=None, allow=None):   # noqa: A001   跟 Mac 
     except safety.Refused as ex:
         return _refused(ex)
     except (RuntimeError, Stale) as ex:
-        return dict(outcome="failed", route=None, tried=[], reason=str(ex))
+        return _fail(ex)
     if e["password"]:
         return _refused(f"这是{e.get('secret') or '密码框'},SeeU 不往里写(这一步请你自己来)", route="写字")
     try:
@@ -896,10 +907,15 @@ def type(app, text, enter=False, at=None, allow=None):   # noqa: A001   跟 Mac 
     else:
         g = _gate(r, allow, "键盘", w)
         if g:
-            if g["outcome"] == "refused" and not e.get("writable", True) and g.get("code") != "not_borrowable" and real.mode() == "off":   # 锁屏、弹框这类原因别盖掉
+            if g["outcome"] == "refused" and not e.get("writable", True) and g.get("code") not in ("not_borrowable", "other_desktop") and real.mode() == "off":   # 锁屏、弹框、另一个工作区这类原因别盖掉
                 g["reason"] = ("这个输入框不让辅助功能接口写字(VS Code 这类 Electron 程序在 Linux 上都这样),"
                                "又没借键盘(借用鼠标 = 关)。网页请用 SeeU 专用浏览器;要借键盘可以改设置")
             return g
+        if _borrow.long_type_ask(text, allow, real._SESSION_AUTO[0]):
+            # v2.0.0(同 Mac / Windows):借用鼠标 = 开也一样,要借真键盘打的字超过 100 个先问
+            r.update(outcome="ask_user", reason=_borrow.LONG_TYPE_REASON, code=_borrow.LONG_TYPE_CODE)
+            shell.toast("SeeU 想借你的键盘一下,AI 会问你", 8000)
+            return r
         r = _borrowed(r, "借真键盘", lambda: real.type_text(w, text, click_at=(cx, cy), check=_focus_guard(w, e)), wait_read)
         if r["outcome"] in ("failed", "refused", "busy"):
             return r
@@ -1070,7 +1086,7 @@ def press(app, key, *mods, at=None, allow=None):
         try:
             e = _field(app, w, at)
         except (RuntimeError, Stale) as ex:
-            return dict(outcome="failed", route=None, tried=[], reason=str(ex))
+            return _fail(ex)
     scan = _focus_scan(w) if e is None else None      # 密码框 / 终端 / 焦点框共用一次扫描
     try:
         safety.check_control(e if e is not None else scan["terminal"])     # 内嵌终端不按键
@@ -1185,7 +1201,7 @@ def scroll(app, dy=0, dx=0, at=None, allow=None):
         try:
             x, y, _ = _resolve(app, at, w)
         except (RuntimeError, Stale) as ex:
-            return dict(outcome="failed", route=None, tried=[], reason=str(ex))
+            return _fail(ex)
     want_v = dy != 0
     try:
         cands = _bar_cands(fr, w, want_v, (x, y), only_inside=at is not None)

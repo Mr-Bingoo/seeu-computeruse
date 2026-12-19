@@ -113,7 +113,7 @@ MORPH_T, MORPH_BOUNCE = 0.5, 0.2   # 展开/收起学 iPhone 灵动岛:弹簧变
 MORPH_FPS = 60
 XFADE_S = 0.15           # 悬浮标 ↔ 深色窗口交叉淡化时长
 PULSE_S = 8.0            # 卡住且 I See 能解决时,按钮栏的 I See 闪多久
-# 用户在小样里定:有新版时,任务结束、悬浮标停在桌面那会儿往左伸缩 2 下,
+# 有新版时,任务结束、悬浮标停在桌面那会儿往左伸缩 2 下,
 # 最后一下展开后停住,显示「SeeU 有新版 / SeeU NEW」;点它弹更新卡片;看过卡片以后只安静展开;下一个任务开始先收回。
 NT_BOUNCES = 2           # 伸缩几下(最后一下展开后不再收)
 NT_HOLD_S = 0.9          # 每下展开停多久
@@ -279,19 +279,13 @@ def isee_on():
     d = _read_json(SEEU_SETTINGS)
     if str(d.get("I See", "关")) not in ("开", "on", "1", "true"):
         return False
-    try:        # 还要凭证对得上(手改设置文件写「开」不算);seeu.isee 是旧版没有 file_on 就照老办法
+    try:        # 还要凭证对得上(手改设置文件写「开」不算)
         if ROOT not in sys.path:      # 开源包没有 seeu_lib.pth(同 tr())
             sys.path.insert(0, ROOT)
         from seeu import isee as _isee
-        if hasattr(_isee, "file_on"):
-            return bool(_isee.file_on(d))
+        return bool(_isee.file_on(d))
     except Exception:
         return False
-    until = d.get("I See 到期")
-    try:
-        return not until or time.time() < time.mktime(time.strptime(until, "%Y-%m-%d %H:%M"))
-    except ValueError:
-        return True
 
 
 def _app_hidden(pid):
@@ -917,7 +911,7 @@ def serve():
             ring_at(cx, cy, col(txt_rgb, 0.88 * a))
             mark_c = col((1, 1, 1), a)
         mark_c.set()
-        d, L = 2.8, 1.6        # 四个角别贴着圆(原 3.3, 2.1),在「全部图标」小样里定
+        d, L = 2.8, 1.6        # 四个角别贴着圆(原 3.3, 2.1)
         for sx in (-1, 1):
             for sy in (-1, 1):
                 p = NSBezierPath.bezierPath()
@@ -943,7 +937,7 @@ def serve():
         """看操作 = 三个大小不一的点,排成鼠标指针的三角(尖朝左上)。"""
         ring_at(cx, cy, c)
         c.set()
-        k = 0.85            # 大点太贴圆圈,三个点位置和大小一起往中心收(小样「全部图标」里定)
+        k = 0.85            # 大点太贴圆圈,三个点位置和大小一起往中心收
         _oval(cx - 2.2 * k, cy - 2.4 * k, 1.9 * k).fill()
         _oval(cx + 2.6 * k, cy + 0.2 * k, 1.4 * k).fill()
         _oval(cx - 0.9 * k, cy + 2.9 * k, 1.0 * k).fill()
@@ -2134,14 +2128,9 @@ def serve():
             x, y, w, h = big_frame()
             cx, cy = get_cap()
             if to_island:
-                fn = getattr(isl, "set_anchor", None)
-                if fn:
-                    fn((cx + cap_w(), cy + CAP_H))        # 交接按悬浮标右上角(窗口不再总是右上角对齐)
+                isl.set_anchor((cx + cap_w(), cy + CAP_H))        # 交接按悬浮标右上角(窗口不再总是右上角对齐)
                 return
-            fn = getattr(isl, "anchor", None)
-            if not fn:
-                return
-            right, top = fn()
+            right, top = isl.anchor()
             if abs(right - (cx + cap_w())) < 1 and abs(top - (cy + CAP_H)) < 1:
                 return
             set_cap(right - cap_w(), top - CAP_H)

@@ -203,7 +203,7 @@ def _host_registered(app):
 
 
 def browsers():
-    from seeu.web import aejs, plugin_ready
+    from seeu.web import aejs, plugin_ready, plugin_old
     rows = []
     for app in ["Safari"] + sorted(aejs.CHROME_LIKE):
         if app != "Safari" and not _installed(app):
@@ -231,14 +231,21 @@ def browsers():
         else:
             ok, note, fix = NA, f"查不到({st})", None
         if chrome:
-            if plugin_ready(app):
+            info = plugin_ready(app)
+            if info:
                 note += ";插件在线 ✅"
+                if plugin_old(info):
+                    note += ";" + plugin_old(info)
                 if ok == BAD and fix == key:      # 插件能顶开关
                     ok, fix = OK, None
                     note = note.replace("开关没开:网页里只能靠辅助功能", "开关没开(插件顶上)")
             else:
                 note += ";插件不在线" + ("" if _host_registered(app) else "(中转没登记)")
         _row(rows, ok, app, note, fix)
+    if _installed("Firefox"):            # 火狐没有开关那条路,只看插件
+        info, reg = plugin_ready("Firefox"), _host_registered("Firefox")
+        _row(rows, OK if info else NA, "Firefox", "插件在线" + (";" + plugin_old(info) if plugin_old(info) else "") if info else
+             "插件不在线" + ("" if reg else "(中转没登记)") + ",网页里只能靠辅助功能")
     stealth_chrome(rows)
     cdp_apps(rows)
     return rows
@@ -302,6 +309,21 @@ def _register(rows):
             Quartz.CGRequestScreenCaptureAccess()
     except Exception:
         pass
+
+
+def override_hint(url, name, en, ver=None):
+    """macOS 27.3 起辅助功能那页叫「系统与App保护覆盖」:列表里没有的程序要点 + 手动加,不再是自己冒出来等着开。别的页 / 老系统返回空串。"""
+    import platform
+    try:
+        v = tuple(int(x) for x in (ver or platform.mac_ver()[0]).split(".")[:2])
+    except ValueError:
+        return ""
+    if "Privacy_Accessibility" not in str(url) or v < (27, 3):
+        return ""
+    n = name or ("the program running SeeU" if en else "运行 SeeU 的程序")
+    return (f"On this page (“System & App Protection Override”), if “{n}” isn't in the list: click + at the bottom, pick it under "
+            "“Recently Requested”, then “Override System Protections” and “Allow”." if en else
+            f"这一页叫「系统与App保护覆盖」。列表里没有「{n}」的话:点底部的 +,在「最近请求」里选它,再点「覆盖系统保护」→「允许」。")
 
 
 def main(argv=None):
@@ -402,7 +424,7 @@ def main(argv=None):
                     except Exception:
                         opened = False
                 else:
-                    opened = "recent"
+                    opened, recent = "recent", f["open"]
     if auto:
         if isinstance(opened, dict):
             line = (f"Opened the “{_t(opened['name'])}” settings page for the user: they switch on “{name}” there themselves "
@@ -413,14 +435,23 @@ def main(argv=None):
                     f"Opened the “{_t(opened['name'])}” settings page; the user switches it on there themselves."
                     if en else f"已替用户打开「{opened['name']}」的设置页,开关请用户亲手打开。")
             print("\n" + line)
+            h = override_hint(opened["open"], name, en)
+            if h:
+                print(h)
         elif opened == "recent":
             print("\n" + ("That settings page was opened less than a minute ago, so it wasn't opened again."
                           if en else "这个设置页一分钟内刚打开过,这次没再打开。"))
+            h = override_hint(recent, name, en)
+            if h:
+                print(h)
     elif "--open" in argv and isinstance(opened, dict):
         print("\n" + (f"Opened the “{_t(opened['name'])}” settings page (System Settings shows one page at a time)."
                        + (" When it's switched on, run this check with --open again to open the next one." if more_pages else "")
                        if en else f"已打开「{opened['name']}」那一页设置(系统设置一次只能显示一页)。"
                        + ("这一项开好后,再运行一次这条检查(带 --open)打开下一项。" if more_pages else "")))
+        h = override_hint(opened["open"], None, en)
+        if h:
+            print(h)
     elif "--open" not in argv and any(_fix(k)["open"] for k in seen):
         print("\n" + _t("加 --open 会把缺的第一项的设置页直接打开(只打开,勾选要你亲手;系统设置一次只能显示一页)。"))
     return 1

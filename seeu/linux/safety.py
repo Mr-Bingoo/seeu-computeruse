@@ -137,7 +137,7 @@ BLOCKED_TEXT = [
     # 前面可以是 !(Jupyter / IPython 单元格里「!sudo …」= 交给 shell 执行)
     # 前面也可以是引号(Jupyter 里 os.system('sudo …')、subprocess.run(["sudo", …]));这条只在命令框里拦
     ("用管理员权限运行", r"(^|[\s;&|`(!'\"\[])(sudo|pkexec|doas)(\s+[-a-zA-Z/.~$]|['\"],)"),
-    ("删整个硬盘 / 家目录", r"\brm\s+(-[a-zA-Z]*[rf][a-zA-Z]*\s+)+(--no-preserve-root\s+)?(/|~/?|\$\{?HOME\}?/?|/\*|~/\*|\$\{?HOME\}?/\*|/home/?\S*)(\s|$)"),
+    ("删整个硬盘 / 家目录", r"\brm\s+(-[a-zA-Z]*[rf][a-zA-Z]*\s+)+(--no-preserve-root\s+)?(/|~/?|\$\{?HOME\}?/?|/\*|~/\*|\$\{?HOME\}?/\*|/Users/?\S*|/home/?\S*|/(?!var/(tmp|lib/apt/lists)(/|\s|$))(bin|sbin|etc|boot|lib|lib32|lib64|var|root)(/\S*)?|/opt/?|/usr(/(?!local(/|\s|$))\S*)?)(\s|$)"),   # 补系统目录,跟 Mac 一样(/usr/local、/var/tmp、Dockerfile 常写的 /var/lib/apt/lists 放行);三边都认 /Users、/home
     ("抹盘", r"\bdd\b[^\n]*\bof=/dev/"),
     ("格式化磁盘", r"\bmkfs(\.\w+)?\s+/dev/"),
     ("抹盘", r"\b(wipefs|shred)\b[^\n]*\s/dev/"),
@@ -187,12 +187,17 @@ def check_text(text, cmd=True):
 
 # ---------------------------------------------------------------- 不碰的框(照 Mac ax.SECRET_WORDS + 网页插件 secretKind)
 # 顺序有讲究:先新密码、再验证码(含「动态密码」)、再银行卡、最后普通密码。改这里时对一下 seeu/ax.py 和 web/extension/background.js
+# 安全对齐:三个系统同一份词(去掉光秃秃的「卡号」,补驼峰 otp / pwd、passphrase、pin code、持卡人、安全码)
 SECRET_WORDS = [
     ("新密码框", r"新密码|确认密码|重复密码|再次输入密码|new[ _-]?pass(word)?|confirm[ _-]?pass(word)?|re-?type[ _-]?pass(word)?|repeat[ _-]?pass(word)?"),
     ("验证码框", r"验证码|校验码|动态码|动态密码|短信码|一次性密码|captcha|verif(y|ication)[ _-]?code|sms[ _-]?code|"
-                r"one[ _-]?time[ _-]?(code|pass)|\botp\b|security[ _-]?code|auth(entication)?[ _-]?code|\b2fa\b|two[ _-]?factor|vcode|checkcode"),
-    ("银行卡框", r"银行卡|信用卡|储蓄卡|卡号|card[ _-]?number|credit[ _-]?card|debit[ _-]?card|\bcvv2?\b|\bcvc2?\b"),
-    ("密码框", r"密码|口令|pass(word|code)|\bpwd\b"),
+                r"one[ _-]?time[ _-]?(code|pass)|(?-i:(?<![A-Za-z])otp(?![a-z])|Otp(?![a-z])|(?<![A-Z])OTP(?![A-Z]))|security[ _-]?code|auth(entication)?[ _-]?code|\b2fa\b|two[ _-]?factor|vcode|checkcode"),
+    # 光秃秃的「卡号」不算(会员卡号、借书卡号会误拦),要带银行卡 / 信用卡 / 储蓄卡 / 借记卡
+    ("银行卡框", r"银行卡号?|信用卡号?|储蓄卡号?|借记卡号?|持卡人|安全码|card[ _-]?(number|num|no)\b|credit[ _-]?card|debit[ _-]?card|"
+                r"cc[ _-]?(num|number)\b|\bcvv2?\b|\bcvc2?\b|\bcsc\b|card[ _-]?(expir|security)"),
+    # pin 要带 code / 码(光秃秃的 pin 会误拦「Pin to taskbar」这类);pwd / otp 认驼峰(txtPwd、userPwd、txtOtp)
+    ("密码框", r"密码|口令|pass(word|code|phrase)|(?-i:(?<![A-Za-z])pwd(?![a-z])|Pwd(?![a-z])|(?<![A-Z])PWD(?![A-Z]))|"
+              r"\bpin[ _-]?(code|码)|pin码"),
 ]
 _SECRET_RES = [(k, re.compile(w, re.I)) for k, w in SECRET_WORDS]
 _SECRET_ROLES = {"text", "entry", "password text", "combo box", "spin button"}     # 单行框才认词(文档正文里写「密码」不算)
@@ -327,6 +332,9 @@ def why_not(win, look=False):
     names = {n.lower() for n in [win.get("comm") or "", os.path.basename(win.get("exe") or "")] if n}
     cls = {(win.get("wm_class") or "").lower(), (win.get("app_id") or "").lower()} - {""}
     alias = {str(n).lower() for n in (win.get("names") or []) if n}      # 程序菜单里的名字、桌面文件名也比
+    if not (names | cls | alias):
+        # 安全对齐(同 Windows):程序名、窗口类、程序菜单里的名字全读不出来 = 认不出是什么,不碰
+        return "读不出这个窗口属于哪个程序,认不出是什么"
     for n in names | cls | alias:
         if n in TERMINALS:
             return f"「{TERMINALS[n]}」是终端,往里打字等于能执行任何命令"
@@ -355,7 +363,7 @@ def why_not(win, look=False):
 # 程序里嵌着的 xterm.js 终端(VS Code、Cursor 这类 Electron 程序的内置终端):收键盘的是一个隐藏的输入框,
 # AT-SPI 多半报成普通 entry / text,不是 terminal 角色。认法照 Mac 版 cdp.py 查 .xterm 的思路:
 # 控件属性 class 里带 xterm,或名字 / 描述形如「Terminal 1, bash」「Terminal input」「终端 1，bash」。
-# 🔴 这条是读代码推断的(Chromium 给 AT-SPI 的属性里有没有 class、VS Code 终端框的名字怎么报都没在真机上看过),
+# 🔴 这条是读代码推断的(Chromium 给 AT-SPI 的属性里有没有 class、VS Code 终端框的名字怎么报都没核对过),
 # 要在虚拟机里打开 VS Code 终端,看一眼收键盘那个框报的角色、名字、描述、属性再定。
 _XTERM_NAME = re.compile(r"^\s*(terminal(\s+input|\s*\d+)|终端(\s*\d+|\s*输入)?)\s*($|[,，:：;；])", re.I)
 
@@ -391,15 +399,16 @@ def check_unlocked():
 
 # ---------------------------------------------------------------- 菜单(照 Mac safety.check_menu)
 # Mac 那份 + Linux 多两样:注销 / 挂起 / 关机这类会话菜单;「运行 / 执行」(FeatherPad 这类编辑器的「Run」直接把文件当程序跑)
-BLOCKED_MENU = re.compile(r"清[空倒]废纸篓|[清倒]空?垃圾桶|清空回收站|立即[删刪]除|永久删除|退出登录|注销|登出|锁定屏幕|鎖定螢幕|锁屏|关机|關機|"
-                          r"挂起|休眠|强制退出|強制結束|\b(Empty (the )?(Trash|Bin)|Delete (Immediately|Permanently)|"
-                          r"Log ?Out|Lock Screen|Shut ?Down|Power Off|Suspend|Hibernate|Force Quit)\b", re.I)
+# 安全对齐:补繁体「永久刪除」、Sign out / Log off(同 Windows)
+BLOCKED_MENU = re.compile(r"清[空倒]废纸篓|[清倒]空?垃圾桶|清空回收站|立即[删刪]除|永久[删刪]除|退出登录|注销|登出|锁定屏幕|鎖定螢幕|锁屏|关机|關機|"
+                          r"挂起|休眠|强制退出|強制結束|\b(Empty (the )?(Recycle Bin|Trash|Bin)|Delete (Immediately|Permanently)|Permanently delete|"
+                          r"Log ?Out|Log ?Off|Sign ?out|Lock Screen|Shut ?Down|Power Off|Suspend|Hibernate|Force Quit)\b", re.I)
 # 「重启」类只认整个名字(系统菜单里的「重新启动…」「Restart」「Restart Now」「重启」),
 # 「Restart Kernel」「Restart Language Server」「重启服务」这类程序自己的按钮不算;英文词加词边界(「Design Outline」里的 sign out 不算)
 BLOCKED_RESTART = re.compile(r"^\s*(重新启动|重新開機|重启|Restart|Reboot)(\s*(Now|Computer|电脑|计算机|系统))?\s*(\(&?[A-Za-z]\))?\s*(\.{3}|…)?\s*$|"
                              r"\bUpdate and restart\b|更新并重启", re.I)
 # 睡眠 / 待机只认整个名字(系统菜单里的「睡眠」「Sleep」);「睡眠模式设置」「Sleep Timer」这类程序自己的项不算(同 Windows)
-BLOCKED_SLEEP = re.compile(r"^\s*(睡眠|进入睡眠|待机|Sleep|Sleep Now|Standby)\s*(\(&?[A-Za-z]\))?\s*(\.{3}|…)?\s*$", re.I)
+BLOCKED_SLEEP = re.compile(r"^\s*(睡眠|进入睡眠|待机|Sleep|Sleep Now|Standby|切换用户|切換使用者|Switch User)\s*(\(&?[A-Za-z]\))?\s*(\.{3}|…)?\s*$", re.I)   # 加切换用户(Ubuntu 系统菜单「Switch User…」)
 RUN_MENU = re.compile(r"^\s*(run|execute|运行|執行|执行)\b", re.I)
 
 

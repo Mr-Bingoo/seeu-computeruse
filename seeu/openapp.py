@@ -15,12 +15,9 @@
 import os
 import re
 import time
+from seeu import apps as _apps     # App 名单集中在一处
 
-# 自己打不开 App 的客户端(包名)。千问 5.2:跑的命令在沙箱里,打开 App 要用户批准。
-# DeepSeek Harness / Kimi Code / ZCode 照新用户路子都没有正规工具,只好自己跑 `open -a`
-# (Kimi 不带 -g,App 跳到前台;DeepSeek 违反「只用 seeu_」),也给。包名照本机 /Applications 里的 Info.plist。
-NEED_OPEN = {"com.alibaba.tongyi": "千问", "com.deepseek.dsh": "DeepSeek", "com.kimi.code.desktop": "Kimi Code",
-             "dev.zcode.app": "ZCode"}
+NEED_OPEN = _apps.NEED_OPEN      # 名单在 seeu/apps.py
 
 # 同一家常有好几个马甲 / 极速版(Kimi Code / Kimi Work、豆包 / 豆包工作、WorkBuddy / CodeBuddy…),
 # 按程序名一个个列会漏 → 名字或包名里带这些品牌字样的一律算「要 SeeU 帮着开 App」的客户端。

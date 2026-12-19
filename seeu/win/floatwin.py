@@ -69,7 +69,7 @@ LIGHT_H = 20                           # 灯光选项条高
 LIGHTS = ("off", "real", "bg")         # 灯光三档:关 / 抢占(借用鼠标时亮,橙)/ 被控(只要在操作就亮,紫)
 LIGHT_LABEL = {"off": "关", "real": "抢占", "bg": "被控"}
 GLOW_W, GLOW_FADE_S, GLOW_PERIOD_S, GLOW_BREATH = 26, 0.35, 1.8, 0.55   # 屏幕四周光圈:宽、淡入淡出、呼吸一轮、呼吸幅度(同 Mac)
-# 新版提醒(同 Mac seeu_lib/watch_window.py「新版提示」;小样):
+# 新版提醒(同 Mac seeu_lib/watch_window.py「新版提示」):
 # 任务停下 NT_AFTER_S 秒(悬浮标停在桌面)且有新版 → 往外伸缩 2 下(隔 2 秒)后停在「SeeU 有新版 / SeeU NEW」;
 # 每天最多伸缩 1 次,点开过卡片的只安静展开;点它弹更新卡片;来新任务先收回;提醒期间点它 = 从那一刻起 NT_STAY_S 秒后消失。
 # 伸长方向跟卡片展开一样(贴左往右、贴右往左、其余从正中):外形变宽,place() 按展开方式摆。
@@ -77,36 +77,30 @@ NT_AFTER_S = HIDE_AFTER_S - 60        # Windows 没有「先缩成悬浮标再�
 NT_STAY_S = 60
 NT_BOUNCES, NT_HOLD_S, NT_GAP_S = 2, 0.9, 2.0
 NT_RESP, NT_DAMP = 0.45, 0.72
-NT_HL = {"dark": (179, 171, 255), "light": (106, 97, 214)}   # 「有新版」的字色(同 Mac / 小样)
+NT_HL = {"dark": (179, 171, 255), "light": (106, 97, 214)}   # 「有新版」的字色(同 Mac)
 BORROW_TEXT = {"mouse": ("正在用你的鼠标", "别动鼠标,几秒后还你"), "keyboard": ("正在用你的键盘", "别碰键盘,几秒后还你")}
 
 # ───────── 英文:代码里流转的还是中文,画出来之前才翻;语言跟 Mac 一样看 设置.json「语言」/ 环境变量 SEEU_LANG ─────────
 # 能用 Mac 版 seeu/i18n.py 里现成译法的照用(定好的那套),这里只放 Windows 浮标自己多出来的
-UI_EN = {
-    "灯光": "Glow", "原因": "Why", "关": "Off", "抢占": "Takeover", "被控": "Controlled",
-    "看操作": "Steps", "看画面": "Screen", "收起": "Hide", "等下一步": "Waiting", "折叠 ⌃": "Fold ⌃", "刚刚": "just now",
-    ISEE_NOTE: "I accept the risks and authorize AI to act · report if stuck right away!",
-    "正在用你的鼠标": "Using your mouse", "别动鼠标,几秒后还你": "Don't move the mouse, back in a few seconds",
-    "正在用你的键盘": "Using your keyboard", "别碰键盘,几秒后还你": "Don't touch the keyboard, back in a few seconds",
-    "隐身中,看不了画面": "Working hidden, no screen to show",
+# v2 重构 A3:这两张表原来各抄一份英文,其中 30 条跟 Mac 的翻译表(seeu/i18n.py 的 TEXT)逐字一样 → 直接取那边的同一条,
+# 以后改译法只改一处。Windows / Linux 浮标自己多出来的两句留在这里。
+from seeu.i18n import TEXT as _TEXT    # noqa: E402
+UI_EN = {_TEXT[_k][0]: _TEXT[_k][1] for _k in (
+    "btn.light", "btn.why", "btn.light_off", "btn.halo_real", "btn.halo_bg", "btn.view_steps", "btn.view_screen", "btn.collapse",
+    "card.idle", "island.fold", "island.now", "card.isee_note", "card.borrow", "card.borrow_note", "card.borrow_kb",
+    "card.borrow_kb_note", "card.screen_hidden")}
+UI_EN.update({
     "窗口最小化或关了,看不了画面": "Window gone, no screen to show",
     "不知道在操作哪个窗口,看不了画面": "Unknown window, no screen to show",
-}
-STEP_EN = {"点击": "Clicking", "打字": "Typing", "按键": "Pressing keys", "读网页": "Reading page", "勾选": "Checking",
-           "选下拉框": "Choosing option", "滚动": "Scrolling", "长按": "Long-pressing", "开标签页": "Opening tab", "列标签页": "Listing tabs",
-           # 漏了这几个(Windows seeu_open_app;Linux 的开网页、点菜单也用这张表)
-           "打开 App": "Opening app", "开网页": "Opening page", "点菜单": "Using menu", "隐身干活": "Working hidden",
-           "看画面": "Looking at the screen"}
+})
+# 步骤名(Linux 的开网页、点菜单也用这张表;加「看画面」)
+STEP_EN = {_k: _TEXT["step." + _k][1] for _k in (
+    "点击", "打字", "按键", "读网页", "勾选", "选下拉框", "滚动", "长按", "开标签页", "列标签页",
+    "打开 App", "开网页", "点菜单", "隐身干活", "看画面")}
 _LANG = {"t": 0.0, "en": False}
 
 
-def is_en():
-    """现在是不是英文界面。问 seeu.i18n(它自己 2 秒才读一次设置);问不到就按中文。测试可设 SEEU_LANG=zh|en。"""
-    try:
-        from seeu.i18n import lang
-        return lang() == "en"
-    except Exception:   # noqa: BLE001
-        return False
+from seeu.common.lang import is_en    # noqa: E402,F401   现在是不是英文界面(A3:三个系统共用一份;问不到按中文)
 
 
 def tr(s):
@@ -638,7 +632,7 @@ def _draw_bar(prims, bx, y, W, x0, measure, theme, ink, inv, light, lk, isee_on,
 
 
 def nt_spring(t, resp, damp):
-    """苹果那种弹簧(同 Mac / 小样):0 → 1,damp < 1 会过头一点再回来。"""
+    """苹果那种弹簧(同 Mac):0 → 1,damp < 1 会过头一点再回来。"""
     if t <= 0:
         return 0.0
     w0 = 2 * math.pi / resp
@@ -688,7 +682,7 @@ def nt_text(en):
     return "有新版", "发现新版 v{new} (当前为 v{cur})", "跟 AI 说 「更新 SeeU」即可自动完成！"
 
 
-# 用户挑定(小样,第 2 版 G):雅黑 UI 同为 15 号粗体时,中文笔画比「SeeU」高约 2 点、中心低 1 点,
+# 雅黑 UI 同为 15 号粗体时,中文笔画比「SeeU」高约 2 点、中心低 1 点,
 # 看着又大又往下坠 → 中文改 13.5 号粗体(比英文高约 1 点),往上提 0.95 点对齐「SeeU」的中心。只在 Windows(雅黑 UI 量的);
 # 英文「NEW」照旧 15 号。Linux 字体不同,没量,不改。
 NT_CJK_SIZE, NT_CJK_UP = 13.5, 0.5 + 0.5 * 13.5 / 15
@@ -1283,7 +1277,7 @@ def _draw_queue(prims, hits, qshown, qfold, nq, bx, ry, W, tm, ink, sub, row_a, 
         nm = fit(r_.get("who") or r_.get("app") or "SeeU", 12.5, False, NAME_W, measure)
         nw = min(measure(nm, 12.5, False), NAME_W)
         prims.append(("txt", bx + 34, m, nm, 12.5, False, _a(ink, A * sub * qa), "l"))
-        show_lab = not is_en()                    # 中文照小样写「排队中」;英文行太挤,分隔线已写 Queued 就不重复(同 Mac)
+        show_lab = not is_en()                    # 中文写「排队中」;英文行太挤,分隔线已写 Queued 就不重复(同 Mac)
         vw = measure(lab, 12.5, True) if show_lab else -8
         if show_lab:
             prims.append(("txt", bx + 34 + nw + 8, m, lab, 12.5, True, _a(ink, A * qa), "l"))

@@ -38,6 +38,7 @@ from urllib.parse import urlsplit
 from urllib.request import urlopen
 
 from seeu.web import WebError
+from seeu.common import proc as _proc     # B2
 from seeu_lib import home   # 状态/日志目录统一取法(SEEU_HOME,没设 = ~/.seeu;开源包里默认 ~/.seeu)
 
 DIR = home("cdp")
@@ -173,10 +174,27 @@ class Session:
     """连一个页面(或整个浏览器)。call 只等自己那条回话,中间的事件丢掉。"""
 
     def __init__(self, ws_url):
-        self.ws = WS(ws_url)
+        try:
+            self.ws = WS(ws_url)
+        except OSError as ex:                # 连都没连上 = 明确没做
+            raise CDPError(f"调试端口连接断了({ex.__class__.__name__})", "no_app") from ex
         self.n = 0
+        self.did = False             # 这次会话里已经发过真点击 / 真按键
 
     def call(self, method, params=None, timeout=CALL_TIMEOUT):
+        # 点击 / 按键发出去以后没等到回话(点完网页弹了提示框…)→ 错误上记 sent,外面报 unverified,不叫 AI 重做
+        doing = method == "Input.insertText" or method.startswith("Input.dispatch") and (params or {}).get("type") != "mouseMoved"
+        try:
+            r = self._call(method, params, timeout)
+        except (CDPError, OSError) as ex:
+            e = ex if isinstance(ex, CDPError) else CDPError(f"调试端口连接断了({ex.__class__.__name__})", "no_app")
+            if self.did or doing and e.code != "script":      # script = 浏览器回话说没收
+                e.sent = True
+            raise e
+        self.did = self.did or doing
+        return r
+
+    def _call(self, method, params, timeout):
         self.n += 1
         mid = self.n
         self.ws.send(json.dumps({"id": mid, "method": method, "params": params or {}}, ensure_ascii=False))
@@ -280,6 +298,7 @@ def _state_file(key):
 
 
 def _alive(pid):
+    # 拿不准当「没了」:调试端口登记的那份 App 进程没了就重新拉起 / 清登记,宁可重来,也别连一个已经不在的端口干等
     try:
         os.kill(int(pid), 0)
         return True
@@ -354,13 +373,19 @@ def _free_port():
 def _pids_of(path):
     """这个 App 的主进程(可执行文件就是 Contents/MacOS/xxx 的)。"""
     exe = os.path.join(path, "Contents", "MacOS", _plist(path).get("CFBundleExecutable", ""))
-    r = subprocess.run(["pgrep", "-f", "^" + exe.replace("+", r"\+").replace(".", r"\.")], capture_output=True, text=True)
-    return [int(x) for x in r.stdout.split()]
+    try:       # 查进程设上限,卡住当查不到
+        r = subprocess.run(["pgrep", "-f", "^" + exe.replace("+", r"\+").replace(".", r"\.")], capture_output=True, text=True, timeout=3)
+    except (subprocess.TimeoutExpired, OSError):
+        return []
+    return [int(x) for x in r.stdout.split() if x.isdigit()]
 
 
 def _pid_with_port(path, port):
     exe = os.path.join(path, "Contents", "MacOS", _plist(path).get("CFBundleExecutable", ""))
-    r = subprocess.run(["ps", "-axo", "pid=,command="], capture_output=True, text=True).stdout
+    try:       # 同上
+        r = subprocess.run(["ps", "-axo", "pid=,command="], capture_output=True, text=True, timeout=3).stdout
+    except (subprocess.TimeoutExpired, OSError):
+        return None
     for line in r.splitlines():
         pid, _, cmd = line.strip().partition(" ")
         if cmd.startswith(exe) and f"--remote-debugging-port={port}" in cmd:
@@ -371,10 +396,7 @@ def _pid_with_port(path, port):
 # ---------------------------------------------------------------- 藏、前台
 
 def _osa(s, timeout=10):
-    try:
-        return subprocess.run(["osascript", "-e", s], capture_output=True, text=True, timeout=timeout).stdout.strip()
-    except subprocess.TimeoutExpired:
-        return ""
+    return _proc.osa(s, timeout)        # B2:跑 AppleScript 的写法跟 stealth 共用一份(超时返回空串)
 
 
 def hide(pid):
@@ -648,8 +670,14 @@ def page_fn(h, fn, args, tab=None):
     from seeu.web import aejs
     code = ("(function(){try{return (" + aejs._page_fn(fn) + ").apply(null," + json.dumps(args, ensure_ascii=False) +
             ")}catch(e){return {__err:String(e),code:'page'}}})()")
-    with session(h, tab) as s:
-        r = s.eval(code)
+    sent = False
+    try:
+        with session(h, tab) as s:
+            sent = True
+            r = s.eval(code)
+    except CDPError as ex:                   # 连都没连上 = 没做;发出去以后才断 / 超时 = 说不准(见 web._sent)
+        ex.unsent = not sent
+        raise
     if r is None:
         raise CDPError("网页脚本没回话(页面可能正在跳转)", "script")
     if isinstance(r, dict) and r.get("__err"):
@@ -735,8 +763,14 @@ _VSC_TERMINAL_JS = "!!(document.activeElement && document.activeElement.closest(
 
 
 def _not_terminal(h, s):
-    if h.app == "Visual Studio Code" and s.eval(_VSC_TERMINAL_JS):
+    """焦点在内置终端里就不打。所有网页壳 App 都查(Cursor、Trae、Windsurf 的终端跟 VS Code 一样);浏览器里的网页终端不归这里管。"""
+    from seeu import web
+    if web.is_browser(h.app) or not s.eval(_VSC_TERMINAL_JS):
+        return
+    if h.app == "Visual Studio Code":
         raise CDPError("VS Code 的焦点在内置终端里,往里打字等于能执行任何命令,SeeU 不碰(这一步请你自己来)", "refused")
+    from seeu import act
+    raise CDPError(act.TERMINAL_FOCUS, "refused")
 
 
 # 焦点在内嵌框(iframe)里时,外层页面的 activeElement 只是那个框本身,原来就当成普通元素放行了
@@ -819,9 +853,36 @@ def _focus(s):
     s.call("Emulation.setFocusEmulationEnabled", {"enabled": True})
 
 
+def click_at(s, x, y):
+    """v2.0.0:在已开的调试会话里,按页面坐标(CSS 像素)发一次真正的鼠标点击(移过去、按下、松开)。
+    网页脚本合成的点击编辑器不认时用(飞书空文档正文的提示行)。s = session() 给的会话。"""
+    base = dict(x=float(x), y=float(y), button="left", clickCount=1)
+    s.call("Input.dispatchMouseEvent", dict(base, type="mouseMoved", button="none", clickCount=0))
+    s.call("Input.dispatchMouseEvent", dict(base, type="mousePressed", buttons=1))
+    s.call("Input.dispatchMouseEvent", dict(base, type="mouseReleased", buttons=0))
+
+
+def right_click_at(s, x, y):
+    """按页面坐标发一次真正的右键(浏览器当真人点的,页面收到 contextmenu)。打开网页自己的右键菜单用。"""
+    base = dict(x=float(x), y=float(y), button="right", clickCount=1)
+    s.call("Input.dispatchMouseEvent", dict(base, type="mouseMoved", button="none", clickCount=0))
+    s.call("Input.dispatchMouseEvent", dict(base, type="mousePressed", buttons=2))
+    s.call("Input.dispatchMouseEvent", dict(base, type="mouseReleased", buttons=0))
+
+
+def move_to(s, x, y):
+    """把(页面里的)鼠标移到 (x, y),不点 —— 浏览器认这是真的悬停(:hover 样式、悬停才出现的按钮)。"""
+    s.call("Input.dispatchMouseEvent", dict(x=float(x), y=float(y), type="mouseMoved", button="none", clickCount=0))
+
+
 def _step(h, step):
     from seeu import web
     web._watch(h.app, step)
+
+
+def _unsure(ex):
+    from seeu import web
+    return dict(outcome="unverified", route="调试端口", reason=web.sent_note(ex), code=ex.code)
 
 
 def type(h, text, tab=None):
@@ -839,6 +900,8 @@ def type(h, text, tab=None):
             _chrome_guard(h, s)
             s.call("Input.insertText", {"text": str(text)})
     except CDPError as ex:
+        if getattr(ex, "sent", False):
+            return _unsure(ex)
         return dict(outcome="refused" if ex.code in ("refused", "called_out") else "failed", route="调试端口",
                     reason=str(ex), code=ex.code)
     return dict(outcome="unverified", route="调试端口", reason="已发给页面(要核实就读一次)")
@@ -869,6 +932,8 @@ def key(h, k, *mods, tab=None):
             s.call("Input.dispatchKeyEvent", down)
             s.call("Input.dispatchKeyEvent", dict(base, type="keyUp"))
     except CDPError as ex:
+        if getattr(ex, "sent", False):
+            return _unsure(ex)
         return dict(outcome="refused" if ex.code in ("refused", "called_out") else "failed", route="调试端口",
                     reason=str(ex), code=ex.code)
     return dict(outcome="unverified", route="调试端口", reason="已发给页面")
