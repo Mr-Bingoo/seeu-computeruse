@@ -23,7 +23,9 @@ https://github.com/user-attachments/assets/4e28a0d6-f4cc-479e-864c-0064dc2da593
 
 The name comes from CU (Computer Use — letting AI operate a computer), pronounced the same: *see first, then act*.
 
-It puts a second, purple proxy cursor on screen that works for the AI. Looking, clicking, typing and scrolling all happen in the background, without taking your mouse or switching your frontmost window. You can keep writing and chatting while it does its job next to you — click the SeeU floating badge to see what the AI is doing.
+It puts a second cursor on screen, a proxy that works for the AI. Run several tasks at once and each gets its own, in a different color. Looking, clicking, typing and scrolling all happen in the background, without taking your mouse or switching your frontmost window. You can keep writing and chatting while it does its job next to you — click the SeeU floating badge to see what the AI is doing.
+
+SeeU has been reviewed by GitHub and is listed in the [GitHub MCP Registry](https://github.com/mcp/Mr-Bingoo/seeu-computeruse).
 
 ## Things you can say
 
@@ -292,7 +294,7 @@ Almost every model maker is building stronger "AI operates the computer" abiliti
 1. **No time limit**: some models' Computer Use caps a single session at 30 minutes.
 2. **A capability your projects can own**: use it wherever you need automation, without asking for permission every time you use Computer Use (see "Open capability" below).
 3. **Quietly works in the background**: in most cases it won't disturb you — no stolen mouse, no focus switching; you and the AI use the computer side by side.
-4. **You know what it's doing**: a purple proxy cursor on the desktop, steps and a live view in the floating window, and you can stop it any time.
+4. **You know what it's doing**: a proxy cursor on the desktop (a different color for each task when several run at once), steps and a live view in the floating window, and you can stop it any time.
 5. **Tells you at key moments**: it alerts you when it needs to borrow your mouse or has to stop, and can light up the screen edges while it takes over or is in control (optional).
 6. **Picks its own strategy**: it chooses the approach for each situation; if it can't work in the background while you're using the mouse, it waits and gets out of your way!
 7. **Easy to start, not picky**: one-command setup; works with MCP, skills, several plugin marketplaces and many AI apps, without being tied to any one client.
