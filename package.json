@@ -1,0 +1,31 @@
+{
+  "name": "dsh-plugin-seeu",
+  "version": "2.0.0",
+  "description": "Background computer use for your Mac, Windows PC or Linux desktop: the AI looks at app windows and clicks, types and scrolls without taking your mouse or switching the front app.",
+  "author": "@Mr_Bingoo",
+  "license": "MIT",
+  "homepage": "https://github.com/Mr-Bingoo/seeu-computeruse",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Mr-Bingoo/seeu-computeruse.git"
+  },
+  "keywords": [
+    "dsh-plugin",
+    "computer-use",
+    "mcp",
+    "automation",
+    "accessibility",
+    "macos",
+    "windows",
+    "linux"
+  ],
+  "exports": {
+    "./package.json": "./package.json",
+    "./cordis.patch.yml": "./cordis.patch.yml"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  }
+}

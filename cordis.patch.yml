@@ -1,0 +1,13 @@
+# DeepSeek Harness (dsh) plugin: starts SeeU's MCP server from this package.
+- insert:
+    - id: mcp-seeu
+      name: '@deepseek-ai/dsh-mcp-client'
+      config:
+        serverName: seeu
+        transport: stdio
+        command: !!js "process.platform === 'win32' ? 'cmd' : '/bin/sh'"
+        args: !!js >-
+          ((path, win) => [...(win ? ['/c'] : []), path.join(path.dirname(process.getBuiltinModule('node:module')
+          .createRequire(baseUrl).resolve('dsh-plugin-seeu/package.json')), 'launch', win ? 'seeu-mcp.cmd' : 'seeu-mcp')])(
+          process.getBuiltinModule('node:path'), process.platform === 'win32')
+        toolCallTimeoutMs: 180000
