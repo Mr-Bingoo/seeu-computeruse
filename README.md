@@ -233,6 +233,7 @@ Linux 需要运行 `python3 -m seeu check --fix`，它会装上 SeeU 的 GNOME �
 | 千问 | 步骤多一些，见下面「千问」一段 | Mac / Windows |
 | Raycast(需要 Pro) | 先装 [Node.js](https://nodejs.org)，运行一次 `python3 -m seeu install raycast`(让 Raycast 找得到 SeeU)。再在 Raycast 里输入「Search Servers」回车(第一次没有这个命令的话，先在 Raycast 商店里装「Model Context Protocol Registry」扩展)，搜 `seeu`，选中 SeeU 按回车(Install Server…)，选 Raycast，表单已自动填好，按 ⌘回车 保存(在扩展商店里搜不到，SeeU 不是扩展)；也可以照命令打印的步骤在「Install MCP Server」里自己填。最后给 Raycast 打开辅助功能(新版 macOS 里叫「设备控制和数据访问」或「系统与App保护覆盖」)和屏幕与系统录音(新版叫「录屏与系统录音」) | 仅 Mac |
 | Google 反重力(Antigravity)、Gemini App(Mac 版，切换到内置的反重力) | 把「最省事」那句发给它，它会自己装好、加进 MCP 设置。它有时会写进老版本的位置 `~/.gemini/antigravity/mcp_config.json`，而现在的反重力读的是 `~/.gemini/config/mcp_config.json` : 重开后在「Plugins → Installed → MCP Servers」里看不到 seeu，就跟它说「把 seeu 移到 ~/.gemini/config/mcp_config.json」，再完全退出反重力重开。Mac 上最后给 Antigravity 打开辅助功能(新版 macOS 里叫「设备控制和数据访问」或「系统与App保护覆盖」)和屏幕与系统录音(新版叫「录屏与系统录音」)。Mac 版 Gemini App 内置的反重力和它共用同一份 MCP 设置 : 在反重力里接好后，Gemini App 里直接能用，权限要给 Gemini 也开一次。Windows 上它有时只装好、没接到自己，跟它说「接到你自己身上」就行；它自己打开的程序没有窗口时，先自己把那个程序打开。Linux 上它只有 Request Review 和 Turbo 两种模式，打开程序都要走终端命令，要你点批准的次数会多一些 | Mac / Windows / Linux |
+| DeepSeek Harness 网页版 | 先装 [Node.js](https://nodejs.org)(24 系列要 24.22.3 以上，或者 26.13.1 以上)，在终端运行一次 `npx -y -p pnpm -p @deepseek-ai/dsh dsh plugin --profile web add github:Mr-Bingoo/seeu-computeruse`，再重开 DeepSeek Harness。之前用别的办法接过 SeeU 的，先移除那一份，免得工具重复 | Mac(只测过装好和启动) |
 | DeepSeek、Kimi Code、智谱 ZCode、MiniMax Code，以及其他支持 MCP 的 | 把「最省事」那句发给它，它会把 SeeU 加进自己的 MCP 设置；也可以自己在它的 MCP 设置里加一个本机(STDIO)服务，填 `python3 -m seeu mcp` | Mac / Windows(Kimi Code 只测了 Mac)；Linux 上也能这样加(还没测过) |
 
 - **仅 Windows** : Claude 桌面版能一键接入（暂时未测试）；豆包(2026 年 11 月)请装 x64 版，ARM 版暂时接不了。
@@ -265,10 +266,10 @@ Linux 需要运行 `python3 -m seeu check --fix`，它会装上 SeeU 的 GNOME �
 
 ## 更新和移除
 
-- **更新** : 跟 AI 说「更新 SeeU」就行；自己动手就运行 `python3 -m seeu update`(Windows 上要先装 [Git for Windows](https://git-scm.com))，用 `npx skills` 装的运行 `npx skills update seeu`；用 uvx 装的，客户端里写了 `@latest` 就重开客户端，没写的先运行 `uv cache clean seeu-computeruse` 再重开。用插件装的 : Claude Code 运行 `claude plugin update seeu`，Codex 运行 `codex plugin marketplace upgrade seeu-computeruse`，再新开一个会话；你改过的设置会保留。Linux 上新版要是改了 GNOME 小插件，会自动装上并提醒你注销重新登录一次。每版改了什么见[更新说明](CHANGELOG.md)。
+- **更新** : 跟 AI 说「更新 SeeU」就行；自己动手就运行 `python3 -m seeu update`(Windows 上要先装 [Git for Windows](https://git-scm.com))，用 `npx skills` 装的运行 `npx skills update seeu`；用 uvx 装的，客户端里写了 `@latest` 就重开客户端，没写的先运行 `uv cache clean seeu-computeruse` 再重开。用插件装的 : Claude Code 运行 `claude plugin update seeu`，Codex 运行 `codex plugin marketplace upgrade seeu-computeruse`，再新开一个会话；DeepSeek Harness 网页版运行 `npx -y -p pnpm -p @deepseek-ai/dsh dsh plugin --profile web update dsh-plugin-seeu`，再重开它；你改过的设置会保留。Linux 上新版要是改了 GNOME 小插件，会自动装上并提醒你注销重新登录一次。每版改了什么见[更新说明](CHANGELOG.md)。
 - **新版提醒** : SeeU 会低频率(约每天一次)去 GitHub 查看是否有新版，只问最新的版本号，不带你的任何信息。有新版时 AI 会转告你；悬浮标会向你显示版本更新信息。该设置可以关闭(不建议关闭，可能会错过修复 Bug 的版本) : 跟 AI 说「自动检查更新改成关」，或自己运行 `python3 -m seeu 设置 自动检查更新 关`。
 - **看版本** : 问 AI，或运行 `python3 -m seeu version`。
-- **移除** : `python3 -m seeu uninstall <客户端>`；用插件装的，在 Claude Code 里运行 `claude plugin uninstall seeu`，Codex 运行 `codex plugin remove seeu@seeu-computeruse`。Linux 上已经没有客户端接入 SeeU 时，会同时删掉 GNOME 小插件。
+- **移除** : `python3 -m seeu uninstall <客户端>`；用插件装的，在 Claude Code 里运行 `claude plugin uninstall seeu`，Codex 运行 `codex plugin remove seeu@seeu-computeruse`，DeepSeek Harness 网页版运行 `npx -y -p pnpm -p @deepseek-ai/dsh dsh plugin --profile web remove dsh-plugin-seeu`。Linux 上已经没有客户端接入 SeeU 时，会同时删掉 GNOME 小插件。
 
 <!-- sync:safety -->
 ## 安全底线
