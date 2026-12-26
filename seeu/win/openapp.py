@@ -333,10 +333,10 @@ def open_app(app, wait_s=15):
     while time.time() - t0 < wait_s:                     # 硬上限
         time.sleep(0.25)
         if _stolen():
+            inputs.give_back(fg0)                        # v2.1.1:先还前台,再说一声(提示不挡在还前台前面)
             if not stole:
                 _tell_front(dn)
             stole = True
-            inputs.give_back(fg0)
         win = win or _window_of(dn, before)
         if win:
             break
@@ -345,10 +345,10 @@ def open_app(app, wait_s=15):
         for _ in range(4):                               # 有的 App 窗口出来后一两秒才抢前台,再看几次
             time.sleep(0.4)
             if _stolen():
+                inputs.give_back(fg0)
                 if not stole:
                     _tell_front(dn)
                 stole = True
-                inputs.give_back(fg0)
     if stole:
         back = W.foreground() == fg0
         note = f"{dn} 打开时自己跳到了最前面," + ("已切回原来的窗口。" if back else "没能切回原来的窗口。")
@@ -360,9 +360,10 @@ def open_app(app, wait_s=15):
 
 
 def _tell_front(name):
-    """刚打开的程序自己跳到了最前面 → 浮标说一声「正在把应用切到最前面」(还回去之前)。只是显示,出错不耽误干活。"""
+    """刚打开的程序自己跳到了最前面 → 浮标说一声「正在把应用切到最前面」(前台已经还回去了;放到旁边发、不等)。
+    只是显示,出错不耽误干活。"""
     try:
-        from seeu.win import floatwin
-        floatwin.borrow(str(name or ""), "front")
+        from seeu.win import floatwin, real as _rl
+        _rl._float_soon(floatwin, name)
     except Exception:   # noqa: BLE001
         pass

@@ -4,6 +4,14 @@
 
 Plain talk about each release, no scapegoats to sacrifice here! What's new, what changed, and whether you need to do anything. To update or check your version, just tell the AI "update SeeU" or "check SeeU's version", or run it yourself (`python3` on the Mac and Linux, `python` on Windows): update with `python3 -m seeu update`, check the version with `python3 -m seeu version`.
 
+## v2.1.1 (2026-12-27)
+
+A small follow-up to the "borrowing the foreground" notice in v2.1.0. Nothing for you to do.
+
+### Changed
+- **The badge no longer turns orange when SeeU borrows the foreground** (all three systems): borrowing the foreground only brings an app to the front for a moment; it doesn't touch your mouse or keyboard. In v2.1.0 it turned orange (and lit the orange halo on Windows and Linux) and made the badge unclickable for a few seconds, just like borrowing the mouse. Now it only expands to say "Bringing the app to the front"; the color stays as it was and you can click the badge as usual. The Mac's "May switch to the app's desktop" notice is handled the same way. Orange is kept for when SeeU really borrows your mouse or keyboard.
+- **When an app jumps to the front by itself, SeeU switches back first and tells you after** (Windows, Linux): it used to show the notice first and then give the foreground back; if the badge happened not to be running, that took a few extra seconds, and anything you typed meanwhile landed in that app. Now the foreground goes back first and the notice is sent on the side.
+
 ## v2.1.0 (2026-12-27)
 
 This release is mostly about **safety and not losing your work**; there are no big new features. Three things now work differently, so start with the first section.

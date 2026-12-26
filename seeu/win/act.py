@@ -614,12 +614,12 @@ def _keep_front(hwnd, act, info):
             t0 = time.time()
             while time.time() - t0 < 0.5:
                 if W.foreground() == hwnd:
-                    try:                         # 目标窗口自己跑到了前台 → 浮标说一声(还回去之前)
+                    ok, how = inputs.give_back(fg0)
+                    try:                         # 目标窗口自己跑到了前台 → 先还回去,再让浮标说一声(v2.1.1:提示不挡在还前台前面)
                         from seeu.win import real as _rl
                         _rl._tell_float(hwnd, "front")
                     except Exception:   # noqa: BLE001
                         pass
-                    ok, how = inputs.give_back(fg0)
                     info.update(front_taken=True, front_back=ok, front_how=how)
                     return
                 time.sleep(0.01)
@@ -1079,7 +1079,7 @@ def _tap(app, target, allow=None, real=True, stale_check=True):
             with _rl.slot():                     # 借前台也会动前台窗口,跟借真鼠标一起排队
                 _rl.wait_idle_front()            # 先等用户停手打字(1 秒,最多等 3 秒,还在用 → user_busy)
                 _rl.rebase()                     # 排完队、等完停手,重拍「动作前」
-                _rl._tell_float(h, "front")      # 借前台:窗口要到前面一下 → 浮标先弹开说一声(跟借鼠标、借键盘一样)
+                _rl._tell_float(h, "front")      # 借前台:窗口要到前面一下 → 浮标弹开说一声(放旁边发、不等;不变橙)
                 info.update(inputs.borrow_front(h, lambda: uia.press(e)))
             if info.get("stolen") and not info.get("back"):
                 # 原来在这抛错 → _ladder 当成这条路没走通,换真鼠标把同一个按钮再点一次。

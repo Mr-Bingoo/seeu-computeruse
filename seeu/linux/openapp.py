@@ -166,12 +166,12 @@ def open_app(app, wait_s=15):
             return False
         me = next((x for x in W.list_windows() if x["id"] == fg), None)
         if me is not None and (me["id"] not in before or _matches(me, keys)):
+            shell.activate(f0)                        # v2.1.1:先还前台,再说一声
             try:
                 from seeu.linux import real as _real
                 _real.float_front(me.get("app_id") or me.get("wm_class") or dn)
             except Exception:   # noqa: BLE001
                 pass
-            shell.activate(f0)
             return True
         return False
 

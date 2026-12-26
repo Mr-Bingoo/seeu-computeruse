@@ -229,7 +229,8 @@ def show(window_id, mode="bg", who=None):
     ensure_serve()
     w = who_name(who)
     # mode = keyboard(借真键盘,前台打字)→ 跟借鼠标一样变橙、弹开,字写「正在借用你的系统键盘」
-    # mode = front(SeeU 的动作让目标程序跑到了前面)/ desk(连带把人切到它所在的桌面)→ 同样变橙、弹开,字不同
+    # mode = front(SeeU 的动作让目标程序跑到了前面)/ desk(连带把人切到它所在的桌面)→ 弹开写一句;
+    # v2.1.1:这两种没碰用户的鼠标键盘,不变橙、悬浮标照常能点
     m = {"keyboard": "realkb", "real": "real", "front": "realfront", "desk": "realdesk"}.get(mode, "bg")
     send("show", int(window_id), m, *([w] if w else []))
 
@@ -541,6 +542,8 @@ def serve():
 
     def mode_color():
         """当前模式的颜色:借用系统鼠标 = 橙,后台 = 紫(悬浮标、点击标记都用它)。"""
+        if st.get("mode") == "real" and st.get("borrow_kind") in ("front", "desk"):
+            return PURPLE     # v2.1.1:借前台 / 可能切桌面没碰用户的鼠标键盘 → 只弹卡片说一声,不变橙
         return ORANGE if st.get("mode") == "real" else PURPLE
 
     def col(rgb, a):
@@ -1484,7 +1487,7 @@ def serve():
     def cap_build():
         """重建悬浮标的圆点 / 文字 / 微光图层(模式色、I See、进度字变了才调)。字变长了悬浮标往左加宽,右上角不动。"""
         label = cap_label()
-        key = (st.get("mode"), st["isee"], txt_rgb, label, nt_suffix())
+        key = (st.get("mode"), mode_color(), st["isee"], txt_rgb, label, nt_suffix())
         if key == capL["key"]:
             return
         capL["key"] = key
@@ -1934,7 +1937,7 @@ def serve():
                 why_t = why_now(name)
             why_t = fit_lines(why_t, WHY_SIZE, pw_ - 24, why_n) if why_t else ""
         lk = light_k() > 0.001
-        key = (brw, name, line, why_t, stuck_, st["hover"] or lk, st.get("mode"), st["isee"], round(w), round(h), txt_rgb,
+        key = (brw, name, line, why_t, stuck_, st["hover"] or lk, st.get("mode"), mode_color(), st["isee"], round(w), round(h), txt_rgb,
                st.get("who"))
         if st.get("morph"):
             # 用户截图:点开浮标时鼠标就在上面 → 按钮栏「灯光」跟没来得及藏的标题叠在一起,动画放完重画才消失。
@@ -2948,7 +2951,8 @@ def serve():
         t["queued"] = None                      # 有别的动作 = 不在排队了
         if kind == "show":
             t.update(kind="mirror", app=app_, wid=wid, stuck=None, hidden=False, raw=raw)
-            t["real_until"] = now + PASS_S if (len(extra) >= 3 and extra[2] == "real") else 0.0
+            if not (len(extra) >= 3 and extra[2] in ("realfront", "realdesk")):   # v2.1.1:借前台 / 可能切桌面不动这只任务正借着鼠标的那几秒
+                t["real_until"] = now + PASS_S if (len(extra) >= 3 and extra[2] == "real") else 0.0
             # 不再写「操作 BlueStacks」;没在点就是等下一步(岛那边按 mark_t 判断)
         elif kind == "browser":
             t.update(kind="browser", app=app_, wid=wid, stuck=None, hidden=browser_hidden(app_), raw=raw, real_until=0.0)
@@ -3092,7 +3096,9 @@ def serve():
                         if st.get("solo") and c[1] and c[1] != st["solo"]:
                             continue                # 单看某个任务期间,别的任务只记表,不动原悬浮窗
                         if st.get("multi"):         # 岛在显示:原悬浮窗/悬浮标不动(不开画面流),只管借鼠标穿透
-                            if c[0] == "show":
+                            if c[0] == "show" and len(c[5]) >= 3 and c[5][2] in ("realfront", "realdesk"):
+                                pass                # v2.1.1:借前台 / 可能切桌面不碰穿透(正借着鼠标时照旧)
+                            elif c[0] == "show":
                                 set_pass(now + PASS_S if (len(c[5]) >= 3 and c[5][2] == "real") else 0)
                             elif c[0] in ("browser", "stuck"):
                                 set_pass(0)
@@ -3186,12 +3192,16 @@ def serve():
                     except ValueError:
                         continue                         # 窗口号不是数:丢掉这条
                     mode = msg[2] if len(msg) >= 3 else "bg"
-                    st["borrow_kind"] = {"realkb": "keyboard", "real": "mouse", "realfront": "front",
-                                         "realdesk": "desk"}.get(mode, st.get("borrow_kind", "mouse"))
-                    if mode in ("realkb", "realfront", "realdesk"):   # 借真键盘、切前台 / 切桌面 = 借用(橙、弹开),只是字不同
+                    kind_ = {"realkb": "keyboard", "real": "mouse", "realfront": "front",
+                             "realdesk": "desk"}.get(mode, st.get("borrow_kind", "mouse"))
+                    if not (kind_ in ("front", "desk") and borrowing() and st.get("borrow_kind") in ("mouse", "keyboard")):
+                        st["borrow_kind"] = kind_          # 正借着鼠标 / 键盘时来一条借前台:那句不换、照旧橙(v2.1.1)
+                    soft = mode in ("realfront", "realdesk")          # v2.1.1:借前台 / 可能切桌面只弹卡片,不变橙、不让悬浮标点不到
+                    if mode in ("realkb", "realfront", "realdesk"):   # 借真键盘、借前台 / 切桌面 = 弹开说一声,只是字不同
                         mode = "real"
                     st["who"] = msg[3] if len(msg) == 4 else ""
-                    set_pass(now + PASS_S if mode == "real" else 0)
+                    if not soft:                                      # soft 不碰穿透:正借着鼠标时来一条借前台,原来那几秒照旧
+                        set_pass(now + PASS_S if mode == "real" else 0)
                     if mode == "real":                     # 借鼠标时自动弹开卡片写清楚;借完自动收回(只收自己弹开的)
                         st["borrow_until"] = now + BORROW_HOLD_S
                         # 橙色光圈亮了悬浮窗没弹 —— 展开过一次后闲置自己缩回悬浮标(不改 collapsed),只看 collapsed 就不弹;

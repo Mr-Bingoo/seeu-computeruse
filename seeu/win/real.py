@@ -157,13 +157,36 @@ def _check_point(top, sx, sy):
 
 def _tell_float(top, kind):
     """告诉浮标「正在借用户的鼠标 / 键盘」(变橙、提示别动、这几秒不接鼠标)。浮标只是显示,出错不能耽误干活。
-    kind = "front":借前台(目标窗口到前面一下再还回去)→ 浮标写「正在把应用切到最前面」。"""
+    kind = "front":借前台(目标窗口到前面一下再还回去)→ 浮标写「正在把应用切到最前面」。
+    借前台那句放到旁边去发、不等它(v2.1.1):浮标进程没起来时发一条要先等它起来,最多 4 秒;借前台一共才 0.1 秒上下,
+    程序自己跳到前面时更要马上还回去 —— 这几秒里用户打的字会落进那个程序。借鼠标 / 键盘照旧先发完再动手。"""
     try:
         import os
         from seeu.win import floatwin
-        floatwin.borrow(os.path.splitext(W.info(int(top)).get("exe") or "")[0], kind)
+        name = os.path.splitext(W.info(int(top)).get("exe") or "")[0]
+        if kind == "front":
+            _float_soon(floatwin, name)
+        else:
+            floatwin.borrow(name, kind)
     except Exception:   # noqa: BLE001
         pass
+
+
+_FRONT_T = [None]           # 最近一次放到旁边发的借前台提示(测试等它发完用)
+
+
+def _float_soon(floatwin, name):
+    """借前台那句提示放线程里发(见 _tell_float)。一次性的命令行调用可能来不及发出去,只少一句提示。"""
+    import threading
+
+    def tell():
+        try:
+            floatwin.borrow(str(name or ""), "front")
+        except Exception:   # noqa: BLE001
+            pass
+    t = threading.Thread(target=tell, name="seeu-front-notice", daemon=True)
+    _FRONT_T[0] = t
+    t.start()
 
 
 import contextlib

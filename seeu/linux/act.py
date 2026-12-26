@@ -691,10 +691,10 @@ def _keep_front(f0, w=None, before_ids=None):
         try:
             fg = shell.focus()
             if fg not in (f0, 0) and _jumped(fg, w, before_ids):
+                shell.activate(f0)                    # v2.1.1:先还前台,再说一声
                 if not moved:
                     real.float_front((w or {}).get("app_id") or (w or {}).get("wm_class") or (w or {}).get("title") or "")
                 moved = True
-                shell.activate(f0)
         except Exception:   # noqa: BLE001
             return None
     if not moved:

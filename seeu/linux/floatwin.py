@@ -593,13 +593,22 @@ def serve():
                 st["info"] = t_
             if not st["shown"]:
                 st["open"], st["a_from"], st["a_t0"] = False, 0.0, -9.0
-            st["borrow"] = m[2] if len(m) > 2 and m[2] in F.BORROW_TEXT else "mouse"
-            t_["borrow_kind"], t_["borrow_until"], t_["last"] = st["borrow"], now + F.BORROW_HOLD_S, now
-            st["borrow_until"] = st["last_msg"] = now
-            st["borrow_until"] += F.BORROW_HOLD_S
+            kind_ = m[2] if len(m) > 2 and m[2] in F.BORROW_TEXT else "mouse"
+            t_["last"] = now
+            if not F.borrow_keep(t_.get("borrow_kind"), now < t_.get("borrow_until", 0), kind_):
+                t_["borrow_kind"], t_["borrow_until"] = kind_, now + F.BORROW_HOLD_S
+            st["last_msg"] = now
+            if F.borrow_keep(st["borrow"], True, kind_):
+                pass                              # 正借着鼠标 / 键盘时来一条借前台:那句、橙色、不接鼠标、光圈都照旧(同 Windows)
+            else:
+                st["borrow"] = kind_
+                st["borrow_until"] = now + F.BORROW_HOLD_S
+                if F.borrow_orange(kind_):
+                    through(True)
+                    glow_on("real", F.BORROW_HOLD_S)
+                else:                             # 借前台:不变橙、浮标照常能点;光圈照后台那档(v2.1.1,同 Windows)
+                    glow_on("bg", F.BORROW_HOLD_S)
             show(True)
-            through(True)
-            glow_on("real", F.BORROW_HOLD_S)
             if not st["open"]:
                 st["borrow_auto"] = True
                 toggle(True)

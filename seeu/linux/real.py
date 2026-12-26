@@ -551,15 +551,28 @@ def task_cursor(mode="bg"):
 
 
 def float_front(app):
-    """程序自己跳到了最前面(点菜单、刚打开)→ 悬浮标说一声「正在把应用切到最前面」(还回去之前)。
-    小插件是老版本(没有悬浮标)不发;只是显示,出错不耽误干活。"""
+    """程序自己跳到了最前面(点菜单、刚打开)→ 悬浮标说一声「正在把应用切到最前面」。
+    v2.1.1:调用方先把前台还回去再调这里,而且放到旁边去发、不等它(悬浮标进程没起来时发一条最多要等几秒)。
+    小插件是老版本(没有悬浮标)不发;只是显示,出错不耽误干活。一次性的命令行调用可能来不及发出去,只少一句提示。"""
+    import threading
+
+    def tell():
+        try:
+            if shell.api() < 3:
+                return
+            from seeu.linux import floatwin
+            floatwin.borrow(str(app or ""), "front")
+        except Exception:   # noqa: BLE001
+            pass
     try:
-        if shell.api() < 3:
-            return
-        from seeu.linux import floatwin
-        floatwin.borrow(str(app or ""), "front")
+        t = threading.Thread(target=tell, name="seeu-front-notice", daemon=True)
+        _FRONT_T[0] = t
+        t.start()
     except Exception:   # noqa: BLE001
         pass
+
+
+_FRONT_T = [None]           # 最近一次放到旁边发的借前台提示(测试等它发完用)
 
 
 def _float_borrow(w, kind):

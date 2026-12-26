@@ -83,6 +83,17 @@ BORROW_TEXT = {"mouse": ("正在借用你的系统鼠标", "请别动鼠标,几�
                # 借前台:目标窗口到前面一下(借前台按一下按钮,或程序自己跳到了前面),做完把前台还回去
                "front": ("正在把应用切到最前面", "请稍等一会,做完就还原")}
 
+def borrow_orange(kind):
+    """这种借用要不要变橙、亮橙光圈、让浮标这几秒不接鼠标:只有真借了用户的鼠标 / 键盘才要。
+    借前台(front)没碰用户的鼠标键盘 → 只弹卡片说一声,圆点照任务色、光圈照后台那档、浮标照常能点(v2.1.1)。"""
+    return bool(kind) and kind != "front"
+
+
+def borrow_keep(cur, cur_live, new):
+    """正借着用户的鼠标 / 键盘(cur,还没到点 cur_live)时又来一条借前台(new):原来那句、橙色、不接鼠标都照旧,这条不顶替。"""
+    return bool(cur_live) and borrow_orange(cur) and not borrow_orange(new)
+
+
 # ───────── 英文:代码里流转的还是中文,画出来之前才翻;语言跟 Mac 一样看 设置.json「语言」/ 环境变量 SEEU_LANG ─────────
 # 能用 Mac 版 seeu/i18n.py 里现成译法的照用(定好的那套),这里只放 Windows 浮标自己多出来的
 # v2 重构 A3:这两张表原来各抄一份英文,其中 30 条跟 Mac 的翻译表(seeu/i18n.py 的 TEXT)逐字一样 → 直接取那边的同一条,
@@ -914,7 +925,7 @@ def scene(k, t, theme, measure, info, hover=False, ui=None):
     r = min(16 + 2 * min(1.0, max(0.0, k)), h / 2)
     ink = T["ink"]
     inv = (255, 255, 255) if theme == "light" else (26, 26, 26)
-    dotc = ORANGE if info.get("borrow") else T["dot"]
+    dotc = ORANGE if borrow_orange(info.get("borrow")) else T["dot"]
     prims = [("rr", x, y, w, h, r, T["glass"]), ("ring", x, y, w, h, r, T["line"], 1.0)]
     bs, ba = breath(t, ui.get("rest"))
     a0 = max(0.0, 1 - 2.5 * k)
@@ -945,7 +956,7 @@ def scene(k, t, theme, measure, info, hover=False, ui=None):
             px_, py_ = bx + BORDER, y + TB_H
             if k > 0.85:
                 prims.append(("img", px_, py_, pw_, ph_, PIC_R))
-                mc = ORANGE if info.get("borrow") else T["dot"]
+                mc = ORANGE if borrow_orange(info.get("borrow")) else T["dot"]
                 for fx, fy, age in pic.get("marks") or []:            # 点击波纹
                     kk = age / RING_S
                     if 0 <= kk <= 1:
@@ -1153,7 +1164,7 @@ def island(k, tm, theme, measure, a, now, hover=False, ui=None):
     dark = theme == "dark"
     sub = 0.72 if dark else 0.6
     lead, rest = a[0], a[1:]
-    col = lambda t_: ORANGE if t_.get("borrow") else (t_.get("color") or T["dot"])   # noqa: E731   卡住不靠红色,靠文字说(同 Mac);圆点用任务光标色
+    col = lambda t_: ORANGE if borrow_orange(t_.get("borrow")) else (t_.get("color") or T["dot"])   # noqa: E731   卡住不靠红色,靠文字说(同 Mac);圆点用任务光标色
     notes = []
     if lead.get("borrow"):
         notes.append(tr(BORROW_TEXT.get(lead["borrow"], BORROW_TEXT["mouse"])[1]))
@@ -1997,13 +2008,22 @@ def serve():
                 st["info"] = t_
             if not st["shown"]:
                 st["open"], st["a_from"], st["a_t0"] = False, 0.0, -9.0
-            st["borrow"] = m[2] if len(m) > 2 and m[2] in BORROW_TEXT else "mouse"
-            t_["borrow_kind"], t_["borrow_until"], t_["last"] = st["borrow"], now + BORROW_HOLD_S, now   # 岛上借鼠标的那个排第一
-            st["borrow_until"] = st["last_msg"] = now
-            st["borrow_until"] += BORROW_HOLD_S
+            kind_ = m[2] if len(m) > 2 and m[2] in BORROW_TEXT else "mouse"
+            t_["last"] = now
+            if not borrow_keep(t_.get("borrow_kind"), now < t_.get("borrow_until", 0), kind_):
+                t_["borrow_kind"], t_["borrow_until"] = kind_, now + BORROW_HOLD_S   # 岛上借鼠标的那个排第一
+            st["last_msg"] = now
+            if borrow_keep(st["borrow"], True, kind_):
+                pass                              # 正借着鼠标 / 键盘时来一条借前台:那句、橙色、不接鼠标、光圈都照旧,到点才收
+            else:
+                st["borrow"] = kind_
+                st["borrow_until"] = now + BORROW_HOLD_S
+                if borrow_orange(kind_):
+                    through(hwnd, True)
+                    glow_on("real", BORROW_HOLD_S)
+                else:                             # 借前台:没碰用户的鼠标键盘 → 不变橙、浮标照常能点;光圈照后台那档(「一直亮」才亮)
+                    glow_on("bg", BORROW_HOLD_S)
             show(hwnd, True)
-            through(hwnd, True)
-            glow_on("real", BORROW_HOLD_S)
             if not st["open"]:
                 st["borrow_auto"] = True
                 toggle(True)
