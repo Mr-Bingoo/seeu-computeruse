@@ -803,7 +803,10 @@ _FW_ANY = (r"pass(?:word|wd|code|phrase|key)|pwd|oauth|verif|captcha|checkout|bi
 _FRAME_WORDS = "(?:^|[^a-z])(?:" + _FW_WORD + ")(?![a-z])|(?:^|[^a-z/])pin(?![a-z/])|" + _FW_ANY
 SECRET_FRAME = "别的网站嵌进来的密码 / 支付框(里面看不清)"
 SECRET_DEEP = "嵌套太深、看不清是什么的框"
-_SECRET_JS = ("(function(){var W=/" + _FRAME_WORDS + "/i,e=document.activeElement,n=0;"
+# 主页面里的框也按文字认(验证码、卡号、新密码…),原来只认 type=password 和 autocomplete,不带编号打字 / 按键时漏。
+# 🔴 照抄 web/extension/background.js 的 secretKind(),改那边要一起改这里(tests/offline/five_fix_1222_test.py 盯着一字不差)
+_KIND_JS = r'''const secretKind = el => { if (el.tagName !== "INPUT") return ""; const ac = (el.getAttribute("autocomplete") || "").toLowerCase(); if (/(^|\s)cc-/.test(ac)) return "银行卡框"; if (/new-password/.test(ac)) return "新密码框"; if (/one-time-code/.test(ac)) return "验证码框"; if (/^(button|submit|reset|checkbox|radio|hidden|file|image|range|color|search)$/.test(el.type)) return ""; const t = [el.getAttribute("aria-label"), el.getAttribute("placeholder"), el.name, el.id, el.title, ...[...(el.labels || [])].map(l => l.textContent)].filter(Boolean).join(" "); if (/新密码|确认密码|重复密码|再次输入密码|new[ _-]?pass(word)?|confirm[ _-]?pass(word)?|re-?type[ _-]?pass(word)?|repeat[ _-]?pass(word)?/i.test(t)) return "新密码框"; if (/验证码|校验码|动态码|动态密码|短信码|一次性密码|captcha|verif(y|ication)[ _-]?code|sms[ _-]?code|one[ _-]?time[ _-]?(code|pass)|security[ _-]?code|auth(entication)?[ _-]?code|\b2fa\b|two[ _-]?factor|vcode|checkcode/i.test(t) || /(^|[^A-Za-z])otp(?![a-z])|Otp(?![a-z])|(^|[^A-Z])OTP(?![A-Z])/.test(t)) return "验证码框"; if (/银行卡号?|信用卡号?|储蓄卡号?|借记卡号?|持卡人|安全码|card[ _-]?(number|num|no)\b|credit[ _-]?card|debit[ _-]?card|cc[ _-]?(num|number)\b|\bcvv2?\b|\bcvc2?\b|\bcsc\b|card[ _-]?(expir|security)/i.test(t)) return "银行卡框"; if (el.type === "password" || /current-password/.test(ac) || /密码|口令|pass(word|code|phrase)|\bpin[ _-]?(code|码)|pin码/i.test(t) || /(^|[^A-Za-z])pwd(?![a-z])|Pwd(?![a-z])|(^|[^A-Z])PWD(?![A-Z])/.test(t)) return "密码框"; return ""; };'''
+_SECRET_JS = ("(function(){" + _KIND_JS + "var W=/" + _FRAME_WORDS + "/i,e=document.activeElement,n=0;"
               "while(e){"
               "if(n++>40)return '" + SECRET_DEEP + "';"
               "if(e.shadowRoot&&e.shadowRoot.activeElement){e=e.shadowRoot.activeElement;continue;}"
@@ -819,7 +822,7 @@ _SECRET_JS = ("(function(){var W=/" + _FRAME_WORDS + "/i,e=document.activeElemen
               "if(!e)return '';var t=(e.type||'').toLowerCase(),"
               "a=(e.getAttribute&&e.getAttribute('autocomplete')||'').toLowerCase();"
               "if(t==='password')return '密码框';if(a.indexOf('one-time-code')>=0)return '验证码框';"
-              "if(a.indexOf('cc-')===0)return '银行卡框';return ''})()")
+              "if(a.indexOf('cc-')===0)return '银行卡框';return secretKind(e)})()")
 
 
 def _chrome_guard(h, s, enters=True):

@@ -275,6 +275,12 @@ def open_app(app, wait_s=15):
         time.sleep(0.3)
         fa = ig.frontmost_app()
         if fa and front and fa["pid"] == pid and front["pid"] != pid:
+            if not stole:                      # 它自己跳到了前面 → 悬浮标说一声(切回之前)
+                try:
+                    from seeu import act as _act
+                    _act.jump_notice(str(ra.localizedName()))
+                except Exception:   # noqa: BLE001
+                    pass
             stole = True
             from AppKit import NSRunningApplication
             r0 = NSRunningApplication.runningApplicationWithProcessIdentifier_(front["pid"])

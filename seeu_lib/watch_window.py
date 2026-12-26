@@ -228,8 +228,9 @@ def show(window_id, mode="bg", who=None):
     who = 项目名(不传读环境变量 SEEU_PROJECT):悬浮窗顶上写「项目名 · iPhone Mirroring」,窄了只写项目名。"""
     ensure_serve()
     w = who_name(who)
-    # mode = keyboard(借真键盘,前台打字)→ 跟借鼠标一样变橙、弹开,字写「正在用你的键盘」
-    m = "realkb" if mode == "keyboard" else ("real" if mode == "real" else "bg")
+    # mode = keyboard(借真键盘,前台打字)→ 跟借鼠标一样变橙、弹开,字写「正在借用你的系统键盘」
+    # mode = front(SeeU 的动作让目标程序跑到了前面)/ desk(连带把人切到它所在的桌面)→ 同样变橙、弹开,字不同
+    m = {"keyboard": "realkb", "real": "real", "front": "realfront", "desk": "realdesk"}.get(mode, "bg")
     send("show", int(window_id), m, *([w] if w else []))
 
 
@@ -641,17 +642,21 @@ def serve():
 
     def card_info():
         """文字卡的内容:dict(app, step, stuck?)。镜像没有步骤信息,按最近一次点击标记写「正在点击」/「等下一步」。"""
+        if (st.get("borrow_auto") or borrowing()) and st.get("borrow_kind") in ("front", "desk"):   # 切前台 / 切桌面
+            return dict(app=(st.get("browser") or {}).get("app") or st.get("title") or "SeeU", step="__borrow__",
+                        line=(tr("card.desk", "可能切到应用所在桌面") if st.get("borrow_kind") == "desk"
+                              else tr("card.front", "正在把应用切到最前面")))
         if (st.get("borrow_auto") or borrowing()) and st.get("borrow_kind") == "keyboard":   # 借真键盘
             return dict(app=(st.get("browser") or {}).get("app") or st.get("title") or "SeeU",
-                        step="__borrow__", line=tr("card.borrow_kb", "正在用你的键盘"))
-        if st.get("borrow_auto") or borrowing():     # 借鼠标(自动弹开;展开着也写):「正在用你的鼠标」+「别动鼠标」
+                        step="__borrow__", line=tr("card.borrow_kb", "正在借用你的系统键盘"))
+        if st.get("borrow_auto") or borrowing():     # 借鼠标(自动弹开;展开着也写):「正在借用你的系统鼠标」+「请别动鼠标」
             lm = st.get("last_mark")
             # 借鼠标在空白处拖动解卡(没发点击标记),卡片却写了十几秒前后台点的「取消」→ 只认 ACTIVE_S 内的点击
             x, on = near_label() if lm is not None and time.time() - lm[1] < ACTIVE_S else ("", False)
             return dict(app=(st.get("browser") or {}).get("app") or st.get("title") or "SeeU",
-                        step="__borrow__", line=((tr("card.borrow_on", "正在用你的鼠标(点「{x}」)", x=x) if on
-                                                  else tr("card.borrow_at", "正在用你的鼠标(点「{x}」附近)", x=x)) if x
-                                                 else tr("card.borrow", "正在用你的鼠标")))
+                        step="__borrow__", line=((tr("card.borrow_on", "正在借用你的系统鼠标(点「{x}」)", x=x) if on
+                                                  else tr("card.borrow_at", "正在借用你的系统鼠标(点「{x}」附近)", x=x)) if x
+                                                 else tr("card.borrow", "正在借用你的系统鼠标")))
         if in_browser():
             b = st["browser"]
             wa = why_act(b.get("app"))
@@ -712,7 +717,7 @@ def serve():
 
     def borrowing():
         """正在借系统鼠标(收到 show … real,BORROW_HOLD_S 内)。悬浮窗已展开成卡片时借鼠标没提示、写「等下一步」
-        → 不管收着 / 展开卡片 / 看画面,借鼠标时都写「正在用你的鼠标」。"""
+        → 不管收着 / 展开卡片 / 看画面,借鼠标时都写「正在借用你的系统鼠标」。"""
         return st.get("mode") == "real" and time.time() < st.get("borrow_until", 0)
 
     def card_sig():
@@ -727,8 +732,9 @@ def serve():
         b = st.get("browser") or {}
         out = []
         if st.get("borrow_auto") or borrowing():
-            out.append(tr("card.borrow_kb_note", "别碰键盘,几秒后还你") if st.get("borrow_kind") == "keyboard"
-                       else tr("card.borrow_note", "别动鼠标,几秒后还你"))
+            out.append(tr("card.front_note", "请稍等一会,做完就还原") if st.get("borrow_kind") in ("front", "desk")
+                       else tr("card.borrow_kb_note", "请别碰键盘,几秒后还你") if st.get("borrow_kind") == "keyboard"
+                       else tr("card.borrow_note", "请别动鼠标,几秒后还你"))
             return out
         if b.get("hidden"):
             out.append(tr("card.hidden_note", "{app} 在后台隐身干活,别点开它", app=b.get("app") or tr("browser", "浏览器")))   # 兜底名也跟语言
@@ -1495,7 +1501,9 @@ def serve():
         r_ = 4.5 if st["isee"] else r                # I See 开着:点小一圈,外面套个圈(drawRect 画)
         dot.setFrame_(Quartz.CGRectMake(17 - r_, mid - r_, 2 * r_, 2 * r_))
         dot.setCornerRadius_(r_)
-        breathe(dot)
+        if st.get("breath_on", True):                # 多留的那一会儿圆点不动(见 breath_update)
+            breathe(dot)
+        capL["dot"] = dot
         cap_root.addSublayer_(dot)
         nw = max(CAP_W, int(31 + text_w(label, 15, True) + 14 + 0.5), int(st.get("nt_w") or 0))
         if nw != cap_w():
@@ -1915,7 +1923,7 @@ def serve():
             pw_, ph_ = w - 2 * BORDER, h - TB_H - BORDER
             why_n = 0 if ph_ < 160 else (1 if pw_ < 200 or pw_ > ph_ else 2)    # 画面太矮不写;窄或横屏 1 行;否则 2 行
             if not in_browser() and borrowing():      # 看画面时借鼠标也写清楚
-                line = card_info().get("line") or tr("card.borrow", "正在用你的鼠标")
+                line = card_info().get("line") or tr("card.borrow", "正在借用你的系统鼠标")
             elif not in_browser():
                 # 镜像画面平时不压字;AI 任务有原因、正在动手时才压「正在…」+ 原因
                 ci = card_info()
@@ -2020,6 +2028,22 @@ def serve():
                 if l is not None:
                     l.setOpacity_(1.0 if on else 0.0)
             Quartz.CATransaction.commit()
+
+    def breath_update(doing):
+        """悬浮标的圆点:在做事才呼吸;任务结束后多留的那一会儿(linger)不动。
+        呼吸 = 在做事(跟屏幕四周的光圈对应);原来一加上就不停,多留的 1 分钟里看着像还在干活。"""
+        doing = bool(doing)
+        if doing == st.get("breath_on", True):
+            return
+        st["breath_on"] = doing
+        dot = capL.get("dot")
+        if dot is None:
+            return
+        if doing:
+            breathe(dot)
+        else:
+            dot.removeAnimationForKey_("breathe")
+            dot.setOpacity_(1.0)
 
     def big_frame():
         f = _read_state().get("frame")
@@ -3162,8 +3186,9 @@ def serve():
                     except ValueError:
                         continue                         # 窗口号不是数:丢掉这条
                     mode = msg[2] if len(msg) >= 3 else "bg"
-                    st["borrow_kind"] = "keyboard" if mode == "realkb" else ("mouse" if mode == "real" else st.get("borrow_kind", "mouse"))
-                    if mode == "realkb":                   # 借真键盘 = 借用(橙、弹开),只是字不同
+                    st["borrow_kind"] = {"realkb": "keyboard", "real": "mouse", "realfront": "front",
+                                         "realdesk": "desk"}.get(mode, st.get("borrow_kind", "mouse"))
+                    if mode in ("realkb", "realfront", "realdesk"):   # 借真键盘、切前台 / 切桌面 = 借用(橙、弹开),只是字不同
                         mode = "real"
                     st["who"] = msg[3] if len(msg) == 4 else ""
                     set_pass(now + PASS_S if mode == "real" else 0)
@@ -3332,6 +3357,7 @@ def serve():
             except Exception as e:   # noqa: BLE001
                 _log(f"新版提示出错:{e!r}")
             shim_update(now)
+            breath_update(not linger)
             if st["alpha"] > 0.01 and not st.get("morph") and is_card() and card_sig() != st.get("why_sig"):
                 place_card()                         # 原因出现 / 换了 / 没了、借鼠标开始 / 结束;加卡住 / 恢复、说明条数
             if st["hover"] and st["alpha"] > 0.01:

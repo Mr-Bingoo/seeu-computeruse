@@ -280,6 +280,7 @@ CONSOLE_CLASSES = {"ConsoleWindowClass", "CASCADIA_HOSTING_WINDOW_CLASS", "Pseud
 SYSTEM_APPS = {"consent.exe": "管理员授权框(UAC)", "credentialuibroker.exe": "凭据输入框", "logonui.exe": "登录界面",
                "regedit.exe": "注册表编辑器", "mmc.exe": "管理控制台", "taskmgr.exe": "任务管理器",
                "sechealthui.exe": "Windows 安全中心", "securityhealthhost.exe": "Windows 安全中心",
+               "chxsmartscreen.exe": "Windows SmartScreen", "smartscreen.exe": "Windows SmartScreen",
                "lockapp.exe": "锁屏", "useraccountcontrolsettings.exe": "UAC 设置"}
 PASSWORD_APPS = {"1password.exe": "1Password", "bitwarden.exe": "Bitwarden", "keepass.exe": "KeePass", "keepassxc.exe": "KeePassXC",
                  "dashlane.exe": "Dashlane", "lastpass.exe": "LastPass", "enpass.exe": "Enpass", "keeperpasswordmanager.exe": "Keeper",
@@ -406,6 +407,21 @@ def launcher_name(win):
     return LAUNCHER_CLASSES.get(win.get("class") or "")
 
 
+# Win11 真机查出原来都放行:两种系统对话框,按标题认(窗口类 #32770;哪个程序弹的不一定,安全警告是谁打开文件谁弹)
+SYSTEM_DIALOGS = [
+    (re.compile(r"^\s*(关闭|關閉)\s*Windows\s*$|^\s*Shut Down Windows\s*$", re.I), "关机 / 重启 / 注销的对话框"),
+    (re.compile(r"^\s*(打开文件|開啟檔案|打開檔案)\s*[-–—]\s*安全(性)?警告\s*$|^\s*Open File\s*[-–—]\s*Security Warning\s*$", re.I),
+     "系统问要不要运行 / 打开这个文件的安全警告"),
+]
+
+
+def system_dialog(win):
+    """是「关闭 Windows」或「打开文件 - 安全警告」就返回它是什么,不是返回 None。"""
+    if win.get("class") != "#32770":
+        return None
+    return next((what for rx, what in SYSTEM_DIALOGS if rx.search(win.get("title") or "")), None)
+
+
 def why_not(win, look=False):
     """win = window.info() 的结果。不能碰返回原因,能碰返回 None。look=True = 只是看画面(启动器能看不能动)。"""
     e = (win.get("exe") or "").lower()
@@ -415,12 +431,17 @@ def why_not(win, look=False):
         return "读不出这个窗口属于哪个程序(多半是系统或管理员程序),认不出是什么"
     if win.get("class") in ("SeeUFloat", "SeeUGlow"):   # SeeU 自己的浮标、光圈不碰(浮标上有只能用户亲手点的 I See 按钮)
         return "这是 SeeU 自己的浮标,上面的按钮只能用户亲手点"
+    if win.get("class") in ("SeeUToast", "SeeUCursor"):   # 提示条是写给用户看的,AI 点掉用户就看不到了;代理鼠标同理
+        return "这是 SeeU 自己的提示条,只能用户亲手点"
     if e in TERMINALS:
         return f"「{TERMINALS[e]}」是命令行程序,能直接运行任何命令"
     if win.get("class") in CONSOLE_CLASSES:     # WSL 发行版、商店版 Python 这类,程序名不在名单里,窗口类是命令行窗口
         return "这是命令行窗口,能直接运行任何命令"
     if e in SYSTEM_APPS:
         return f"「{SYSTEM_APPS[e]}」是系统权限相关的界面"
+    d = system_dialog(win)
+    if d:
+        return f"这是{d}"
     if e in SEARCH_APPS:
         return f"「{SEARCH_APPS[e]}」里打程序名回车就能直接启动程序"
     if e in PASSWORD_APPS:
@@ -554,7 +575,11 @@ def locked():
         if err != ERROR_ACCESS_DENIED:
             return False
         return judge_denied(_wts_locked(), _uac_up())
-    return bool(name) and name.lower() != "default"
+    if name and name.lower() != "default":
+        return True
+    # Win11 虚拟机真锁屏量到:停在锁屏封面(时钟那一页)时,接收输入的桌面还是 Default,只看上面那条会当没锁
+    # → 系统明说会话锁着就算锁着;问不出来(None)照旧当没锁
+    return _wts_locked() is True
 
 
 def check_unlocked():
@@ -605,6 +630,55 @@ def is_network_path(t):
         except Exception:   # noqa: BLE001
             return False
     return False
+
+
+# ---------------------------------------------------------------- 资源管理器里选中程序 / 脚本后按回车
+# 「拦程序和脚本」;文档、文件夹照常。看真实文件名的后缀(界面上常藏着后缀,不能看显示的名字)
+RUN_EXT = {"exe", "com", "scr", "pif", "cpl", "msc", "bat", "cmd", "ps1", "psm1", "psc1", "vbs", "vbe", "js", "jse", "wsf", "wsh", "ws",
+           "hta", "msi", "msp", "msix", "msixbundle", "appx", "appxbundle", "appinstaller", "application", "appref-ms", "gadget",
+           "reg", "inf", "scf", "pyc", "pyo", "msu", "chm", "rdp", "wsb", "settingcontent-ms", "diagcab", "diagpkg", "wsc", "sct",
+           "vsto", "xll", "xbap", "apk", "website", "theme", "themepack", "deskthemepack", "jar", "jnlp", "py", "pyw", "pyz", "pyzw", "rb", "pl", "sh", "ahk", "au3", "a3x"}
+RUN_FILE = "资源管理器里选中的是程序或脚本,按回车会直接运行它,SeeU 不按(这一步请你自己来)"
+DROP_RUN = "拖到程序、脚本或认不出是什么的图标上松手,可能会运行它,SeeU 不拖(这一步请你自己来)"
+RUN_FILE_UNKNOWN = "资源管理器里读不出选中的是什么文件,按回车可能会运行程序,SeeU 不按(这一步请你自己来)"
+
+
+RUN_MENU_ITEM = "资源管理器里选中的是程序或脚本,点「{name}」会运行它,SeeU 不点(这一步请你自己来)"
+RUN_MENU_KEY = "资源管理器的菜单开着、选中的是程序或脚本,按这个键可能会运行它,SeeU 不按(先按 Esc 关掉菜单;要运行请你自己来)"
+# 右键菜单、工具栏里会把选中的文件打开 / 运行的项(只在选中的是程序或脚本时才拦;「打开文件所在的位置」不算)
+OPEN_ITEM = re.compile(r"打开|開啟|运行|執行|安装|安裝|合并|合併|启动|啟動|\b(open|run|install|merge|launch)\b", re.I)
+OPEN_ITEM_OK = re.compile(r"所在的?位置|file location|containing folder", re.I)
+
+
+# 选中的是程序时,这几项也会跑它(.scr 的「测试」「配置」、.msi 的「修复」「卸载」)
+OPEN_ITEM_EXTRA = re.compile(r"^(测试|測試|配置|設定|修复|修復|卸载|解除安裝|test|configure|repair|uninstall)\s*(\(.\))?$", re.I)
+
+
+def opens_item(name):
+    n = str(name or "").replace("\u200b", "").strip()
+    if OPEN_ITEM_EXTRA.search(n):
+        return True
+    return bool(OPEN_ITEM.search(n)) and not OPEN_ITEM_OK.search(n)
+
+
+def runs_program(path, is_folder=False, target=None):
+    """打开这个文件是不是等于运行程序 / 脚本。快捷方式看它指着谁(target:路径;读不出 = 当程序)。"""
+    if is_folder:
+        return False
+    if not re.match(r"[A-Za-z]:[\\/]|\\\\", str(path or "").strip()):       # 没有真实路径的(「应用程序」文件夹里的 App、控制面板的项):打开就是启动它
+        return True
+    name = re.split(r"[\\/]", str(path or ""))[-1].rstrip(" .").lower()
+    ext = name.rsplit(".", 1)[-1] if "." in name else ""
+    if ext == "lnk":
+        t = str(target or "").strip()
+        if not t or t.lower().endswith(".lnk"):
+            return True
+        return runs_program(t)
+    if ext == "url":            # 网址快捷方式:指着网页放行,指着本机文件 / 别的程序的协议当程序
+        return not re.match(r"https?://", str(target or "").strip(), re.I)
+    # PATHEXT 里系统自己加的(装了 Python、Ruby 会多几个)也算
+    extra = {x.strip(". ").lower() for x in os.environ.get("PATHEXT", "").split(";")} - {""}
+    return ext in RUN_EXT or ext in extra
 
 
 def check_address_text(text):

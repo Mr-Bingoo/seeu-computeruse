@@ -19,6 +19,7 @@ mac_input.py —— 对着某个 Mac 窗口发真实鼠标/键盘事件的底层
 命令行(只读):python3 -m seeu_lib.mac_input geo <应用名> | front
 """
 import json
+import os
 import subprocess
 import sys
 import time
@@ -27,6 +28,19 @@ PARK_XY = (60, 60)            # 点完把光标甩到这里
 TRIGGER_SYNC_MAX_ROUNDS = 8   # 硬上限
 OSA_TIMEOUT_S = 5             # 每次 osascript 的硬上限(原来没有,目标 App / System Events 卡住就一直等)
 KEY_FRONT_WAIT_S = 1.5        # key_cmd 激活后等前台真变成 owner 的上限
+
+
+def dry_run(what=None):
+    """试运行总开关:环境变量 SEEU_INPUT_DRYRUN=1时返回 True。
+    每次调用现读环境变量。开着时本模块所有会动桌面的函数(合成鼠标 / 滚轮事件、激活应用、按 ⌘ 键、
+    触发剪贴板同步)只打印一行、不发事件;给离线测试兜底用:漏了替身也不会真点到桌面。
+    没开时各函数的行为和返回值不变。what 不为空且开关开着时顺手往 stderr 打印「[试运行] what」。"""
+    v = os.environ.get("SEEU_INPUT_DRYRUN")
+    if v != "1":
+        return False
+    if what:
+        print(f"[试运行] {what}", file=sys.stderr, flush=True)   # 走 stderr:stdout 可能是调用方跟别的进程说话的通道
+    return True
 
 
 def _osa(script, timeout=OSA_TIMEOUT_S):
@@ -135,6 +149,8 @@ def activate(owner, wait_front_s=0):
     (用户点过别的窗口后只发 activate 不核实,第一下点击只把窗口叫到前台,没传进手机)。"""
     if same_app(frontmost_name(), owner):
         return True
+    if dry_run(f"激活「{owner}」(没做)"):
+        return False if wait_front_s else None
     _osa(f'tell application "{owner}" to activate')     # 带超时(原 subprocess.run 不限时)
     time.sleep(0.35)                 # 原 random.uniform(0.25, 0.45),SeeU 换固定值(不加随机,取中间值)
     if not wait_front_s:
@@ -158,6 +174,8 @@ def key_cmd(owner, key, front_wait_s=KEY_FRONT_WAIT_S, strict=False):
         if strict:
             raise RuntimeError(f"⌘{key} 没按:{why}")
         return False
+    if dry_run(f"对「{owner}」按 ⌘{key}(没做)"):
+        return fail("试运行")
     if not activate(owner, wait_front_s=max(front_wait_s or 0, 0.2)):     # 传 0 时 activate 回 None,至少等 0.2 秒核一次
         return fail(f"前台没切到「{owner}」(现在是「{frontmost_name()}」)")
     front = frontmost_name()
@@ -175,6 +193,8 @@ def trigger_paste_sync(owner, away="Finder"):
     """"失焦→重新激活 owner"连续成功两次,让 Mac→手机/模拟器的剪贴板同步真正发生。返回 True/False,有硬上限。
     🔴 同步是靠焦点切换事件触发的,不是靠等时间(把 sleep 拉到 6 秒也没用);一次往往读到上一份剪贴板,
     要连续两次成功的切换才稳。away:临时切去的应用。"""
+    if dry_run(f"切到「{away}」再切回「{owner}」触发剪贴板同步(没做)"):
+        return False
     ok_rounds = 0
     for i in range(TRIGGER_SYNC_MAX_ROUNDS):
         slow = i >= 4   # 前几轮抢输就放宽等待,不是无限加长
@@ -203,6 +223,9 @@ def px_to_pt(px, py, g, scale):
 # iPhone 镜像只吃 Quartz 合成的 CGEvent:cliclick 只收整数坐标,按住时发的是 mouseMoved,拖动/手势都失败。
 
 def post(etype, x, y):
+    if dry_run():          # 没开时下面这行不执行(连提示文字都不拼)
+        dry_run(f"鼠标事件 {etype} @ ({float(x):.0f},{float(y):.0f})(没发)")
+        return
     import Quartz
     Quartz.CGEventPost(Quartz.kCGHIDEventTap,
                        Quartz.CGEventCreateMouseEvent(None, etype, (float(x), float(y)), Quartz.kCGMouseButtonLeft))
@@ -214,14 +237,63 @@ def park(xy=PARK_XY):
     post(Quartz.kCGEventMouseMoved, *xy)
 
 
+class _Held(object):
+    """左键按下期间的保险:中途出错、被 Ctrl+C、被 SIGTERM 结束,都补发一次抬起,免得左键卡在按下状态。
+    SIGTERM 只在主线程、且调用方没装自己的处理函数时接管;补抬起后照原样结束进程。kill -9 拦不了。"""
+
+    def __init__(self, x, y):
+        self.xy = (x, y)
+        self.down = False
+        self._old = None
+
+    def _up(self):
+        if self.down:
+            self.down = False
+            import Quartz
+            try:
+                post(Quartz.kCGEventLeftMouseUp, *self.xy)
+            except Exception:
+                pass
+
+    def _on_term(self, signum, frame):
+        import signal
+        self._up()
+        signal.signal(signum, signal.SIG_DFL)
+        os.kill(os.getpid(), signum)
+
+    def __enter__(self):
+        import signal
+        import threading
+        try:
+            if (threading.current_thread() is threading.main_thread()
+                    and signal.getsignal(signal.SIGTERM) == signal.SIG_DFL):
+                self._old = signal.signal(signal.SIGTERM, self._on_term)
+        except Exception:
+            self._old = None
+        return self
+
+    def __exit__(self, et, ev, tb):
+        self._up()                       # 正常走完时 down 已是 False,这里什么都不发
+        if self._old is not None:
+            import signal
+            try:
+                signal.signal(signal.SIGTERM, self._old)
+            except Exception:
+                pass
+        return False
+
+
 def qtap(x, y, settle=0.12, hold=0.05):
     """桌面点 (x,y) 点一下再 park。瞬时点击镜像会吞,要 down → 停 ~50ms → up。"""
     import Quartz
     post(Quartz.kCGEventMouseMoved, x, y)
     time.sleep(settle)
-    post(Quartz.kCGEventLeftMouseDown, x, y)
-    time.sleep(hold)
-    post(Quartz.kCGEventLeftMouseUp, x, y)
+    with _Held(x, y) as h:
+        h.down = True          # 先记再发:发完「按下」到记下之间被打断也会补抬起(多补一次抬起无害)
+        post(Quartz.kCGEventLeftMouseDown, x, y)
+        time.sleep(hold)
+        post(Quartz.kCGEventLeftMouseUp, x, y)
+        h.down = False
     park()
 
 
@@ -232,32 +304,40 @@ def qdrag(pts_pt, hold_ms=0, step_ms=280):
     x0, y0 = pts_pt[0]
     post(Quartz.kCGEventMouseMoved, x0, y0)
     time.sleep(0.2)
-    post(Quartz.kCGEventLeftMouseDown, x0, y0)
-    if hold_ms:
-        time.sleep(hold_ms / 1000.0)
-        for _ in range(3):
-            post(Quartz.kCGEventLeftMouseDragged, x0, y0)
-            time.sleep(0.05)
-    cx, cy = x0, y0
-    for (nx, ny) in pts_pt[1:]:
-        dist = max(abs(nx - cx), abs(ny - cy), 1)
-        frames = max(6, int(dist / 12))
-        for i in range(1, frames + 1):
-            t = i / frames
-            post(Quartz.kCGEventLeftMouseDragged, cx + (nx - cx) * t, cy + (ny - cy) * t)
-            time.sleep((step_ms / 1000.0) / frames)
+    with _Held(x0, y0) as h:
+        h.down = True          # 先记再发,同 qtap
+        post(Quartz.kCGEventLeftMouseDown, x0, y0)
         if hold_ms:
-            for _ in range(2):
-                post(Quartz.kCGEventLeftMouseDragged, nx, ny)
-                time.sleep(0.06)
-        cx, cy = nx, ny
-    time.sleep(0.08)
-    post(Quartz.kCGEventLeftMouseUp, cx, cy)
+            time.sleep(hold_ms / 1000.0)
+            for _ in range(3):
+                post(Quartz.kCGEventLeftMouseDragged, x0, y0)
+                time.sleep(0.05)
+        cx, cy = x0, y0
+        for (nx, ny) in pts_pt[1:]:
+            dist = max(abs(nx - cx), abs(ny - cy), 1)
+            frames = max(6, int(dist / 12))
+            for i in range(1, frames + 1):
+                t = i / frames
+                h.xy = (cx + (nx - cx) * t, cy + (ny - cy) * t)
+                post(Quartz.kCGEventLeftMouseDragged, *h.xy)
+                time.sleep((step_ms / 1000.0) / frames)
+            if hold_ms:
+                for _ in range(2):
+                    post(Quartz.kCGEventLeftMouseDragged, nx, ny)
+                    time.sleep(0.06)
+            cx, cy = nx, ny
+            h.xy = (cx, cy)
+        time.sleep(0.08)
+        post(Quartz.kCGEventLeftMouseUp, cx, cy)
+        h.down = False
     park()
 
 
 def post_scroll(dy_pt, dx_pt=0):
     """在光标当前位置发一次像素单位的滚轮事件。"""
+    if dry_run():
+        dry_run(f"滚轮 dy={dy_pt} dx={dx_pt}(没发)")
+        return
     import Quartz
     ev = Quartz.CGEventCreateScrollWheelEvent(None, Quartz.kCGScrollEventUnitPixel, 2, int(dy_pt), int(dx_pt))
     Quartz.CGEventPost(Quartz.kCGHIDEventTap, ev)

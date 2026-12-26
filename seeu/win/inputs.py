@@ -31,19 +31,70 @@ def _lp(x, y):
     return (y & 0xFFFF) << 16 | (x & 0xFFFF)
 
 
+KEYS_LOCK_WAIT = 5.0      # 等别的任务按完组合键的上限(一次组合键最多占约 0.6 秒)
+
+
+class KeysBusy(RuntimeError):
+    """按键锁等满上限还没轮到:一个键都没发。调用方报 busy、不换下一档(换成借前台 / 借真鼠标就会插进别人做到一半的操作)。"""
+
+
+KEYS_BUSY = "别的 SeeU 任务正在往这个程序按组合键或拖动,没轮到,这次没做"
+
+
+class keys_lock:
+    """同一个目标线程上,「按着 Ctrl / Shift / Alt 的那 0.5 秒」不许别的 SeeU 任务插进来。
+    键盘状态是按线程共用的,Chrome、VS Code、资源管理器好几个窗口同一个线程;多任务的排队是按窗口分的,管不到
+    (Win11 真机:任务 A 在一个窗口按 Ctrl+A,任务 B 往另一个窗口按的回车 4 次里 4 次变成 Ctrl+回车)。
+    用系统的命名互斥量(跨进程;占着的进程死了系统自动放),同一线程里可以套着拿。
+    拿不到锁这个东西本身(系统不给)= 照旧直接做;等满 KEYS_LOCK_WAIT 还没轮到 = 抛错、什么都不发;
+    must=True(鼠标键已经按下、非松开不可的那一步)= 没轮到也照做,别让鼠标键一直按着。"""
+    def __init__(self, t, must=False):
+        self.t, self.h, self.must = t, None, must
+
+    def __enter__(self):
+        try:
+            k = api.kernel32
+            tid = W.pid_tid(W.top_of(self.t))[1]
+            h = k.CreateMutexW(None, False, f"Local\\SeeU-keys-{tid}")
+            if not h:
+                return self
+            r = k.WaitForSingleObject(h, int(KEYS_LOCK_WAIT * 1000))
+        except Exception:   # noqa: BLE001
+            return self
+        if r in (0, 0x80):          # 拿到了 / 上一个占着的进程死了
+            self.h = h
+            return self
+        k.CloseHandle(h)
+        if r == 0x102 and not self.must:              # 等满了
+            raise KeysBusy(KEYS_BUSY)
+        return self
+
+    def __exit__(self, *a):
+        if self.h:
+            api.kernel32.ReleaseMutex(self.h)
+            api.kernel32.CloseHandle(self.h)
+            self.h = None
+        return False
+
+
+SETTLE = 0.03       # 不带修饰键的消息发完留一小会儿再放锁,等对方取走(晚取的话读到的就是下一个任务的 Ctrl)
+
+
 def click(top, sx, sy, right=False, double=False):
     """后台点屏幕点 (sx, sy)。返回 (收到消息的子窗口, 类名)。"""
     t, x, y = W.child_at(top, sx, sy)
     down, up, mk = (api.WM_RBUTTONDOWN, api.WM_RBUTTONUP, api.MK_RBUTTON) if right else \
         (api.WM_LBUTTONDOWN, api.WM_LBUTTONUP, api.MK_LBUTTON)
     lp = _lp(x, y)
-    u.PostMessageW(t, api.WM_MOUSEMOVE, 0, lp)
-    u.PostMessageW(t, down, mk, lp)
-    u.PostMessageW(t, up, 0, lp)
-    if double:
-        time.sleep(0.05)
-        u.PostMessageW(t, api.WM_LBUTTONDBLCLK, mk, lp)
+    with keys_lock(t):          # 别的任务正按着 Ctrl 时点下去会变成 Ctrl+点击
+        u.PostMessageW(t, api.WM_MOUSEMOVE, 0, lp)
+        u.PostMessageW(t, down, mk, lp)
         u.PostMessageW(t, up, 0, lp)
+        if double:
+            time.sleep(0.05)
+            u.PostMessageW(t, api.WM_LBUTTONDBLCLK, mk, lp)
+            u.PostMessageW(t, up, 0, lp)
+        time.sleep(SETTLE)
     return t, W.cls(t)
 
 
@@ -55,10 +106,14 @@ def long_press(top, sx, sy, ms=1000):
     ms = max(50, min(int(ms), LONG_MAX_MS))
     t, x, y = W.child_at(top, round(sx), round(sy))
     lp = _lp(x, y)
-    u.PostMessageW(t, api.WM_MOUSEMOVE, 0, lp)
-    u.PostMessageW(t, api.WM_LBUTTONDOWN, api.MK_LBUTTON, lp)
-    time.sleep(ms / 1000)
-    u.PostMessageW(t, api.WM_LBUTTONUP, 0, lp)
+    with keys_lock(t):          # 只在按下、松开那一下排队:整段占着(最长 10 秒)会把别的任务堵住
+        u.PostMessageW(t, api.WM_MOUSEMOVE, 0, lp)
+        u.PostMessageW(t, api.WM_LBUTTONDOWN, api.MK_LBUTTON, lp)
+        time.sleep(SETTLE)
+    time.sleep(max(0, ms / 1000 - SETTLE))
+    with keys_lock(t, must=True):
+        u.PostMessageW(t, api.WM_LBUTTONUP, 0, lp)
+        time.sleep(SETTLE)
     return t, W.cls(t)
 
 
@@ -70,16 +125,20 @@ def drag(top, pts, hold_ms=0, step_ms=15):
     t, x0, y0 = W.child_at(top, pts[0][0], pts[0][1])
     ox, oy = pts[0][0] - x0, pts[0][1] - y0          # 屏幕点 → 这个子窗口里的坐标
     rel = [(round(px - ox), round(py - oy)) for px, py in pts]
-    u.PostMessageW(t, api.WM_MOUSEMOVE, 0, _lp(*rel[0]))
-    u.PostMessageW(t, api.WM_LBUTTONDOWN, api.MK_LBUTTON, _lp(*rel[0]))
-    time.sleep(max(0, hold_ms) / 1000 + 0.05)
-    for (ax, ay), (bx, by) in zip(rel, rel[1:]):
+    with keys_lock(t):
+        u.PostMessageW(t, api.WM_MOUSEMOVE, 0, _lp(*rel[0]))
+        u.PostMessageW(t, api.WM_LBUTTONDOWN, api.MK_LBUTTON, _lp(*rel[0]))
+        time.sleep(SETTLE)
+    time.sleep(max(0, hold_ms) / 1000 + 0.02)
+    for (ax, ay), (bx, by) in zip(rel, rel[1:]):     # 中间移动不占锁:很长、多段的拖动会把别的任务堵到超时
         n = max(2, int(max(abs(bx - ax), abs(by - ay)) / 20))
         for i in range(1, n + 1):
             u.PostMessageW(t, api.WM_MOUSEMOVE, api.MK_LBUTTON, _lp(round(ax + (bx - ax) * i / n), round(ay + (by - ay) * i / n)))
             time.sleep(step_ms / 1000)
     time.sleep(0.05)
-    u.PostMessageW(t, api.WM_LBUTTONUP, 0, _lp(*rel[-1]))
+    with keys_lock(t, must=True):      # 松手时带着 Ctrl = 变成复制
+        u.PostMessageW(t, api.WM_LBUTTONUP, 0, _lp(*rel[-1]))
+        time.sleep(SETTLE)
     return t, W.cls(t)
 
 
@@ -154,11 +213,12 @@ def _send_char(t, code, sync=False):
       → VS Code 第一段字全丢。光排队 + 等空消息压不住记事本(40 次还乱 1 次),所以分开。
     对方挂住时最多等 1 秒就往下走(SMTO_ABORTIFHUNG),不重发(可能已经收到,重发会叠字)。"""
     out = ctypes.c_size_t(0)
-    if sync:
-        u.SendMessageTimeoutW(t, api.WM_CHAR, code, 1, 0x0002, 1000, ctypes.byref(out))
-        return
-    u.PostMessageW(t, api.WM_CHAR, code, 1)
-    u.SendMessageTimeoutW(t, 0x0000, 0, 0, 0x0002, 1000, ctypes.byref(out))      # WM_NULL
+    with keys_lock(t):
+        if sync:
+            u.SendMessageTimeoutW(t, api.WM_CHAR, code, 1, 0x0002, 1000, ctypes.byref(out))
+            return
+        u.PostMessageW(t, api.WM_CHAR, code, 1)
+        u.SendMessageTimeoutW(t, 0x0000, 0, 0, 0x0002, 1000, ctypes.byref(out))      # WM_NULL
 
 
 def _drain(t, secs=0.15):
@@ -195,8 +255,13 @@ def type_text(top, text, target=None, gap=0.01):
                 done += 1
                 continue
             b = ch.encode("utf-16-le")
-            for i in range(0, len(b), 2):
-                _send_char(t, int.from_bytes(b[i:i + 2], "little"), sync)
+            try:
+                for i in range(0, len(b), 2):
+                    _send_char(t, int.from_bytes(b[i:i + 2], "little"), sync)
+            except KeysBusy as ex:          # 打到一半没轮到:前面的字已经进去了
+                if done:
+                    raise PartlyTyped(done, len(text), str(ex)) from ex
+                raise
             done += 1
             time.sleep(gap)
     return t
@@ -254,7 +319,9 @@ def _key(top, name, mods=(), target=None):
         # Ctrl+A 变成打出 a)。🔴 同步发(SendMessage)试过,Chrome 完全不认修饰键,别再试。
         _with_mods(t, mvk, lambda: send(u.PostMessageW), hold=0.5)
     else:
-        send(u.PostMessageW)
+        with keys_lock(t):
+            send(u.PostMessageW)
+            time.sleep(SETTLE)
     return t
 
 
@@ -287,6 +354,11 @@ def _with_mods(t, mvk, fn, hold=0.15):
     import ctypes
     _, tt = W.pid_tid(W.top_of(t))
     _mods_wait(t)       # 跟用户正在用的前台窗口同线程、用户还在打字就不按,报 user_busy
+    with keys_lock(t):  # 按着的这一段,别的 SeeU 任务不往同一个线程发键
+        _hold_mods(tt, mvk, fn, hold)
+
+
+def _hold_mods(tt, mvk, fn, hold):
     me = api.kernel32.GetCurrentThreadId()
     # 🔴 线程要先有自己的消息队列才挂得上别的线程(否则每个进程第一次 Ctrl+A 都失败,后面的都成 —— 第一次挂失败了没查)。
     # PeekMessage 一下就会建队列。
@@ -342,15 +414,17 @@ def scroll(top, sx, sy, dy=0, dx=0):
                 u.PostMessageW(t, msg, code, 0)
         return "滚动条消息"
     lp = _lp(sx, sy)   # 滚轮消息的坐标是屏幕坐标
-    for amount, msg in ((dy, api.WM_MOUSEWHEEL), (dx, api.WM_MOUSEHWHEEL)):
-        if not amount:
-            continue
-        notches = max(1, round(abs(amount) / 100))
-        delta = 120 if amount > 0 else -120
-        if msg == api.WM_MOUSEHWHEEL:
-            delta = -delta          # 横向:正数 = 往右;dx 负 = 往左翻页 → 内容往右
-        for _ in range(min(notches, 50)):
-            u.PostMessageW(t, msg, (delta & 0xFFFF) << 16, lp)
+    with keys_lock(t):          # Ctrl+滚轮 = 缩放
+        for amount, msg in ((dy, api.WM_MOUSEWHEEL), (dx, api.WM_MOUSEHWHEEL)):
+            if not amount:
+                continue
+            notches = max(1, round(abs(amount) / 100))
+            delta = 120 if amount > 0 else -120
+            if msg == api.WM_MOUSEHWHEEL:
+                delta = -delta          # 横向:正数 = 往右;dx 负 = 往左翻页 → 内容往右
+            for _ in range(min(notches, 50)):
+                u.PostMessageW(t, msg, (delta & 0xFFFF) << 16, lp)
+        time.sleep(SETTLE)
     return "滚轮消息"
 
 

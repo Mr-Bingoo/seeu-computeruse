@@ -13,6 +13,7 @@ wait.py —— "等到某个画面状态出现"的通用工具,全部自带硬�
     wait.wait_template(shoot, "tpl/close_x.png", thr=0.85)       # 返回 {hit:(x,y,score), png}
     wait.wait_stable(shoot, timeout=6)                            # 画面不再变化,返回最后一张图
     wait.wait_until(lambda: 某个检查(), timeout=10, what="xx")    # 通用版
+    wait.near("确定并继续", "碓定并继续")                          # True:容许读错一个字(find_text / wait_text 传 miss=1)
     r = wait.act_and_verify(shoot, lambda: 点击(), box=(0,60,w,h))  # 做动作并核实有没有反应
     if r["outcome"] == "ineffective": ...                           # 没反应:重试/换办法/交给 LLM
 
@@ -52,14 +53,45 @@ def _as_list(needles):
     return [needles] if isinstance(needles, str) else list(needles)
 
 
-def find_text(entries, needles, exclude=None):
-    """OCR 结果里第一条包含任一 needle(且不含 exclude 里任何一个)的条目,没有返回 None。"""
+def near(needle, text, miss=1):
+    """text 里有没有「跟 needle 最多差 miss 个字」的一段(认字读错一两个字时用)。
+    差一个字 = 错一个 / 少一个 / 多一个(编辑距离)。为了不乱认:
+      - needle 不到 3 个字时不容错(只认原样);
+      - 对上的字至少 2 个、且不少于一半(4 个字最多差 2,3 个字最多差 1)。
+    例:near("确定并继续", "碓定并继续") 是 True;near("取消", "取俏") 是 False(两个字的不容错)。
+    🔴 不可逆动作前的判断(确认 / 取消 / 发送 / 删除…)别用容错:宁可认不出停手,不可认错。"""
+    if needle in text:
+        return True
+    n = len(needle)
+    if not miss or n < 3:
+        return False
+    miss = min(miss, n - max(2, (n + 1) // 2))
+    if miss <= 0:
+        return False
+    for ln in range(max(1, n - miss), n + miss + 1):
+        for i in range(0, len(text) - ln + 1):
+            w = text[i:i + ln]
+            prev = list(range(len(w) + 1))          # 编辑距离(一行滚动)
+            for a, ca in enumerate(needle, 1):
+                cur = [a]
+                for b, cb in enumerate(w, 1):
+                    cur.append(min(prev[b] + 1, cur[b - 1] + 1, prev[b - 1] + (ca != cb)))
+                prev = cur
+            if prev[-1] <= miss:
+                return True
+    return False
+
+
+def find_text(entries, needles, exclude=None, miss=0):
+    """OCR 结果里第一条包含任一 needle(且不含 exclude 里任何一个)的条目,没有返回 None。
+    miss=1:容许读错一个字(见 near());先找原样的,原样没有才找差一个字的。exclude 永远按原样比。"""
     needles = _as_list(needles)
     excl = _as_list(exclude) if exclude else []
-    for e in entries:
-        t = e.get("text", "")
-        if any(n in t for n in needles) and not any(x in t for x in excl):
-            return e
+    for m in ((0, miss) if miss else (0,)):
+        for e in entries:
+            t = e.get("text", "")
+            if any(near(n, t, m) for n in needles) and not any(x in t for x in excl):
+                return e
     return None
 
 
@@ -80,14 +112,15 @@ def _shoot_loop(shoot, judge, timeout, interval, tries, what):
 
 
 def wait_text(shoot, needles, timeout=DEFAULT_TIMEOUT, interval=DEFAULT_INTERVAL, tries=None,
-              exclude=None, box=None):
+              exclude=None, box=None, miss=0):
     """等画面上出现任一 needle。返回 {hit: OCR 条目(含 x/y), png, entries},entries 可直接复用,不用再识别一次。
-    box=(x0,y0,x1,y1) 只识别这块区域(坐标仍是整图像素)。"""
+    box=(x0,y0,x1,y1) 只识别这块区域(坐标仍是整图像素)。miss=1 容许读错一个字(见 near())。
+    到上限抛 WaitTimeout,e.last_png 是最后一张图 —— 判「没出现」时把它留下来,事后才查得清是没加载完还是读错字。"""
     from seeu_lib import ocr
 
     def judge(png):
         entries = ocr.ocr(png, box)
-        hit = find_text(entries, needles, exclude)
+        hit = find_text(entries, needles, exclude, miss)
         return {"hit": hit, "png": png, "entries": entries} if hit else None
 
     return _shoot_loop(shoot, judge, timeout, interval, tries, f"出现 {_as_list(needles)}")

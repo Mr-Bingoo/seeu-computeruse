@@ -59,6 +59,7 @@ H_ANIM_S = 0.25                                 # 卡片高度变了(文字卡 �
 NOTE_LINE = 15                                  # 原因折到第二行时多出来的高
 SHIM_W, SHIM_SPEED, SHIM_PERIOD, ACTIVE_S = 48.0, 150.0, 5.0, 3.0   # 文字微光:亮带宽、每秒扫多远、几秒一轮;最近几秒有动作才扫(同 Mac)
 BREATH_S = 2.2
+REST_AFTER_S = 60            # 这么久没有新动作,圆点就停下不呼吸(同 Mac「多留的那一分钟」:呼吸 = 在做事,停着 = 只是还没收走)
 HIDE_AFTER_S = 120           # 这么久没收到消息就消失(Mac:1 分钟收成悬浮标 + 再留 1 分钟)
 STUCK_KEEP_S = 3600          # 卡住时展开着的悬浮窗最多留 1 小时(同 Mac);你点收起 / AI 接着干活照旧
 SUB_A = 0.62                 # 小字透明度(同 Mac)
@@ -78,7 +79,9 @@ NT_STAY_S = 60
 NT_BOUNCES, NT_HOLD_S, NT_GAP_S = 2, 0.9, 2.0
 NT_RESP, NT_DAMP = 0.45, 0.72
 NT_HL = {"dark": (179, 171, 255), "light": (106, 97, 214)}   # 「有新版」的字色(同 Mac)
-BORROW_TEXT = {"mouse": ("正在用你的鼠标", "别动鼠标,几秒后还你"), "keyboard": ("正在用你的键盘", "别碰键盘,几秒后还你")}
+BORROW_TEXT = {"mouse": ("正在借用你的系统鼠标", "请别动鼠标,几秒后还你"), "keyboard": ("正在借用你的系统键盘", "请别碰键盘,几秒后还你"),
+               # 借前台:目标窗口到前面一下(借前台按一下按钮,或程序自己跳到了前面),做完把前台还回去
+               "front": ("正在把应用切到最前面", "请稍等一会,做完就还原")}
 
 # ───────── 英文:代码里流转的还是中文,画出来之前才翻;语言跟 Mac 一样看 设置.json「语言」/ 环境变量 SEEU_LANG ─────────
 # 能用 Mac 版 seeu/i18n.py 里现成译法的照用(定好的那套),这里只放 Windows 浮标自己多出来的
@@ -88,7 +91,7 @@ from seeu.i18n import TEXT as _TEXT    # noqa: E402
 UI_EN = {_TEXT[_k][0]: _TEXT[_k][1] for _k in (
     "btn.light", "btn.why", "btn.light_off", "btn.halo_real", "btn.halo_bg", "btn.view_steps", "btn.view_screen", "btn.collapse",
     "card.idle", "island.fold", "island.now", "card.isee_note", "card.borrow", "card.borrow_note", "card.borrow_kb",
-    "card.borrow_kb_note", "card.screen_hidden")}
+    "card.borrow_kb_note", "card.front", "card.front_note", "card.screen_hidden")}
 UI_EN.update({
     "窗口最小化或关了,看不了画面": "Window gone, no screen to show",
     "不知道在操作哪个窗口,看不了画面": "Unknown window, no screen to show",
@@ -96,7 +99,7 @@ UI_EN.update({
 # 步骤名(Linux 的开网页、点菜单也用这张表;加「看画面」)
 STEP_EN = {_k: _TEXT["step." + _k][1] for _k in (
     "点击", "打字", "按键", "读网页", "勾选", "选下拉框", "滚动", "长按", "开标签页", "列标签页",
-    "打开 App", "开网页", "点菜单", "隐身干活", "看画面")}
+    "打开 App", "开网页", "点菜单", "隐身干活", "看画面", "选中文字")}
 _LANG = {"t": 0.0, "en": False}
 
 
@@ -304,7 +307,7 @@ def mark(fx, fy, wid=0):
 
 
 def borrow(app="", kind="mouse"):
-    """SeeU 要借用户的真鼠标(kind="mouse")或真键盘("keyboard")那几秒:浮标变橙、自动展开写「正在用你的鼠标 / 别动鼠标」,
+    """SeeU 要借用户的真鼠标(kind="mouse")或真键盘("keyboard")那几秒:浮标变橙、自动展开写「正在借用你的系统鼠标 / 请别动鼠标」,
     这期间浮标不接鼠标(不会挡住要点的地方);最后一次调用后 BORROW_HOLD_S 秒自己恢复原样。"""
     ensure_serve()
     send("borrow", app or "", kind)
@@ -322,7 +325,14 @@ def ease(x):
     return 1 + (c1 + 1) * (x - 1) ** 3 + c1 * (x - 1) ** 2
 
 
-def breath(t):
+def resting(now, last_msg, borrow=None):
+    """悬浮标还留着、但已经一会儿没动作了:圆点不呼吸。借着鼠标时照常呼吸。"""
+    return not borrow and now - last_msg > REST_AFTER_S
+
+
+def breath(t, rest=False):
+    if rest:
+        return 1.0, 1.0
     p = 0.5 - 0.5 * math.cos(2 * math.pi * t / BREATH_S)
     return 1 - 0.28 * p, 1 - 0.30 * p
 
@@ -906,7 +916,7 @@ def scene(k, t, theme, measure, info, hover=False, ui=None):
     inv = (255, 255, 255) if theme == "light" else (26, 26, 26)
     dotc = ORANGE if info.get("borrow") else T["dot"]
     prims = [("rr", x, y, w, h, r, T["glass"]), ("ring", x, y, w, h, r, T["line"], 1.0)]
-    bs, ba = breath(t)
+    bs, ba = breath(t, ui.get("rest"))
     a0 = max(0.0, 1 - 2.5 * k)
     a1 = max(0.0, min(1.0, (k - 0.35) / 0.5))
     if a0 > 0:
@@ -1171,7 +1181,7 @@ def island(k, tm, theme, measure, a, now, hover=False, ui=None):
     x, y = CW - M - w, M
     r = min(16 + 2 * min(1.0, max(0.0, k)), h / 2)
     prims = [("rr", x, y, w, h, r, T["glass"]), ("ring", x, y, w, h, r, T["line"], 1.0)]
-    bs, ba = breath(tm)
+    bs, ba = breath(tm, ui.get("rest"))
     a0 = max(0.0, 1 - 2.5 * k)
     a1 = max(0.0, min(1.0, (k - 0.35) / 0.5))
     if a0 > 0:                                    # 收起:只写 SeeU,多任务也不写个数
@@ -1719,7 +1729,8 @@ def serve():
         if st["borrow"]:
             info = dict(info, borrow=st["borrow"])
         lk = min(1.0, (now - st["light_t0"]) / 0.22) if st["light_open"] else 0.0
-        ui = dict(light=st["light"], light_k=ease(lk) if lk < 1 else 1.0, why=st["why"], isee=st["isee"], more=st["more"], qmore=st.get("qmore"), mouse=st.get("mouse"))
+        ui = dict(light=st["light"], light_k=ease(lk) if lk < 1 else 1.0, why=st["why"], isee=st["isee"], more=st["more"], qmore=st.get("qmore"), mouse=st.get("mouse"),
+                  rest=resting(now, st["last_msg"], st["borrow"]))
         ntc.ui(ui, now)
         al = alive_tasks(tasks, now)
         if st["solo"] and not any(t_["key"] == st["solo"] for t_ in al):

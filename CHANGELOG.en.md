@@ -4,6 +4,58 @@
 
 Plain talk about each release, no scapegoats to sacrifice here! What's new, what changed, and whether you need to do anything. To update or check your version, just tell the AI "update SeeU" or "check SeeU's version", or run it yourself (`python3` on the Mac and Linux, `python` on Windows): update with `python3 -m seeu update`, check the version with `python3 -m seeu version`.
 
+## v2.1.0 (2026-12-27)
+
+This release is mostly about **safety and not losing your work**; there are no big new features. Three things now work differently, so start with the first section.
+
+### What works differently
+- **SeeU no longer runs code for you in editors** (all three systems): in editors and IDEs such as VS Code, JetBrains and Xcode, SeeU doesn't press the usual run / debug entry points: run keys (F5, ⌘R and the like), Run and Debug menus and buttons, and run commands in the command palette. Writing and editing code works as before; when something needs running, the AI asks you to do it.
+- **Your own browser windows are look-only on Windows**: as on Linux, web pages always go through SeeU's background browser. SeeU used to click and type right in your browser windows, without checking the site allow list. If you worked that way, have the AI open the page in the background browser instead; it is shown when you need to sign in yourself.
+- **Web tools stop while the screen is locked** (Windows, Linux): the background browser used to keep working on a locked screen. If you run web tasks with the screen locked, unlock it first.
+
+### New
+- **Selecting just part of the text** (all three systems): in an app's text field the AI could only select everything; it can now select just the words it names (and which occurrence) in the background, then type to replace them or press delete, without borrowing your mouse. Not available on web pages or in apps whose text can't be read (such as WeChat).
+- **SeeU now recognizes the MuMu emulator** (Mac): on the Mac only BlueStacks used to be treated as an emulator, and nothing could be read from a MuMu window. In MuMu's Android screen SeeU can now read text from a screenshot, click, scroll and type (English and Chinese) in the background, even when the window is on another desktop. Use the app name "MuMu安卓设备"; with several instances open, add the instance name, e.g. "MuMu安卓设备「Helper」". This is the mainland-China edition of MuMu; dragging, long-press, several instances at once and in-game screens have not been tried on MuMu yet.
+
+### Safer
+- **SeeU stops on the Windows lock screen's clock page**: it used to be taken for unlocked, so other actions went ahead too; it is now recognized and nothing is done.
+- **Borrow-mouse off means off**: after you turned it off, the AI could still borrow the mouse with an earlier "just this once" or "don't ask again" answer.
+- **More verification-code and card fields recognized in the background browser**: SeeU no longer types or pastes into fields labeled as verification codes, card numbers or confirm-password.
+- **Tapping by position and long-pressing now check for risky buttons** (Windows, Linux): on Linux, tapping a spot on the screenshot didn't check whether a button such as Log Out or Run was there; on Windows, run buttons slipped through when long-pressed or when the editor was covered by another window. They are now blocked whenever the controls can be read.
+- **The terminal inside an editor is off limits on Windows**: SeeU used to type and press Enter in VS Code's integrated terminal, and the commands really ran.
+- **No screenshot on Linux when the window is minimized or on another workspace**: what the AI got was actually whatever other window was at that spot on screen.
+- **The notice for an added site shows the site actually added** (Windows, Linux): it used to repeat the address as the AI wrote it, which could look like a different site.
+- **The AI can't click SeeU's own notices** (Windows): they are for you, and only you can click them.
+- **Shut-down and security prompts are off limits** (Windows): the AI won't click or press keys in the Shut Down Windows dialog, the "Open File - Security Warning" prompt or SmartScreen's warning about an unknown app; you decide.
+- **Programs and scripts are yours to open** (Windows): with one selected in File Explorer or on the desktop, the AI doesn't press Enter, click Open or Run as administrator in the menu, or drop files onto a program's icon. Documents and folders open as usual.
+- **Clicking a file that is already selected no longer opens it** (Windows): a second click on the same file in File Explorer used to open it, or run it if it was a program.
+- **Running the SeeU helper app directly no longer keeps spawning processes** (Mac): in some AI clients' terminals, running the SeeU helper app directly made it and the SeeU service launch each other without end, piling up processes; it now hands over only once.
+
+### No lost work, no interruptions
+- **Showing or hiding SeeU's background browser checks for unsaved changes first** (Windows, Linux): SeeU restarts its background browser when you need to sign in to a site, and unsaved work in it used to be lost. If a tab has unsaved changes or doesn't answer, SeeU now stops and tells you, and restarts only if you agree to lose them.
+- **SeeU waits for you to stop before borrowing the mouse** (Mac): a step that needed your mouse or keyboard used to be dropped if you were using the computer; SeeU now waits for you to stop (up to about 6 seconds) and carries on, as on Windows and Linux. If you keep going, it doesn't borrow them; if the window or the target spot changed while it waited, it doesn't click at the old position.
+- **The badge speaks up before SeeU brings an app to the front** (Mac): the "Borrowing your mouse" card used to appear only after the switch, right before the click, so if you were working full screen in another app you were suddenly taken away; the card now opens first, then SeeU switches.
+- **The badge also speaks up when SeeU borrows the foreground** (all three systems): borrowing the foreground means bringing an app to the front for a moment and giving it back, for example when a button on Windows can only be pressed with the window in front, or when using a menu, a right-click menu or opening an app makes that app pop up. SeeU used to say nothing; the badge now opens with "Bringing the app to the front", and SeeU still switches back when done. On the Mac, when the app's window lives on another desktop and you may be taken there, it first says "May switch to the app's desktop".
+- **Interrupting SeeU while it borrows the mouse returns you to your app** (Mac): SeeU used to stop but leave the app it had just brought up in front, so what you were typing could land there.
+
+### Small fixes
+- **Bold, italic and underline now really apply in the background** (Mac): the button used to change while the selected text didn't, and SeeU still reported success; the text now changes, and SeeU checks the text itself before saying so.
+- **The DeepSeek Harness web version works now** (started from a terminal, used in the browser): SeeU used to install there without giving the AI any tools; it now connects by itself after installing. See the README; only installing and starting were tested, on Mac.
+- **Typing into Kimi Code can be verified while its window is on another desktop** (Mac): the text did go in, but SeeU could only say it couldn't check, so the AI held back from sending.
+- **Two tasks working at once no longer mix** (Windows): while one task held Ctrl, Return pressed by another task in a different window of the same app could turn into Ctrl+Return; clicks, scrolling and drags were affected too.
+- **Steadier background browser start** (Windows, Linux): SeeU no longer reports by mistake that the browser didn't start when the computer's clock happens to be syncing.
+- **The badge dot breathes only while working**: after a minute without new actions the dot holds still instead of looking busy.
+- **Only the latest settings backup is kept after you remove SeeU from a client**: SeeU backs up a client's settings before connecting or removing, and those backups, which may contain other tools' keys, used to pile up. After a successful removal only the latest one stays, and SeeU tells you where it is.
+- **Other**: the Firefox line in the English check results no longer mixes in Chinese; some clients don't offer the "open app in the background" tool, and the guide for the AI now says how to open apps there.
+
+### If you call SeeU from your own programs
+- **Closing a tab checks for unsaved changes first** (Windows, Linux): `seeu.web.close_tab` leaves a page open with the error `unsaved` if it has unsaved changes or doesn't answer; pass `discard=True` to close it anyway.
+- **The dry-run switch now covers background clicks and keys** (Mac): with the environment variable `SEEU_INPUT_DRYRUN=1`, background clicks, scrolling and key presses only print a line and are not sent. Without it nothing changes.
+
+After updating, quit your client completely and open it again for the new version to take effect.
+
+**Thanks** : ＠A股匿名韭菜一枚 (contributor to this release)
+
 ## v2.0.0 (2026-12-20)
 
 The biggest change in this release is **online sheets and documents**: the AI can now read, write and edit Feishu, Tencent, Google, Kingsoft, Notion and Yuque, all in the background.

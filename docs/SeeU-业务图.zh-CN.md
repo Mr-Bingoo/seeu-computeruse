@@ -11,6 +11,82 @@
 
 > 💡 标了「Windows 预览版」「Linux 预览版」的是这两个系统的图(全景图、能力矩阵各一份;泳道图 3.7、3.8 是 Windows,3.9、3.10 是 Linux);3.1 一键接入、3.13 多任务排队三个系统通用;其余都按 Mac 版画,Windows 和 Linux 的差别见 [README](../README.md)。
 
+**目录**
+
+- [名词解释](#名词解释)
+- [① 全景图](#-全景图)
+- [② 能力矩阵](#-能力矩阵)
+- [③ 泳道图](#-泳道图)
+  - [3.1 一键接入(把链接丢给 AI)](#31-一键接入把链接丢给-ai)
+  - [3.2 点一个按钮(原生 App)](#32-点一个按钮原生-app)
+  - [3.3 打字](#33-打字)
+  - [3.4 iPhone 镜像 : 后台点击和滚动(私有接口)](#34-iphone-镜像--后台点击和滚动私有接口)
+  - [3.5 后台浏览器干活,被叫出来](#35-后台浏览器干活被叫出来)
+  - [3.6 Electron App 走调试端口(以 VS Code 为例)](#36-electron-app-走调试端口以-vs-code-为例)
+  - [3.7 Windows 预览版 : 点一个按钮](#37-windows-预览版--点一个按钮)
+  - [3.8 Windows 预览版 : 网页走后台浏览器](#38-windows-预览版--网页走后台浏览器)
+  - [3.9 Linux 预览版 : 点一个按钮、往输入框里写字](#39-linux-预览版--点一个按钮往输入框里写字)
+  - [3.10 Linux 预览版 : 网页走后台浏览器](#310-linux-预览版--网页走后台浏览器)
+  - [3.11 按键盘上的键 / 快捷键(原生 App)](#311-按键盘上的键--快捷键原生-app)
+  - [3.12 在你自己开着的 Safari / Chrome 里查看、点击、填写](#312-在你自己开着的-safari--chrome-里查看点击填写)
+  - [3.13 几个任务同时用 SeeU(排队调度)](#313-几个任务同时用-seeu排队调度)
+- [④ 状态图](#-状态图)
+  - [4.1 后台浏览器](#41-后台浏览器)
+  - [4.2 悬浮标和悬浮窗](#42-悬浮标和悬浮窗)
+  - [4.3 I See(我知风险,授权先做再说)](#43-i-see我知风险授权先做再说)
+- [⑤ 思维导图](#-思维导图)
+
+## 名词解释
+
+图里反复出现、容易看混的词,可以在这里查看解释。
+
+**浏览器**
+
+<table>
+<tr><th align="center" width="14%">叫法</th><th align="center" width="17%">是什么</th><th align="center" width="33%">登录状态</th><th align="center" width="13%">你看得到窗口吗</th><th align="center" width="23%">SeeU 在里面做什么</th></tr>
+<tr><th align="center">你自己开着的浏览器</th><td align="center">你平时用的那个,窗口就在屏幕上</td><td>就是你平时的样子 : 你登了哪些网站,它就登着哪些</td><td align="center">看得到</td><td>Mac : 能查看、点击、填写(见 3.12);Windows、Linux : 只看不动</td></tr>
+<tr><th align="center">后台浏览器</th><td align="center">SeeU 另外启动、藏起来干活的浏览器,三个系统都这么叫</td><td>Mac 的 Safari : 跟你平时的 Safari 是同一份,登录状态一样(你自己已经开着 Safari 时 SeeU 不这样用它)。Mac 的 Chrome、Windows 和 Linux 的 : 单独的一份,一开始哪个网站都没登;要登录时叫出来让你自己登,登过的会留着</td><td align="center">看不到</td><td>查看、点击、填写(见 3.5、3.8、3.10);Mac 上你把它点开露出窗口,SeeU 立刻停手</td></tr>
+</table>
+
+<table>
+<tr><th align="center" width="14%">分类</th><th align="center" width="17%">名词</th><th align="center" width="69%">意思</th></tr>
+<tr><th rowspan="5" align="center">浏览器</th><td align="center">隐身</td><td>后台浏览器藏着的状态(比如卡片上写的「隐身中,看不了画面」)。不是另一种浏览器,也不是浏览器的无痕模式</td></tr>
+<tr><td align="center">被叫出来</td><td>后台浏览器被你点开、露出了窗口</td></tr>
+<tr><td align="center">允许名单</td><td>SeeU 可以操作的网站清单,只有你能加</td></tr>
+<tr><td align="center">调试端口</td><td>浏览器和 Electron App 自带的一个接口,只对本机开放;SeeU 通过它直接读写网页,不用动鼠标键盘</td></tr>
+<tr><td align="center">Electron App</td><td>用网页技术做的桌面程序,VS Code 这类</td></tr>
+<tr><th rowspan="7" align="center">屏幕上看得到的</th><td align="center">悬浮标</td><td>屏幕右上角写着「SeeU」的小标,是收起的样子,只显示状态</td></tr>
+<tr><td align="center">悬浮窗</td><td>悬浮标点开后的样子,写着现在在做哪一步</td></tr>
+<tr><td align="center">卡片</td><td>悬浮窗里写「正在…」的那一块</td></tr>
+<tr><td align="center">灵动岛</td><td>两个以上任务同时用 SeeU 时,点开悬浮标看到的任务列表,每个任务一行</td></tr>
+<tr><td align="center">代理光标</td><td>SeeU 自己的那只光标(也叫代理鼠标)。AI 的点击由它完成,跟你手里的鼠标互不干扰;平时是紫色,借你的鼠标时变成橙色</td></tr>
+<tr><td align="center">提示条</td><td>屏幕右上角弹出来的一条提示,比如问你借不借鼠标</td></tr>
+<tr><td align="center">光圈</td><td>屏幕四周的一圈光,亮不亮看悬浮窗上的「灯光」档位 : 关、只在借鼠标时亮橙色(默认)、只要在操作就亮紫色</td></tr>
+<tr><th rowspan="10" align="center">怎么动手</th><td align="center">后台</td><td>不把窗口拉到前面、不动你的鼠标键盘,就把事做了</td></tr>
+<tr><td align="center">借真鼠标、借键盘</td><td>后台做不成时,临时用你的系统鼠标或键盘几秒 : 先等你停手,用完还原</td></tr>
+<tr><td align="center">「借用鼠标」设置</td><td>借不借由你定 : 开(默认,借之前在屏幕上提醒)、问我(每次先问)、关(从不借)</td></tr>
+<tr><td align="center">让路</td><td>你正在用电脑时,SeeU 先等着或停下,把鼠标键盘让给你</td></tr>
+<tr><td align="center">排队</td><td>同一个 App 一次只给一个任务用;借鼠标时,整台电脑一次只借给一个任务</td></tr>
+<tr><td align="center">按编号、按名字、按位置</td><td>AI 指明目标的三种办法。编号是 SeeU 看画面时给每个能点的东西编的号,最准;位置是截图上的一点</td></tr>
+<tr><td align="center">读控件</td><td>向系统问出窗口里有哪些按钮、输入框,各叫什么</td></tr>
+<tr><td align="center">认字</td><td>读不到控件时,从截图里把字认出来</td></tr>
+<tr><td align="center">辅助功能</td><td>系统提供的、让一个程序读写另一个程序界面的能力;Mac 上要你授权</td></tr>
+<tr><td align="center">入口、操作路线</td><td>图里的两个角色。入口负责排队、选哪条路、核实、回报;操作路线是真正动手的几种办法</td></tr>
+<tr><th rowspan="5" align="center">安全</th><td align="center">安全底线</td><td>每一步动手前都要过的一组写死的规则 : 终端、密码框、危险按钮这类一律不碰。图里也写成「安全检查」</td></tr>
+<tr><td align="center">只看不动</td><td>能看画面、读内容,但不点击、不打字</td></tr>
+<tr><td align="center">截图靠不住、画面靠不住</td><td>窗口被挡着、在别的桌面、锁着屏时,截到的图可能是旧的;这时不照着截图上的位置点</td></tr>
+<tr><td align="center">I See</td><td>「我知风险」模式 : 开了以后 SeeU 中途不停下来问你,做不到的先跳过,最后给一份报告</td></tr>
+<tr><td align="center">预览版</td><td>Windows 和 Linux 版,功能还没有 Mac 版全</td></tr>
+<tr><th rowspan="8" align="center">AI 收到的结果</th><td align="center">delivered</td><td>做了,也核实过了</td></tr>
+<tr><td align="center">unverified</td><td>做了,但核实不了;请 AI 先看一眼,别直接重做</td></tr>
+<tr><td align="center">ineffective</td><td>画面没变,多半没生效</td></tr>
+<tr><td align="center">partial</td><td>字只打进去一部分</td></tr>
+<tr><td align="center">refused</td><td>被安全规则拦下了,这一步请你自己来</td></tr>
+<tr><td align="center">failed</td><td>出错了。其中 stale 是 AI 手里的画面过期了,要先重新看一眼</td></tr>
+<tr><td align="center">busy</td><td>别的任务正占着,等一会儿再来</td></tr>
+<tr><td align="center">ask_user</td><td>要先问你,你点头了 AI 再做</td></tr>
+</table>
+
 ## ① 全景图
 
 **Mac 版**
@@ -25,7 +101,7 @@ block-beta
   D1<["&nbsp;"]>(down):6
   H2["② SeeU"]:6
   J["判断<br/>入口:排路·换路·核实·回报<br/>安全底线 · 让路 · 借鼠标排队<br/>I See"]:2
-  R["操作路线<br/>浏览器:插件/开关/辅助<br/>隐身浏览器 · 调试端口<br/>辅助功能 · 后台点击 · 借真鼠标"]:2
+  R["操作路线<br/>浏览器:插件/开关/辅助<br/>后台浏览器 · 调试端口<br/>辅助功能 · 后台点击 · 借真鼠标"]:2
   FB["看画面与反馈<br/>截图 + 认字<br/>悬浮窗 · 灵动岛 · 代理光标<br/>光圈 · 提示条 · 检查授权 · 取证"]:2
   D2<["&nbsp;"]>(down):6
   H3["③ 靠的系统能力"]:6
@@ -97,48 +173,52 @@ block-beta
 
 **Mac 版**
 
-| 场景 | 读内容 | 点 | 打字 | 滚动 | 藏起来也能干活 | 操作所需的授权 |
-|---|---|---|---|---|---|---|
-| Safari | ✅ | ✅ | ✅ | ✅ | ✅ 隐身 Safari | 辅助功能、Safari 开关(要输密码)、控制 Safari |
-| Chrome 等 | ✅ | ✅ | ✅ | ✅ | ✅ 隐身 Chrome(启动闪 0.2~0.4 秒) | 辅助功能、插件或开关;隐身 Chrome 走调试端口,什么都不用开 |
-| Electron App(用网页技术做的桌面软件,Electron、CEF 等都算;如 VS Code) | ✅ SeeU 单独打开的那份;⚠️ 你那份要窗口露着 | ✅ SeeU 单独打开的那份;⚠️ 你那份要窗口露着 | ✅ SeeU 单独打开的那份;⚠️ 你那份要窗口露着 | ✅ SeeU 单独打开的那份;⚠️ 你那份要窗口露着 | ✅ SeeU 单独打开的那份;❌ 你自己那份 | 单独打开的那份不用;你那份要辅助功能、屏幕与系统录音 |
-| 原生 App(备忘录…) | ✅ | ✅ | ✅ | ✅ | ✅(「打开某一条备忘录」会闪一下) | 辅助功能;用 AppleScript 时控制该 App |
-| 模拟器(如 BlueStacks) | ✅ 认字 | ✅ 后台点(私有接口) | ✅ | ✅ | ❌(窗口要在) | 辅助功能、屏幕与系统录音 |
-| iPhone 镜像 | ✅ 认字 | ✅ 后台点(私有接口) | ✅ | ✅(卡住会补小拖动) | ❌(窗口要在,大小不限) | 辅助功能、屏幕与系统录音 |
-| 拖动(浏览器里除外) | — | ✅ iPhone 镜像先试后台(私有接口);⚡ 不行、或别的场景借真鼠标 | — | — | — | 同上 |
+<table>
+<tr><th align="center" width="17%">场景</th><th align="center" width="10%">读内容</th><th align="center" width="15%">点击</th><th align="center" width="10%">打字</th><th align="center" width="10%">滚动</th><th align="center" width="19%">藏起来也能干活</th><th align="center" width="19%">操作所需的授权</th></tr>
+<tr><td align="center">Safari</td><td align="center">✅</td><td align="center">✅</td><td align="center">✅</td><td align="center">✅</td><td align="center">✅<br>后台 Safari</td><td>辅助功能、Safari 开关(要输密码)、控制 Safari</td></tr>
+<tr><td align="center">Chrome 等</td><td align="center">✅</td><td align="center">✅</td><td align="center">✅</td><td align="center">✅</td><td align="center">✅<br>后台 Chrome(启动闪 0.2~0.4 秒)</td><td>辅助功能、插件或开关;后台 Chrome 走调试端口,什么都不用开</td></tr>
+<tr><td align="center">Electron App(用网页技术做的桌面软件,Electron、CEF 等都算;如 VS Code)</td><td align="center">✅<br>SeeU 单独打开的那份<br>⚠️<br>你那份要窗口露着</td><td align="center">✅<br>SeeU 单独打开的那份<br>⚠️<br>你那份要窗口露着</td><td align="center">✅<br>SeeU 单独打开的那份<br>⚠️<br>你那份要窗口露着</td><td align="center">✅<br>SeeU 单独打开的那份<br>⚠️<br>你那份要窗口露着</td><td align="center">✅<br>SeeU 单独打开的那份<br>❌<br>你自己那份</td><td>单独打开的那份不用;你那份要辅助功能、屏幕与系统录音</td></tr>
+<tr><td align="center">原生 App(备忘录…)</td><td align="center">✅</td><td align="center">✅</td><td align="center">✅</td><td align="center">✅</td><td align="center">✅<br>「打开某一条备忘录」会闪一下</td><td>辅助功能;用 AppleScript 时控制该 App</td></tr>
+<tr><td align="center">模拟器(如 MuMu、BlueStacks)</td><td align="center">✅<br>认字</td><td align="center">✅<br>后台点击(私有接口)</td><td align="center">✅</td><td align="center">✅</td><td align="center">❌<br>窗口要在</td><td>辅助功能、屏幕与系统录音</td></tr>
+<tr><td align="center">iPhone 镜像</td><td align="center">✅<br>认字</td><td align="center">✅<br>后台点击(私有接口)</td><td align="center">✅</td><td align="center">✅<br>卡住会补小拖动</td><td align="center">❌<br>窗口要在,大小不限</td><td>辅助功能、屏幕与系统录音</td></tr>
+<tr><td align="center">拖动(浏览器里除外)</td><td align="center">—</td><td align="center">✅<br>iPhone 镜像先试后台(私有接口)<br>⚡<br>不行、或别的场景借真鼠标</td><td align="center">—</td><td align="center">—</td><td align="center">—</td><td>同上</td></tr>
+</table>
 
 拖动(三个系统都一样) : 浏览器里不拖(按屏幕位置操作会绕开允许名单);给 AI 用的工具里没有拖动,只能从 Python 或命令行调用。
 
-所有场景都先过安全底线 : 终端、系统权限弹窗、系统设置的「隐私与安全性」、存密码的 App(钥匙串、密码、1Password 等)、运行 SeeU 的 AI 客户端自己(如 Claude、Codex)、SeeU 自己的悬浮窗按钮(防 AI 自己打开 I See)、危险快捷键 / 命令 / 菜单一律拦;密码框、验证码框、银行卡框不碰。后台打开 App 时(千问、DeepSeek、Kimi、ZCode、豆包、WorkBuddy 等客户端里才有这个工具),终端、能跑脚本的、存密码的、系统设置、浏览器、别的 AI 客户端和远程协助程序都不开。
+所有场景都先过安全底线 : 终端、系统权限弹窗、系统设置的「隐私与安全性」、存密码的 App(钥匙串、密码、1Password 等)、运行 SeeU 的 AI 客户端自己(如 Claude、Codex)、SeeU 自己的悬浮窗按钮(防 AI 自己打开 I See)、危险快捷键 / 命令 / 菜单一律拦;密码框、验证码框、银行卡框不碰。后台打开 App 时(千问、DeepSeek、Kimi、ZCode、豆包、WorkBuddy 等客户端里才有这个工具),终端、能跑脚本的、存密码的、系统设置、浏览器、别的 AI 客户端和远程协助程序都不开。编辑器和开发工具(VS Code、JetBrains、Xcode 这类)里的运行 / 调试入口不按 : 运行键(F5、⌘R 这类)、「运行」「调试」菜单和按钮、命令面板里的运行命令;写代码、改代码照常(三个系统一样)。
 
-「后台点(私有接口)」= 用 macOS 没公开的接口把点击直接投给窗口,系统升级可能失效,失效自动退回真鼠标(见 3.4)。
+「后台点击(私有接口)」= 用 macOS 没公开的接口把点击直接投给窗口,系统升级可能失效,失效自动退回真鼠标(见 3.4)。
 
 模拟器建议优先用 ADB(安卓官方的调试工具,公开接口,不经过 SeeU) : 点击、滑动、截图都完全后台、坐标准;SeeU 用后台点击补充,比如打中文(ADB 自带输入只支持英文和数字)、模拟器没开 ADB 的时候。
 
 **Windows 预览版**
 
-| 场景 | 读内容 | 点 | 打字 | 滚动 | 藏起来也能干活 | 操作所需的授权 |
-|---|---|---|---|---|---|---|
-| 原生 App(记事本、资源管理器…) | ✅ 读控件 | ✅ 后台点;⚡ 新式界面(如新版记事本的弹窗)借前台按一下 | ✅ | ✅ | ⚠️ 被别的窗口挡着行;最小化就看不到 | 不用 |
-| Chrome / Edge 网页(后台浏览器) | ✅ | ✅ | ✅ | ✅ | ✅ 一直不出窗口;要登录时才叫出来让你自己登 | 不用;只碰允许名单里的网站 |
-| 你自己开着的 Chrome、Electron App(如 VS Code) | ✅ 读控件 | ✅ 后台点 | ✅ 要先指定输入框 | ✅ | ❌ 窗口被挡着时网页里点不进(网页请用后台浏览器) | 不用 |
-| 模拟器、自绘界面 App | ✅ 认字 | ✅ 后台点 | ✅ | ✅ | ❌(窗口要在,不能最小化) | 不用;认字要装 Windows 的文字识别语言包 |
-| 拖动(浏览器里除外) | — | ✅ 先试后台;⚡ 不行借真鼠标 | — | — | — | — |
+<table>
+<tr><th align="center" width="17%">场景</th><th align="center" width="10%">读内容</th><th align="center" width="15%">点击</th><th align="center" width="10%">打字</th><th align="center" width="10%">滚动</th><th align="center" width="19%">藏起来也能干活</th><th align="center" width="19%">操作所需的授权</th></tr>
+<tr><td align="center">原生 App(记事本、资源管理器…)</td><td align="center">✅<br>读控件</td><td align="center">✅<br>后台点击<br>⚡<br>新式界面(如新版记事本的弹窗)借前台按一下</td><td align="center">✅</td><td align="center">✅</td><td align="center">⚠️<br>被别的窗口挡着行;最小化就看不到</td><td>不用</td></tr>
+<tr><td align="center">Chrome / Edge 网页(后台浏览器)</td><td align="center">✅</td><td align="center">✅</td><td align="center">✅</td><td align="center">✅</td><td align="center">✅<br>一直不出窗口;要登录时才叫出来让你自己登</td><td>不用;只碰允许名单里的网站</td></tr>
+<tr><td align="center">Electron App(如 VS Code)</td><td align="center">✅<br>读控件</td><td align="center">✅<br>后台点击</td><td align="center">✅<br>要先指定输入框</td><td align="center">✅</td><td align="center">❌<br>窗口被挡着时里面点不进</td><td>不用</td></tr>
+<tr><td align="center">你自己开着的浏览器(Chrome、Edge、Firefox…)</td><td align="center">✅<br>只看</td><td align="center">❌</td><td align="center">❌</td><td align="center">❌</td><td align="center">—</td><td>不碰 : 会绕开允许名单、带着你的登录;网页走后台浏览器</td></tr>
+<tr><td align="center">模拟器、自绘界面 App</td><td align="center">✅<br>认字</td><td align="center">✅<br>后台点击</td><td align="center">✅</td><td align="center">✅</td><td align="center">❌<br>窗口要在,不能最小化</td><td>不用;认字要装 Windows 的文字识别语言包</td></tr>
+<tr><td align="center">拖动(浏览器里除外)</td><td align="center">—</td><td align="center">✅<br>先试后台<br>⚡<br>不行借真鼠标</td><td align="center">—</td><td align="center">—</td><td align="center">—</td><td align="center">—</td></tr>
+</table>
 
-Windows 上另外三条 : 以管理员身份运行的窗口碰不了(系统规定);窗口在别的虚拟桌面上时不借鼠标、不把你切过去;画面靠不住时(窗口被挡、机器很忙、在别的桌面)不照着截图上的位置点,改按控件点或请 AI 先再看一次。
+Windows 上另外三条 : 以管理员身份运行的窗口碰不了(系统规定);窗口在别的虚拟桌面上时不借鼠标、不把你切过去;画面靠不住时(窗口被挡、机器很忙、在别的桌面)不照着截图上的位置点击,改按控件点击或请 AI 先再看一次。
 
 **Linux 预览版**
 
-| 场景 | 读内容 | 点 | 打字 | 滚动 | 藏起来也能干活 | 操作所需的授权 |
-|---|---|---|---|---|---|---|
-| 原生 App(文本编辑器、FeatherPad…) | ✅ 读控件 | ✅ 按控件点;⚡ 按屏幕位置点要借真鼠标 | ✅ | ✅ 有滚动条的;⚡ 没有的借鼠标 | ⚠️ 被挡着、最小化、在别的工作区也能按编号点,但截不到它的画面 | 截图授权;Qt 程序还要辅助功能总开关;按屏幕位置点要远程操作授权 |
-| Chromium / Chrome 网页(后台浏览器) | ✅ | ✅ | ✅ | ✅ | ✅ 一直不出窗口;要登录时才叫出来让你自己登 | 不用授权,但要先装 Chromium 或 Chrome;只碰允许名单里的网站 |
-| VS Code 这类网页技术做的程序 | ✅ 读控件(VS Code 要带辅助功能参数启动) | ✅ 按控件点 | ⚡ 借键盘几秒 | ⚡ 借鼠标 | ❌ 要借键盘鼠标时,窗口得在当前工作区、没最小化 | 辅助功能总开关、带 ACCESSIBILITY_ENABLED=1 启动、远程操作授权 |
-| 你自己开着的浏览器(Firefox、Chrome…) | ✅ 只看 | ❌ | ❌ | ❌ | — | 不碰 : 会绕开允许名单、带着你的登录;网页走后台浏览器 |
-| 模拟器、自绘界面 App | ✅ 认字(要装 Tesseract) | ⚡ 借真鼠标 | ⚡ 借键盘 | ⚡ 借鼠标 | ❌(窗口要露着) | 截图授权、远程操作授权 |
-| 长按、拖动(浏览器里除外) | — | ⚡ 借真鼠标 | — | — | — | 远程操作授权 |
+<table>
+<tr><th align="center" width="17%">场景</th><th align="center" width="10%">读内容</th><th align="center" width="15%">点击</th><th align="center" width="10%">打字</th><th align="center" width="10%">滚动</th><th align="center" width="19%">藏起来也能干活</th><th align="center" width="19%">操作所需的授权</th></tr>
+<tr><td align="center">原生 App(文本编辑器、FeatherPad…)</td><td align="center">✅<br>读控件</td><td align="center">✅<br>按控件点击<br>⚡<br>按屏幕位置点击要借真鼠标</td><td align="center">✅</td><td align="center">✅<br>有滚动条的<br>⚡<br>没有的借鼠标</td><td align="center">⚠️<br>被挡着、最小化、在别的工作区也能按编号点击,但截不到它的画面</td><td>截图授权;Qt 程序还要辅助功能总开关;按屏幕位置点击要远程操作授权</td></tr>
+<tr><td align="center">Chromium / Chrome 网页(后台浏览器)</td><td align="center">✅</td><td align="center">✅</td><td align="center">✅</td><td align="center">✅</td><td align="center">✅<br>一直不出窗口;要登录时才叫出来让你自己登</td><td>不用授权,但要先装 Chromium 或 Chrome;只碰允许名单里的网站</td></tr>
+<tr><td align="center">VS Code 这类网页技术做的程序</td><td align="center">✅<br>读控件(VS Code 要带辅助功能参数启动)</td><td align="center">✅<br>按控件点击</td><td align="center">⚡<br>借键盘几秒</td><td align="center">⚡<br>借鼠标</td><td align="center">❌<br>要借键盘鼠标时,窗口得在当前工作区、没最小化</td><td>辅助功能总开关、带 ACCESSIBILITY_ENABLED=1 启动、远程操作授权</td></tr>
+<tr><td align="center">你自己开着的浏览器(Firefox、Chrome…)</td><td align="center">✅<br>只看</td><td align="center">❌</td><td align="center">❌</td><td align="center">❌</td><td align="center">—</td><td>不碰 : 会绕开允许名单、带着你的登录;网页走后台浏览器</td></tr>
+<tr><td align="center">模拟器、自绘界面 App</td><td align="center">✅<br>认字(要装 Tesseract)</td><td align="center">⚡<br>借真鼠标</td><td align="center">⚡<br>借键盘</td><td align="center">⚡<br>借鼠标</td><td align="center">❌<br>窗口要露着</td><td>截图授权、远程操作授权</td></tr>
+<tr><td align="center">长按、拖动(浏览器里除外)</td><td align="center">—</td><td align="center">⚡<br>借真鼠标</td><td align="center">—</td><td align="center">—</td><td align="center">—</td><td>远程操作授权</td></tr>
+</table>
 
-Linux 上另外几条 : 只支持 GNOME 45 以上的桌面(推荐 Wayland),SeeU 的 GNOME 小插件装上或更新后要注销重新登录一次;锁屏时什么都不做,系统弹框(输密码、授权)开着时不借你的鼠标键盘;按屏幕位置点时,那一点被别的窗口挡着就不点。
+Linux 上另外几条 : 只支持 GNOME 45 以上的桌面(推荐 Wayland),SeeU 的 GNOME 小插件装上或更新后要注销重新登录一次;锁屏时什么都不做,系统弹框(输密码、授权)开着时不借你的鼠标键盘;按屏幕位置点击时,那一点被别的窗口挡着就不点击。
 
 ## ③ 泳道图
 
@@ -195,9 +275,9 @@ sequenceDiagram
 
 ### 3.2 点一个按钮(原生 App)
 
-分两张 : 第一张讲点之前(排队、过关、找准目标),第二张讲动手和点之后(三条路、核实、借真鼠标),编号接着排。浏览器网页另走 3.12。
+分两张 : 第一张讲点击之前(排队、过安全检查、找准目标),第二张讲动手和点击之后(三条路、核实、借真鼠标),编号接着排。浏览器网页另走 3.12。
 
-**第一张 : 点之前 —— 排队、过关、找准目标**
+**第一张 : 点击之前 —— 排队、过安全检查、找准目标**
 
 ```mermaid
 sequenceDiagram
@@ -214,7 +294,7 @@ sequenceDiagram
     E->>F: 「正在…」下面灰字写原因,<br/>看画面时写在画面底部,<br/>3 秒淡出
   end
   E->>Q: 排队
-  Note over Q: iPhone 镜像 / BlueStacks 正被你别的自动化程序占着 → refused(device_busy)<br/>同一个 App 一次一个任务,最多等 30 秒,等不到 → busy<br/>按位置点、排了 3 秒以上才轮到 : 窗口挪了或点击处画面变了 → stale(先重新看)
+  Note over Q: iPhone 镜像 / 模拟器(MuMu、BlueStacks)正被你别的自动化程序占着 → refused(device_busy)<br/>同一个 App 一次一个任务,最多等 30 秒,等不到 → busy<br/>按位置点、排了 3 秒以上才轮到 : 窗口挪了或点击处画面变了 → stale(先重新看)
   E->>S: 安全底线检查
   alt 命中(终端、密码类 App、系统弹窗、<br/>运行 SeeU 的 AI 客户端自己…)
     S-->>AI: refused「这一步请你自己来」
@@ -233,12 +313,12 @@ sequenceDiagram
     end
   end
   E->>S: 再查要点的是什么
-  Note over S: 按钮、菜单叫「清空废纸篓」「永久删除」「注销」「关机」<br/>「重新启动」「切换用户」「抹掉」这类 → refused<br/>「粘贴」(或带 ⌘V / ⌘X / ⌘Z 的菜单项),而光标在密码框、<br/>验证码框里 → refused
+  Note over S: 按钮、菜单叫「清空废纸篓」「永久删除」「注销」「关机」<br/>「重新启动」「切换用户」「抹掉」这类 → refused<br/>「粘贴」(或带 ⌘V / ⌘X / ⌘Z 的菜单项),而光标在密码框、<br/>验证码框里 → refused<br/>编辑器里的「运行」「调试」按钮和菜单 → refused(run_in_editor)
   E->>E: 排路 : 辅助功能按控件 → 后台点击 → 借真鼠标
   Note over E: 反重力、Gemini、Kimi、ZCode 收到后台点击会把界面弄崩,<br/>这几家跳过后台点击那一条
 ```
 
-**第二张 : 动手和点之后 —— 三条路、核实、借真鼠标**
+**第二张 : 动手和点击之后 —— 三条路、核实、借真鼠标**
 
 ```mermaid
 sequenceDiagram
@@ -278,12 +358,13 @@ sequenceDiagram
       alt 窗口在别的桌面
         S-->>AI: refused(other_desktop)<br/>「请你切过去,或把窗口挪过来」
       else 你 1 秒内动过鼠标键盘
-        S-->>AI: refused(user_busy)<br/>「你正在用电脑,先不借」<br/>(不等、不抢,AI 过一会儿再试)
+        S->>S: 先等你停手(最多 6 秒)
+        S-->>AI: 一直在用 → refused(user_busy)<br/>「你正在用电脑,先不借」<br/>等的时候窗口或要点的地方变了 → failed(stale),请 AI 先看<br/>停手了、没变 → 接着往下借
       else 目标 App 弹着对话框
         S-->>AI: 不点<br/>(例外 : 要点的就在 AI 上次看到的那个弹窗里)
       end
       S->>S: 借鼠标排队<br/>(全电脑一次只借给一个任务,最多等 15 秒,<br/>等不到 → busy；被你别的项目占着 → refused)
-      F-->>U: 悬浮窗自己展开:<br/>「正在用你的鼠标<br/>(点『确定』)/ 别动鼠标,<br/>几秒后还你」<br/>(多任务时排灵动岛最顶)
+      F-->>U: 悬浮窗自己展开:<br/>「正在借用你的系统鼠标<br/>(点『确定』)/ 请别动鼠标,<br/>几秒后还你」<br/>(多任务时排灵动岛最顶)
       F-->>U: 亮橙色代理光标,<br/>名牌写你设的署名
       opt 灯光 = 抢占或被控
         F-->>U: 屏幕四周橙色光圈
@@ -292,7 +373,7 @@ sequenceDiagram
       S->>S: 还盖着自家悬浮标就拒绝
       Note over S,F: 防 AI 点自家悬浮窗按钮、自己打开 I See
       S->>A: 切到前台,真鼠标点
-      Note over U,S: 借的过程中你一动鼠标键盘,这一步就停下交还给你。<br/>程序 / 定时任务调用时换一档 : 连续动键鼠超过约 1.5 秒才暂停,<br/>停手约 3 秒后自动继续
+      Note over U,S: 借的过程中你一动鼠标键盘,这一步就停下交还给你,<br/>并切回你原来的程序(免得你正打的字落进刚切出来的程序)。<br/>程序 / 定时任务调用时换一档 : 连续动键鼠超过约 1.5 秒才暂停,<br/>停手约 3 秒后自动继续
       S->>A: 还原原来的前台和鼠标位置
       F-->>U: 借完 2.5 秒,<br/>展开的悬浮窗自己收回
       E->>E: 核实(同样比截图；光标进了点的输入框也算成)
@@ -327,9 +408,9 @@ sequenceDiagram
 
 ### 3.3 打字
 
-分两张 : 第一部分讲打之前(能不能打、往哪打),第二部分讲打之后(打进去没有、要不要回车),编号接着排。
+分两张 : 第一部分讲打字之前(能不能打、往哪打),第二部分讲打字之后(打进去没有、要不要回车),编号接着排。
 
-**第一部分 : 打之前 —— 排队、过关、选路**
+**第一部分 : 打字之前 —— 排队、过安全检查、选路**
 
 ```mermaid
 sequenceDiagram
@@ -380,7 +461,7 @@ sequenceDiagram
   end
 ```
 
-**第二部分 : 打之后 —— 核对、回车、没打进去怎么办**
+**第二部分 : 打字之后 —— 核对、回车、没打进去怎么办**
 
 ```mermaid
 sequenceDiagram
@@ -419,7 +500,7 @@ sequenceDiagram
     else 其余
       E->>R: 第 2 条:前台打字
       R->>S: 让路把关 + 借鼠标排队
-      F-->>U: 悬浮窗展开:「正在用你的键盘<br/>/ 别碰键盘,几秒后还你」
+      F-->>U: 悬浮窗展开:「正在借用你的系统键盘<br/>/ 请别碰键盘,几秒后还你」
       S->>A: 切到前台打字
       S->>A: 还原前台
       E->>E: 回到第 18 步再核对一遍<br/>(顺序、结尾、回车前检查都一样)
@@ -428,20 +509,21 @@ sequenceDiagram
   end
 ```
 
-**Windows 预览版打字跟上面的不同**(骨架一样 : 先过关、后台打、再核对;Linux 完全另一套,见 3.9 第二张)
+**Windows 预览版打字跟上面的不同**(骨架一样 : 先过安全检查、后台打、再核对;Linux 完全另一套,见 3.9 第二张)
 
-| 环节 | Windows 怎么做 |
-|---|---|
-| 打之前 | 锁屏、管理员窗口、读不出是哪个程序的不打;指定的框是密码、验证码、银行卡框,或叫危险名字,不打;按截图位置指定而截图靠不住,不点也不打;窗口里有弹窗挡着,不打(failed);资源管理器地址栏只打已有文件夹的路径 |
-| 你自己的浏览器 | 只往 SeeU 刚点进去过的框里打 |
-| 怎么打 | 先在后台点一下那个框,再后台逐字发进去;不借前台 |
-| 核对 | 先看画面、读回的字、窗口标题、控件有没有变;变了再读回,看最后 3 个字进去没有(读回慢最多再等 1.2 秒)。没有截图认字找结尾那一步 |
-| 字序乱、中间漏字 | 少于 4 个字不判;在你自己的浏览器里不判(「缺最后几个字」照判) |
-| 只打进去一部分(partial) | 四种 : 后台打到一半换行没按成;借键盘打到一半你切走了窗口;读回找不到最后几个字;读回比要打的少(隔 0.4 秒再读一次还少) |
-| Windows 独有 | 打字前读到了框里的内容,打完读回一字没变 → unverified,回车不按 |
-| 没打进去 | 只有读得回、并确认一个字都没进,才按「借用鼠标」设置借键盘重打(借之前同样要过 : 不在别的虚拟桌面、设置允许、排得上队);读不回就不借,免得打两遍。借键盘打完只看有没有变化,不再查字序和结尾 |
-| 回车 | 后台打进去的 : 只查资源管理器地址栏是不是已有的文件夹,不是就不按。借键盘打进去的 : 回车也借键盘按,按之前再查光标是不是在密码类的框里、目标窗口还在不在最前面 |
-| 自动纠拼写 | 没有(只 Mac 有) |
+<table>
+<tr><th align="center" width="17%">环节</th><th align="center" width="83%">Windows 怎么做</th></tr>
+<tr><th align="center">打字之前</th><td>锁屏、管理员窗口、读不出是哪个程序的不打;指定的框是密码、验证码、银行卡框,或叫危险名字,不打;按截图位置指定而截图靠不住,不点也不打;窗口里有弹窗挡着,不打(failed);资源管理器地址栏只打已有文件夹的路径</td></tr>
+<tr><th align="center">你自己的浏览器</th><td>只往 SeeU 刚点进去过的框里打</td></tr>
+<tr><th align="center">怎么打</th><td>先在后台点一下那个框,再后台逐字发进去;不借前台</td></tr>
+<tr><th align="center">核对</th><td>先看画面、读回的字、窗口标题、控件有没有变;变了再读回,看最后 3 个字进去没有(读回慢最多再等 1.2 秒)。没有截图认字找结尾那一步</td></tr>
+<tr><th align="center">字序乱、中间漏字</th><td>少于 4 个字不判;在你自己的浏览器里不判(「缺最后几个字」照判)</td></tr>
+<tr><th align="center">只打进去一部分(partial)</th><td>四种 : 后台打到一半换行没按成;借键盘打到一半你切走了窗口;读回找不到最后几个字;读回比要打的少(隔 0.4 秒再读一次还少)</td></tr>
+<tr><th align="center">Windows 独有</th><td>打字前读到了框里的内容,打完读回一字没变 → unverified,回车不按</td></tr>
+<tr><th align="center">没打进去</th><td>只有读得回、并确认一个字都没进,才按「借用鼠标」设置借键盘重打(借之前同样要过 : 不在别的虚拟桌面、设置允许、排得上队);读不回就不借,免得打两遍。借键盘打完只看有没有变化,不再查字序和结尾</td></tr>
+<tr><th align="center">回车</th><td>后台打进去的 : 只查资源管理器地址栏是不是已有的文件夹,不是就不按。借键盘打进去的 : 回车也借键盘按,按之前再查光标是不是在密码类的框里、目标窗口还在不在最前面</td></tr>
+<tr><th align="center">自动纠拼写</th><td>没有(只 Mac 有)</td></tr>
+</table>
 
 实例 : 作者在 BlueStacks(安卓模拟器)里测试时,打不进字是安卓里的输入连接断了,真键盘也打不进;窗口在别的桌面时切前台也只会白抢一次前台。所以模拟器不走前台打字,直接报没生效。
 
@@ -493,14 +575,14 @@ sequenceDiagram
 实例 : 作者用 iPhone 镜像操作某个 App 里的小程序页面(App 里内嵌的网页)时发现,后台点过一次之后,弹出面板会滚不动;上面「补一下小拖动」就是为它加的,落在列表空白处免得误点。
 自动化程序要求镜像窗口固定成 391×859 时,可以打开「固定尺寸」开关(`SEEU_BASELINE=1`);SeeU 默认不钉,窗口大小不限。
 
-### 3.5 隐身浏览器干活,被叫出来
+### 3.5 后台浏览器干活,被叫出来
 
 ```mermaid
 sequenceDiagram
   autonumber
   participant U as 用户
   participant AI as AI / 项目
-  participant ST as 隐身浏览器
+  participant ST as 后台浏览器
   participant W as 看门狗
   participant B as 浏览器
   participant F as 桌面反馈
@@ -511,7 +593,7 @@ sequenceDiagram
     ST->>B: 拉起后马上藏起来<br/>(Safari 不露窗口,<br/>Chrome 露 0.2~0.4 秒)
     ST->>W: 开看门狗,<br/>每 0.3 秒看一眼窗口露没露
     loop 干活
-      AI->>B: 读网页 / 点 / 填<br/>(Safari 走 Apple 事件开关,<br/>Chrome 走调试端口)
+      AI->>B: 读网页 / 点击 / 填<br/>(Safari 走 Apple 事件开关,<br/>Chrome 走调试端口)
       F-->>U: 悬浮标只写 SeeU,<br/>卡片写「Safari 在后台隐身干活,<br/>别点开它」,看画面变灰
     end
     opt 你点了程序坞图标或「看画面」
@@ -554,7 +636,7 @@ sequenceDiagram
     end
     F-->>U: 悬浮窗写「正在操作 VS Code」
     C->>A: 让页面以为自己有焦点
-    alt 焦点在 VS Code 内置终端 / 要打危险命令
+    alt 焦点在 VS Code 内置终端 / 要打危险命令 /<br/>要按运行、调试键(F5 这类)
       C-->>E: 拒绝(安全底线)
       E-->>AI: refused「这一步请你自己来」
     else 正常
@@ -585,13 +667,13 @@ sequenceDiagram
   AI->>E: 点某个按钮<br/>(编号 / 名字 / 屏幕位置)
   E->>F: 悬浮标「SeeU」呼吸,<br/>卡片写「正在点『确定』」
   E->>S: 安全底线检查
-  alt 命中(锁屏中、管理员窗口、读不出是哪个程序<br/>或是不是管理员、命令行窗口、密码 App、<br/>开始菜单 / Windows 搜索 / 设置、<br/>SeeU 自己的悬浮窗、运行 SeeU 的 AI 客户端自己…)<br/>启动器(PowerToys Run 这类)只看不动
+  alt 命中(锁屏中(含停在锁屏时钟那一页)、管理员窗口、读不出是哪个程序<br/>或是不是管理员、命令行窗口、密码 App、<br/>开始菜单 / Windows 搜索 / 设置、<br/>SeeU 自己的悬浮窗、运行 SeeU 的 AI 客户端自己…)<br/>你自己开着的浏览器、启动器(PowerToys Run 这类): 只看不动
     S-->>E: 拒绝
     E-->>AI: refused「这一步请你自己来」
     AI-->>U: 转告
   else 通过
     E->>E: 找目标:编号先核对控件还在不在<br/>(不在就不点,请 AI 先再看一次),<br/>名字先找控件,找不到再在认字结果里找
-    Note over E: 同一个程序开着几个窗口 : 最上面的换了就不点,<br/>请 AI 用「#窗口号」指定。<br/>按钮叫「清空回收站」「关机」「注销」这类危险名字 → 不点
+    Note over E: 同一个程序开着几个窗口 : 最上面的换了就不点,<br/>请 AI 用「#窗口号」指定。<br/>按钮叫「清空回收站」「关机」「注销」这类危险名字 → 不点<br/>编辑器里的「运行」「调试」按钮和菜单、内置终端 → 不点
     opt 只有屏幕位置(或认字结果)
       E->>E: 画面靠得住吗<br/>(窗口被挡、机器很忙、在别的虚拟桌面)
       alt 靠不住
@@ -646,7 +728,7 @@ sequenceDiagram
         alt 一直在用
           E-->>AI: refused「你正在用电脑,先不借」
         else 停手了
-          F-->>U: 亮橙色代理光标,<br/>悬浮窗变橙写「正在用你的鼠标,别动」<br/>(这几秒不挡鼠标,用完 2.5 秒恢复)
+          F-->>U: 亮橙色代理光标,<br/>悬浮窗变橙写「正在借用你的系统鼠标」<br/>(这几秒不挡鼠标,用完 2.5 秒恢复)
           opt 灯光 = 抢占(默认)或被控
             F-->>U: 屏幕四周橙色光圈
           end
@@ -674,6 +756,9 @@ sequenceDiagram
   participant B as 后台浏览器
   participant F as 桌面反馈
   AI->>E: 打开某个网页
+  opt 锁着屏
+    E-->>AI: refused(锁屏时网页工具也不做)
+  end
   E->>N: 这个网站在名单里吗<br/>(I See 开着时不限)
   alt 不在
     E-->>AI: refused「不在允许名单」
@@ -709,18 +794,23 @@ sequenceDiagram
     opt 网站要登录
       AI-->>U: 请你自己登
       U->>E: 同意叫出来
+      E->>B: 先逐页问 : 有没有没保存的内容
+      opt 有没保存的,或网页没回话
+        E-->>AI: refused(unsaved),什么都不关
+        AI-->>U: 问你还要不要,<br/>你说不要了才重开
+      end
       E->>B: 关掉,开成普通窗口
       U->>B: 自己登录
-      E->>B: 关掉窗口,无界面重开<br/>(登录留在这份配置里)
+      E->>B: 关掉窗口,无界面重开<br/>(登录留在这份配置里；<br/>关之前同样先问有没有没保存的)
     end
   end
 ```
 
 浏览器里不长按、不拖动(这两样按屏幕位置操作,会绕开允许名单),网页上的东西只按编号点。
 
-### 3.9 Linux 预览版 : 点一个按钮、往框里写字
+### 3.9 Linux 预览版 : 点一个按钮、往输入框里写字
 
-分两张 : 第一张点按钮,第二张往框里写字。
+分两张 : 第一张点按钮,第二张往输入框里写字。
 
 **第一张 : 点一个按钮**
 
@@ -788,7 +878,7 @@ sequenceDiagram
         alt 一直在用
           E-->>AI: refused「你正在用电脑,先不借」
         else 停手了
-          F-->>U: 橙色署名光标 + 屏幕四周橙色光圈,<br/>悬浮窗自己展开「正在用你的鼠标」,<br/>借完 2.5 秒收回
+          F-->>U: 橙色署名光标 + 屏幕四周橙色光圈,<br/>悬浮窗自己展开「正在借用你的系统鼠标」,<br/>借完 2.5 秒收回
           R->>A: 拉到前台、挪指针,点
           R->>A: 指针放回原处,前台还给原来的程序<br/>(你已经自己切到别的程序就不拉回)
           E->>E: 核实
@@ -799,7 +889,7 @@ sequenceDiagram
   end
 ```
 
-**第二张 : 往框里写字**
+**第二张 : 往输入框里写字**
 
 ```mermaid
 sequenceDiagram
@@ -866,6 +956,9 @@ sequenceDiagram
   participant B as 后台浏览器
   participant F as 桌面反馈
   AI->>E: 打开某个网页
+  opt 锁着屏
+    E-->>AI: refused(锁屏时网页工具也不做)
+  end
   E->>N: 这个网站在名单里吗<br/>(I See 开着时不限)
   alt 不在
     E-->>AI: refused「不在允许名单」
@@ -901,16 +994,21 @@ sequenceDiagram
     opt 网站要登录
       AI-->>U: 请你自己登
       U->>E: 同意叫出来
+      E->>B: 先逐页问 : 有没有没保存的内容
+      opt 有没保存的,或网页没回话
+        E-->>AI: refused(unsaved),什么都不关
+        AI-->>U: 问你还要不要,<br/>你说不要了才重开
+      end
       E->>B: 关掉,开成普通窗口
       U->>B: 自己登录
-      E->>B: 关掉窗口,无界面重开<br/>(登录留在这份配置里)
+      E->>B: 关掉窗口,无界面重开<br/>(登录留在这份配置里；<br/>关之前同样先问有没有没保存的)
     end
   end
 ```
 
 跟 Windows(3.8)一样;不同只在浏览器 : Linux 用 Chromium 或 Chrome(Ubuntu 上 snap 版 Chromium 也行)。你自己开着的浏览器 SeeU 只看不动(点、打字、按键、滚动都拒),网页一律交给这份后台浏览器。
 
-### 3.11 按一个键 / 快捷键(原生 App)
+### 3.11 按键盘上的键 / 快捷键(原生 App)
 
 > 按键**没有借真键盘的退路** : 后台按不进就照实报,不会借你的键盘再按一遍(怕回车、⌘V 这类按两次)。
 
@@ -930,6 +1028,10 @@ sequenceDiagram
   E->>S: 危险快捷键?<br/>(清空废纸篓、锁屏、注销、强制退出)
   opt 是
     S-->>AI: refused
+  end
+  E->>S: 编辑器里的运行 / 调试键?<br/>(F5、⌘R 这类)
+  opt 是
+    S-->>AI: refused(run_in_editor)<br/>「这一步请你自己按」
   end
   alt SeeU 单独打开的那份(VS Code、Chrome…)在跑
     E->>R: 按窗口标题找到对应页面<br/>(认不出 → wrong_window)
@@ -968,9 +1070,9 @@ sequenceDiagram
   end
 ```
 
-### 3.12 你自己开着的 Safari / Chrome 里看网页、点、填
+### 3.12 在你自己开着的 Safari / Chrome 里查看、点击、填写
 
-> 这是你平时用的那个浏览器(不是 3.5 的隐身浏览器)。SeeU 只碰**允许名单里的网站**,名单只有你能加 : AI 要加,得先问你,把你的原话带上。
+> 这是你平时用的那个浏览器(不是 3.5 的后台浏览器)。SeeU 只碰**允许名单里的网站**,名单只有你能加 : AI 要加,得先问你,把你的原话带上。
 > 三条路按顺序试 : ① 浏览器插件 ② 浏览器自带的「允许 Apple 事件里的 JavaScript」开关 ③ 辅助功能(谁都有,但只读得到当前显示的那个标签页)。Firefox 这类只有第 ③ 条。
 
 ```mermaid
@@ -1009,7 +1111,7 @@ sequenceDiagram
   alt 已经跳到名单外的网站
     W-->>AI: 不做,说明原因
   else 还在名单里
-    P->>B: 点 / 填(不动你的鼠标键盘)
+    P->>B: 点击 / 填(不动你的鼠标键盘)
     W->>W: 核实 : 点完比页面文字和网址<br/>(约 1.5 秒内最多再读 4 次)；打字读回
     alt 生效
       W-->>AI: delivered
@@ -1032,7 +1134,7 @@ sequenceDiagram
 
 不做的事 : 浏览器里不长按、不拖动、不按坐标点;滚动先问网页能不能滚。
 
-### 3.13 几个任务同时用 SeeU(排队)
+### 3.13 几个任务同时用 SeeU(排队调度)
 
 > 「任务」= 一个 AI 会话或一个自动化项目。同一个 App(Windows、Linux 上是同一个窗口)一次只让一个任务动手;借真鼠标全电脑一次只借给一个任务。
 
@@ -1082,7 +1184,7 @@ sequenceDiagram
 
 ## ④ 状态图
 
-### 4.1 隐身浏览器
+### 4.1 后台浏览器
 
 ```mermaid
 stateDiagram-v2
@@ -1092,7 +1194,7 @@ stateDiagram-v2
   Stopped: 停手
   [*] --> NotOpen
   NotOpen --> Hidden: 隐身拉起(你自己开着就不碰)
-  Hidden --> Hidden: 读 / 点 / 打字
+  Hidden --> Hidden: 读 / 点击 / 打字
   Hidden --> Out: 你点了程序坞图标或看画面
   Out --> Stopped: 约 0.3 秒内发现(在别的桌面约 1.5 秒),悬浮窗展开说明 + 提示条 + 取证
   Stopped --> Stopped: 再操作一律拒绝(藏回去也不放行)
@@ -1100,15 +1202,15 @@ stateDiagram-v2
   Hidden --> NotOpen: 干完退出
 ```
 
-### 4.2 悬浮窗
+### 4.2 悬浮标和悬浮窗
 
 ```mermaid
 stateDiagram-v2
   None: 不显示
   Badge: 悬浮标
   Win: 悬浮窗
-  Borrow: 借鼠标提示(自动展开的)
-  WinBorrow: 你开着的悬浮窗,换成借鼠标提示
+  Borrow: 借用提示(自动展开的)
+  WinBorrow: 你开着的悬浮窗,换成借用提示
   Stuck: 卡住说明
   Island: 灵动岛
   [*] --> None
@@ -1116,9 +1218,9 @@ stateDiagram-v2
   Badge --> Win: 你点开
   Win --> Badge: 你点收起,或 60 秒没动作
   Badge --> None: 自动 · 再 60 秒没动作,淡出
-  Badge --> Borrow: 自动 · 借真鼠标
+  Badge --> Borrow: 自动 · 借鼠标 / 借键盘 / 借前台 / 切桌面
   Borrow --> Badge: 自动 · 还回去 2.5 秒后收回
-  Win --> WinBorrow: 自动 · 借真鼠标
+  Win --> WinBorrow: 自动 · 借鼠标 / 借键盘 / 借前台 / 切桌面
   WinBorrow --> Win: 自动 · 还完换回来,不替你收
   Badge --> Stuck: 自动 · 某一步卡住
   Win --> Stuck: 自动 · 某一步卡住
@@ -1128,7 +1230,7 @@ stateDiagram-v2
     Live: 看画面
     Steps: 看操作
     [*] --> Live
-    Live --> Steps: 点「看操作」(隐身浏览器只有这个)
+    Live --> Steps: 点「看操作」(后台浏览器只有这个)
     Steps --> Live: 点「看画面」
   }
   Badge --> Island: 两个以上任务同时在跑(位置跟悬浮标共用)
@@ -1140,6 +1242,11 @@ stateDiagram-v2
   note left of Win
     AI 在用时:「正在…」下面灰字写原因
     按钮栏多一个「原因」开关(默认开)
+  end note
+  note left of Borrow
+    四种提示,各写一句
+    借鼠标「正在借用你的系统鼠标」、借键盘「正在借用你的系统键盘」
+    借前台「正在把应用切到最前面」、切桌面「可能切到应用所在桌面」(切桌面只在 Mac)
   end note
   note right of Island
     点开每个任务一行
@@ -1188,7 +1295,7 @@ mindmap
       辅助功能读控件
       网页元素清单
     做
-      点 · 长按
+      点击 · 长按
       打字 · 按键 · 菜单
       滚动 · 卡住补拖
       拖动 : 镜像后台 · 其余借鼠标
@@ -1203,7 +1310,7 @@ mindmap
       后台点击 · 不抢前台
       让路 · 借鼠标排队
       几个 AI 一起用 · 同 App 轮流
-      隐身浏览器
+      后台浏览器
       调试端口
     让你看得见
       悬浮窗 · 悬浮标
@@ -1212,6 +1319,7 @@ mindmap
       提示条
       AI 写的原因
       借鼠标一律提示
+      借前台 · 切桌面也提示
     守底线
       安全底线写死
       密码 App 不碰

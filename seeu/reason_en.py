@@ -399,6 +399,10 @@ PHRASES = [
     ("全选是 SeeU 直接把输入框里的文字设成选中做的(先核对过键盘焦点就在指明的窗口里)",
      "SeeU selected all by setting the field's selection directly (after confirming the keyboard focus is in the named window)"),
     ("」做的(效果相同,后台更可靠)", "” (same effect, more reliable in the background)"),
+    ("」是编辑器里的运行 / 调试,等于执行代码,SeeU 不按(这一步请你自己来)",
+     "” runs or debugs code in the editor, which means executing code, so SeeU won't press it (please do this step yourself)"),
+    ("要打的是编辑器命令面板里的运行 / 调试 / 任务 / 终端类命令,等于执行代码,SeeU 不打(这一步请你自己来)",
+     "this is a run / debug / task / terminal command for the editor's command palette, which means executing code, so SeeU won't type it (please do this step yourself)"),
     ("」,是危险操作,SeeU 不点(这一步请你自己来)", "”, a dangerous action, so SeeU won't click it (please do this step yourself)"),
     ("写值没写进去,把光标放进这个输入框也没成功;SeeU 没打字,先 see 再点一下这个框重试",
      "Setting the value didn't work and putting the cursor into this field failed too; SeeU typed nothing. See first, then tap the field and try again"),
@@ -449,6 +453,8 @@ PHRASES = [
     ("没标题的窗口", "an untitled window"),
     ("」起于 ", "\" since "), ("(有人在场)", " (someone present)"), ("(无人值守)", " (unattended)"),
     ("SeeU 真鼠标:", "SeeU real mouse: "),
+    ("后台已经试过一次(可能已经生效),等用户停手的时候画面又变了,没再借鼠标键盘重做;先看一眼(see)再决定要不要再做",
+     "The background route was already tried once (it may have worked), and the screen changed while waiting for the user to stop, so it was not repeated with the real mouse or keyboard. Look (see) before deciding whether to do it again"),
     ("后台已经试过一次(可能已经生效、只是画面没变),借真鼠标那一步排不上;先看一眼(see)再决定要不要再做",
      "The background route was already tried once (it may have worked without the screen changing); the real-mouse step couldn't get a turn. Look (see) before deciding whether to do it again"),
     ("另一个任务正在往「", "Another task is typing into \u201c"),
@@ -507,6 +513,20 @@ PHRASES = [
     ("已在后台打开 ", "opened in the background: "), ("(没拉到前台)。接下来用 seeu_see 看它的画面", " (not brought to the front). Next, call seeu_see on it"),
     ("(新版 macOS 里「辅助功能」叫「设备控制和数据访问」或「系统与App保护覆盖」(英文 Device Control and Data Access 或 System & App Protection Override),「屏幕与系统录音」叫「录屏与系统录音」)", "(Accessibility is called “Device Control and Data Access” or “System & App Protection Override” in newer macOS)"),
     # —— 千问:input_guard 让路的原话没收录,只换了「操作」→「用户正在operating电脑」
+    ("选中的字样子变了", "the selected text's look changed"),
+    ("按了,但读不回选中的字现在什么样,没法核对改成没有;先 see 看一眼,别反复按",
+     "pressed, but how the selected text looks now couldn't be read back, so it's unclear whether it worked; look (see) first and don't keep pressing"),
+    ("准备改格式时光标或选中的字变了,没按;先 see 看一眼,重新选中再做",
+     "the cursor or the selection changed just before formatting, so nothing was pressed; look (see), select the text again and retry"),
+    ("快捷键发了,但选中的字样子没变(这个框可能不能改格式,或 App 在后台没认)。先 see 看一眼,别反复按",
+     "the shortcut was sent but the selected text looks the same (this field may not support formatting, or the app ignored it in the background). Look (see) first and don't keep pressing"),
+    ("按钮的状态变了,但选中的字样子没变,这次没改成(App 在后台没认)。先 see 看一眼,别反复按;还不行就请用户把这个窗口点到前面再做",
+     "the button's state changed but the selected text looks the same, so the formatting wasn't applied (the app ignored it in the background). Look (see) first and don't keep pressing; if it still doesn't work, ask the user to bring that window to the front"),
+    ("等用户停手等了 ", "waited "),
+    (" 秒,这期间窗口挪动或改了大小,就没借鼠标键盘;先看一眼(see)再决定要不要做", " s for the user to stop; meanwhile the window moved or was resized, so the mouse and keyboard were not borrowed; look (see) before deciding whether to do it"),
+    (" 秒,这期间要点的地方画面变了,就没借鼠标键盘;先看一眼(see)再决定要不要做", " s for the user to stop; meanwhile the spot to act on changed, so the mouse and keyboard were not borrowed; look (see) before deciding whether to do it"),
+    (" 秒,这期间画面变了,就没借鼠标键盘;先看一眼(see)再决定要不要做", " s for the user to stop; meanwhile the screen changed, so the mouse and keyboard were not borrowed; look (see) before deciding whether to do it"),
+    (" 秒,这期间光标位置或框里的字变了,就没借鼠标键盘;先看一眼(see)再决定要不要做", " s for the user to stop; meanwhile the cursor or the text in the field changed, so the mouse and keyboard were not borrowed; look (see) before deciding whether to do it"),
     ("用户正在操作电脑(", "the user is using the computer ("), ("),停下交还给用户", "), stopping and handing control back to the user"),
     ("s 前有鼠标/键盘动静", "s ago there was mouse/keyboard activity"),
     ("用户还在用电脑(", ", the user is still using the computer ("), ("),停手", "), stopped"),
@@ -976,6 +996,7 @@ PHRASES = [
     ("系统没允许控制它", "macOS doesn't allow controlling it"), ("卡在系统授权弹窗上,去点「允许」", "stuck on a macOS permission prompt — click \"Allow\""),
     ("没有窗口,判断不了开关", "no window, can't tell the setting"), (";插件在线 ✅", "; extension online ✅"), ("开关没开(插件顶上)", "setting off (extension covers it)"),
     (";插件不在线", "; extension offline"), ("(中转没登记)", " (native host not registered)"),
+    ("插件不在线", "extension offline"), ("插件在线", "extension online"), (",网页里只能靠辅助功能", "; web pages only via Accessibility"),      # 火狐那行开头没分号
     ("调试端口(网页技术做的 App)", "Debug port (apps built with web technology)"), ("本机没有网页技术做的 App", "no apps built with web technology on this Mac"),
     ("个网页技术做的 App,测过能藏着用:", " apps built with web technology; tested to work hidden: "), ("个网页技术做的 App", " apps built with web technology"), (";没试(有的会禁掉):", "; not tried (some block it): "), ("本机", "this Mac has"),
     (";Claude 不碰", "; Claude is never touched"), (";只用 SeeU 专用那份,你自己开着的不碰", "; only SeeU's own instance is used, never yours"),
@@ -1090,6 +1111,8 @@ PATTERNS = [
     (r"(\S+) ([\d.]+) 秒没退出", r"\1 didn't quit within \2 s"),
     (r"镜像钉不成基准尺寸 (\d+)×(\d+)\(现在 (\d+)×(\d+),", r"iPhone Mirroring couldn't be set to the base size \1×\2 (now \3×\4, "),
 ]
+from seeu.common.pick_text import PHRASES as _PICK      # 选一段字(三个系统共用)
+PHRASES += _PICK
 _ORDER = sorted(PHRASES, key=lambda p: len(p[0]), reverse=True)
 _PUNCT = str.maketrans({"，": ", ", "。": ". ", "；": "; ", "：": ": ", "、": ", ", "（": " (", "）": ")", "「": " \"", "」": "\" ",
                         "？": "? ", "！": "! "})

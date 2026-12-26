@@ -130,7 +130,7 @@ def idle(t):
 def verb(t):
     """一行写的那句(不带「正在」):借鼠标 / 卡住 / 等下一步 / 动作。"""
     if borrow(t):
-        return _tr("card.borrow", "正在用你的鼠标")
+        return _tr("card.borrow", "正在借用你的系统鼠标")
     if queued(t):
         return _tr("island.queued", "排队中")
     if stuck(t):
@@ -447,7 +447,7 @@ def _draw(now, force=False):
     t, rest = lead, a[1:]
     notes = []
     if borrow(t):
-        notes.append(_tr("card.borrow_note", "别动鼠标,几秒后还你"))
+        notes.append(_tr("card.borrow_note", "请别动鼠标,几秒后还你"))
     elif stuck(t):
         notes.append(_tr("card.todo", "怎么办: {todo}", todo=t["stuck"].get("todo", "")))
     elif t.get("hidden"):

@@ -156,7 +156,8 @@ def _check_point(top, sx, sy):
 
 
 def _tell_float(top, kind):
-    """告诉浮标「正在借用户的鼠标 / 键盘」(变橙、提示别动、这几秒不接鼠标)。浮标只是显示,出错不能耽误干活。"""
+    """告诉浮标「正在借用户的鼠标 / 键盘」(变橙、提示别动、这几秒不接鼠标)。浮标只是显示,出错不能耽误干活。
+    kind = "front":借前台(目标窗口到前面一下再还回去)→ 浮标写「正在把应用切到最前面」。"""
     try:
         import os
         from seeu.win import floatwin

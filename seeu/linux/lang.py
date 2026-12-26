@@ -115,7 +115,7 @@ CLI = [
 
 # 小插件老版本(<3)的右上角提示写步骤名。原来放在片段表里按子串换,
 # 别的句子里带「打开 App」也会被换掉 → 挪出来,只在整个步骤名对上时换(step_tx)
-STEP_ONLY = {"开网页": "Opening page", "点菜单": "Using menu", "打开 App": "Opening app"}
+STEP_ONLY = {"选中文字": "Selecting text", "开网页": "Opening page", "点菜单": "Using menu", "打开 App": "Opening app"}
 
 
 def step_tx(step):
@@ -137,6 +137,7 @@ USAGE_EN = """SeeU for Linux (preview)
   python3 -m seeu windows                          list windows
   python3 -m seeu see <App>                        screenshot + numbered list
   python3 -m seeu tap <App> <number|name>          press a control
+  python3 -m seeu select <App> <number|name> "some text" [which match]   select part of a field's text
   python3 -m seeu type <App> <text> [--at number|name] [--enter]
   python3 -m seeu press <App> <key> [mods…] [--at number]
   python3 -m seeu scroll <App> [dy] [dx]          negative dy = scroll down

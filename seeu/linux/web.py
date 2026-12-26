@@ -135,8 +135,8 @@ def start(browser="chrome", visible=False):
     # 新会话 + 不接输入输出:脱离启动它的程序(MCP 服务、prlctl exec 一结束就收掉整组的),浏览器的日志也不混进协议
     p = subprocess.Popen(args, start_new_session=True, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                          stderr=subprocess.DEVNULL, close_fds=True)
-    t0 = time.time()
-    while time.time() - t0 < LAUNCH_WAIT:          # 硬上限
+    t0 = time.monotonic()          # 不看系统时钟(对时、改时间一跳就会提前报没起来)
+    while time.monotonic() - t0 < LAUNCH_WAIT:          # 硬上限
         try:
             cdp._http(port, "/json/version", timeout=1)
             d = dict(port=port, pid=p.pid, visible=bool(visible), browser=browser)

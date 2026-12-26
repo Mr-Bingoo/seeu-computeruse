@@ -175,6 +175,7 @@ def mirror_baseline(app="iPhone Mirroring", force=False):
             mi.key_cmd(app, "+", strict=True)
             ig.note_injected()
         try:
+            keys._seeu_notice = "keyboard"
             _real_mouse(app, keys)()
             g, route = _wait_base(app, g), "真按键"
         except Exception as ex:
@@ -987,6 +988,9 @@ def _ladder(app, steps, min_change=0.003, expect_factory=None):
                 # 后台那一下其实发出去了,报 busy 会让 AI 再来一遍(字打两遍、开关点两次)→ 报 ineffective,让它先看
                 return dict(outcome="ineffective", route=name, tried=tried, png=png, reason=str(ex), code="busy_after_try",
                             note=AFTER_TRY_NOTE)
+            if ex.code == "stale" and any(_sent(t) for t in tried[:-1]):
+                return dict(outcome="ineffective", route=name, tried=tried, png=png, reason=str(ex), code="busy_after_try",
+                            note=AFTER_WAIT_NOTE)
             return dict(outcome=ex.outcome, route=name, tried=tried, png=png, reason=str(ex), code=ex.code)
         except ax.AXRefused as ex:
             tried.append((name, f"refused:{ex}"))
@@ -1024,18 +1028,24 @@ def _ladder(app, steps, min_change=0.003, expect_factory=None):
 
 AFTER_TRY_NOTE = "后台已经试过一次(可能已经生效、只是画面没变),借真鼠标那一步排不上;先看一眼(see)再决定要不要再做"
 
+AFTER_WAIT_NOTE = "后台已经试过一次(可能已经生效),等用户停手的时候画面又变了,没再借鼠标键盘重做;先看一眼(see)再决定要不要再做"
+
+
+def _sent(t):
+    """tried 里的一条:这条路真发出去过没有(出错 / 被拒 / 排不上的不算)。"""
+    return not str(t[1]).startswith(("error:", "refused:", "busy:"))
+
 
 def _busy_after_bg(r, r2):
     """后台那几条路真发出去过(r 里有不是出错 / 被拒 / 排不上的记录)、借真鼠标这一步报「暂时忙」时,
     改报「已经试过一次」:原样报 busy 的话 AI 等几秒重来,同一个按钮会被点两下、同一段会被拖两遍。
     跟 _ladder 里同一条梯子上的做法、Windows 的 _tried_before 一致。r2["tried"] 调用方已经把两段接起来了。"""
-    if r2.get("outcome") != "busy":
+    stale = r2.get("code") == "stale"       # 等用户停手的时候变了:变化可能就是后台那一下造成的
+    if r2.get("outcome") != "busy" and not stale:
         return r2
-    done = [t for t in (r.get("tried") or [])
-            if not str(t[1]).startswith(("error:", "refused:", "busy:"))]
-    if not done:
+    if not any(_sent(t) for t in (r.get("tried") or [])):
         return r2
-    r2.update(outcome="ineffective", code="busy_after_try", note=AFTER_TRY_NOTE)
+    r2.update(outcome="ineffective", code="busy_after_try", note=AFTER_WAIT_NOTE if stale else AFTER_TRY_NOTE)
     return r2
 
 
@@ -1124,6 +1134,110 @@ def _btn_name(el):
     return (role, ax.attr(el, "AXTitle"), ax.attr(el, "AXDescription")) if role else None
 
 
+FORMAT_NAME = re.compile(r"\b(bold|italics?|underlined?|strikethrough|strike)\b|加粗|粗体|粗體|斜体|斜體|下划线|底線|删除线|刪除線", re.I)
+FORMAT_NO_CHANGE = ("按钮的状态变了,但选中的字样子没变,这次没改成(App 在后台没认)。先 see 看一眼,别反复按;"
+                    "还不行就请用户把这个窗口点到前面再做")
+
+
+FORMAT_SEEN = "选中的字样子变了"
+FORMAT_UNSURE = "按了,但读不回选中的字现在什么样,没法核对改成没有;先 see 看一眼,别反复按"
+FORMAT_MOVED = "准备改格式时光标或选中的字变了,没按;先 see 看一眼,重新选中再做"
+
+
+def _own_window_id(pid, f):
+    """控件 f 所在窗口的窗口号:位置大小在这个 App 的窗口里只对上一个才算,对不上 / 有两个一样的 → None(不猜)。"""
+    import Quartz
+    w = ax.attr(f, "AXWindow")
+    b = ax.frame(w) if w is not None else None
+    if not b:
+        return None
+    hit = []
+    for i in Quartz.CGWindowListCopyWindowInfo(Quartz.kCGWindowListOptionAll, 0) or []:
+        c = i.get("kCGWindowBounds") or {}
+        if i.get("kCGWindowOwnerPID") == pid and i.get("kCGWindowLayer", 0) == 0 and \
+                all(abs(float(c.get(k, -9)) - v) <= 1 for k, v in zip(("X", "Y", "Width", "Height"), b)):
+            hit.append(int(i["kCGWindowNumber"]))
+    return hit[0] if len(hit) == 1 else None
+
+
+def _picked_text(pid):
+    """(光标所在的框, 起点, 长度);没有选中的字 → None。"""
+    f = ax.attr(ax.app_element(pid)[0], "AXFocusedUIElement")
+    if f is None or ax.attr(f, "AXRole") not in ax.TEXT_ROLES:
+        return None
+    sel = _range(ax.attr(f, "AXSelectedTextRange"))
+    return (f, sel[0], sel[1]) if sel and sel[1] > 0 else None
+
+
+def _format_ready(app, check=None):
+    """要给选中的字改格式(名字像「加粗」的按钮、⌘B / ⌘I / ⌘U)之前:让那个框所在的窗口当键盘窗口(不换前台),App 才知道改哪儿。
+    返回 (框, 起点, 长度, 现在的样子) 给按完核对用;没有选中的字、不归这条管 → None。
+    check:指明了窗口时的核对,没过就什么都不发(后面按键那步会照常报)。App 已经在前台、认不准是哪个窗口 → 不发,只核对。
+    发完光标或选中的字变了 → 抛 AXRetry,不按。"""
+    from seeu_lib import input_guard as ig
+    try:
+        if _is_canvas(app) or _is_browser_app(app):
+            return None
+        pid = _pid(app)
+        if check:
+            check(pid)
+        st = _picked_text(pid)
+        if not st:
+            return None
+        look = ax.text_look(*st)
+        fa = ig.frontmost_app()
+        wid = None if fa and fa["pid"] == pid else _own_window_id(pid, st[0])
+        sent = bool(wid) and bg.key_window(pid, wid)
+    except Exception:   # noqa: BLE001 —— 只是锦上添花,出错照原来按
+        return None
+    if sent:
+        time.sleep(0.15)
+        try:
+            now = _picked_text(pid)
+            same = bool(now) and now[1:] == st[1:] and (now[0] == st[0] or ax.frame(now[0]) == ax.frame(st[0]))
+        except Exception:   # noqa: BLE001
+            same = False
+        if not same:
+            raise ax.AXRetry(FORMAT_MOVED, "failed")
+    return st + (look,)
+
+
+def _format_result(st):
+    """按完等一会儿,看那段字的样子:"changed" 变了 / "same" 没变 / None 读不到。"""
+    t0 = time.time()
+    while True:
+        try:
+            now = ax.text_look(*st[:3])
+        except Exception:   # noqa: BLE001
+            now = None
+        if now and now != st[3]:
+            return "changed"
+        if time.time() - t0 > SELF_VERIFY_S:
+            return "same" if now else None
+        time.sleep(0.05)
+
+
+def _is_format_key(key, mods):
+    from seeu import safety
+    return key in ("b", "i", "u") and set(safety.norm_mods(mods)) == {"cmd"}
+
+
+def _format_key_done(r, st):
+    """选着字按 ⌘B / ⌘I / ⌘U 之后:字的样子真变了 → 成;没变 → 不报成。读不到样子的照原来的结果。"""
+    if not (st and st[3]) or r.get("outcome") not in ("delivered", "unverified", "ineffective"):
+        return r
+    got = _format_result(st)
+    if got == "same":
+        r.update(outcome="unverified", reason=FORMAT_KEY_NO_CHANGE)
+    elif got == "changed" and r["outcome"] != "delivered":
+        r["outcome"] = "delivered"
+        r.pop("reason", None)
+    return r
+
+
+FORMAT_KEY_NO_CHANGE = "快捷键发了,但选中的字样子没变(这个框可能不能改格式,或 App 在后台没认)。先 see 看一眼,别反复按"
+
+
 def _press_seen(app, e):
     """按下 see / find 时拿到的那个控件本身。原来传编号让 ax.press 重新遍历后按序号取,
     see 和 tap 之间界面多一行、焦点窗口一换就按到另一个控件,而且多半报 delivered。
@@ -1138,6 +1252,9 @@ def _press_seen(app, e):
     act = "AXPress" if "AXPress" in acts else ("AXPick" if "AXPick" in acts else None)
     if not act:
         raise ax.AXError(f"{ax.describe(e)} 不支持按下")
+    fmt = None
+    if e["role"] not in ("AXMenuItem", "AXMenuBarItem") and FORMAT_NAME.search(f"{e.get('title') or ''} {e.get('desc') or ''}"):
+        fmt = _format_ready(app)
     v0 = ax.attr(e["el"], "AXValue")
     name0 = _btn_name(e["el"])
     _watch(app)       # 按控件这条路原来不叫悬浮窗(只有后台点击 / 打字路会),按按钮时用户看不到 SeeU 在干活
@@ -1159,6 +1276,11 @@ def _press_seen(app, e):
             if name1 != name0 and (name1 or _app_replies(app)):      # 读不到可能只是程序正卡着,不算「没了」
                 raise _SelfVerified(PRESS_BTN_CHANGED)
             time.sleep(0.05)
+    if fmt and fmt[3]:              # 改格式的按钮:按钮自己变了不算数,看选中的字真变了没有
+        got = _format_result(fmt)
+        if got == "changed":
+            raise _SelfVerified(FORMAT_SEEN)
+        raise ax.AXRetry(FORMAT_NO_CHANGE if got == "same" else FORMAT_UNSURE, "unverified")
     # 勾选框、单选、开关这类「按一下值就变」的控件,按完读一下它自己的值,变了就是生效了。
     #   原来只比截图:窗口在后面 / 变化太小时看不出来 → 判没生效 → 换下一条路再点一次 → 把勾又点了回去
     #   (文本编辑:辅助功能按下 0→1,后台点击又 1→0,还报 ineffective)。
@@ -1298,11 +1420,165 @@ def _modal_recheck(app, pts, e=None):
         raise ig.GuardBlocked("modal_sheet", "目标应用的弹窗变了(跟 see 时不一样),不点,先 see 一次", pid=None)
 
 
-def _real_mouse(app, fn, modal=False):
-    """真鼠标兜底:拿桌面锁 → 让路检查 → 激活窗口 → 做 → 还原前台和鼠标 → 放锁。
+BORROW_WAIT_S = 6.0        # 借之前用户在用电脑:先等他停手(1 秒没动 = 停了),最多等这么久(Windows / Linux 同)
+BORROW_POLL_S = 0.1
+# 系统报的「多久没动」会偏大 0.5 ~ 1.03 秒(鼠标一直在动也这么报)→ 要真停够约 1 秒,得等它报到 2 秒;
+# 拿 1 秒去判,手还在动就会碰巧放行
+BORROW_IDLE_S = 2.0
+WAIT_MOVED = "窗口挪动或改了大小"
+WAIT_CHANGED = "要点的地方画面变了"
+WAIT_FIELD = "光标位置或框里的字变了"
+WAIT_SCREEN = "画面变了"
+WAIT_SCREEN_MIN = 0.003    # 读不到框里字的(镜像)打字:整块画面变了这么多就不打(同「有没有生效」的门槛)
+WAIT_STALE = "等用户停手等了 {n:.0f} 秒,这期间{what},就没借鼠标键盘;先看一眼(see)再决定要不要做"
+
+
+def _wait_user(app, ig, where=None, state=None):
+    """借真鼠标 / 真键盘之前的让路。用户在用电脑 → 等他停手,最多 BORROW_WAIT_S 秒;还在用照旧抛 UserTakeover(报 user_busy)。
+    真等过才核对:等的时候用户可能动过目标窗口 → 变了就不做,报 stale。
+      where() → (要点的屏幕点列表, 按编号点的控件或 None):窗口挪了、起点 / 终点附近画面变了、那个控件不在原处了;
+      state() → 光标所在输入框的样子(_field_state),打字用;镜像、模拟器读不到框 → 比整块画面。
+    程序自动跑那一档(SEEU_INPUT_MODE=script)有自己的暂停规矩,不走这里。"""
+    if getattr(ig, "_suspended", 0) or ig.input_mode() != "manual" or not ig.user_active(BORROW_IDLE_S)[0]:
+        ig.yield_to_user()
+        return
+    from seeu import sched as _sc
+    pts, e = where() if where else ([], None)
+    ends = [pts[0], pts[-1]] if len(pts) > 1 else list(pts)
+    canvas = bool(state) and _is_canvas(app)
+    snap = {}
+    if ends or canvas:
+        _sc._snap_before(app, snap)
+    el = (e or {}).get("el")
+    at0 = ax.frame(el) if el is not None else None
+    st0 = state() if state else None
+    t0 = time.monotonic()
+    while True:
+        busy, why = ig.user_active(BORROW_IDLE_S)
+        if not busy:
+            break
+        if time.monotonic() - t0 >= BORROW_WAIT_S:
+            raise ig.UserTakeover("user_takeover", f"用户正在操作电脑({why}),停下交还给用户")
+        time.sleep(BORROW_POLL_S)
+    if _other_desktop(app):              # 等的时候用户切了桌面 / 挪了窗口
+        raise ax.AXRefused(OTHER_DESKTOP)
+    what = _wait_changed(app, _sc, snap, ends, canvas)
+    if what is None and at0 and ax.frame(el) != at0:
+        what = WAIT_CHANGED              # 列表滚了整数行:附近看着一样,那个控件其实不在原处了
+    if what is None and state and state() != st0:
+        what = WAIT_FIELD
+    if what:
+        raise ax.AXRetry(WAIT_STALE.format(n=time.monotonic() - t0, what=what), "failed", "stale")
+
+
+def _wait_changed(app, _sc, snap, ends, canvas):
+    """等之前拍的(snap)跟现在比:哪里变了 → 一句话;没变 / 比不了 → None。"""
+    g0, before = snap.get("geo"), snap.get("before")
+    if g0:
+        try:
+            g1 = _sc._win_rect(app)
+        except Exception:   # noqa: BLE001
+            g1 = None
+        if g1 and any(abs(a - b) > 2 for a, b in zip(g0, g1)):
+            return WAIT_MOVED
+    if not before:
+        return None
+    for i, p in enumerate(ends):
+        # 拖动的终点可以在窗口外(桌面、别的 App):那里这张图比不了
+        if i and g0 and not (g0[0] <= p[0] <= g0[0] + g0[2] and g0[1] <= p[1] <= g0[1] + g0[3]):
+            continue
+        ch = _sc._changed(app, before, p)
+        if ch is not None and ch >= _sc.STALE_CHANGE:
+            return WAIT_CHANGED
+    if canvas:
+        try:
+            from seeu_lib import wait
+            if wait.frame_change(before, shoot(app), _verify_box(app, before)) >= WAIT_SCREEN_MIN:
+                return WAIT_SCREEN
+        except Exception:   # noqa: BLE001 —— 截不到图就比不了,跟不等的时候一样照做
+            pass
+    return None
+
+
+def _field_state(app):
+    """光标在哪个控件、里面是什么字(等用户停手前后比);读不到的那项是 None。
+    控件按类型和位置认,不比对象:有的 App 每读一次就换一批控件对象。"""
+    f = None
+    try:
+        f = ax.attr(ax.app_element(_pid(app))[0], "AXFocusedUIElement")
+        who = (ax.attr(f, "AXRole"), ax.frame(f)) if f is not None else None
+    except Exception:   # noqa: BLE001
+        who = None
+    try:
+        rng = _range(ax.attr(f, "AXSelectedTextRange")) if f is not None else None      # 光标挪了、选中的那段变了也算变
+    except Exception:   # noqa: BLE001
+        rng = None
+    return who, _focused_text(app), rng
+
+
+FRONT_NOTICE_S = 0.4       # 要把目标切到前台时,悬浮标先弹开说一声,留这么久给人看见再切
+
+
+def _front_notice(app, kind):
+    """借鼠标 / 借键盘要把目标切到前台(全屏用别的程序时会连带切桌面)之前,先让悬浮标弹开「正在借用你的系统鼠标 / 键盘」。
+    原来这句提示挂在「点 / 打字」那一刻,切前台排在它前面 → 人先被切走、后看到提示。
+    目标本来就在前台、悬浮窗关着:不提示、不等。任何异常都吞掉(提示不能挡住正事)。"""
+    try:
+        if os.environ.get("SEEU_NO_WATCH") or str(_settings().get("监看小窗", "开")).strip() in ("关", "off"):
+            return False
+        from seeu_lib import input_guard as ig
+        fa = ig.frontmost_app()
+        if fa and fa["pid"] == _pid(app):
+            return False
+        _watch(app, "keyboard" if kind == "keyboard" else "move")
+        time.sleep(FRONT_NOTICE_S)
+        return True
+    except Exception:   # noqa: BLE001
+        return False
+
+
+def jump_notice(app, desk=False, wait=False):
+    """SeeU 的动作让目标程序跑到了前面(点菜单、右键菜单、打开程序、浏览器自己跳出来),悬浮标弹开说一声:
+    desk=True 写「可能切到应用所在桌面」(目标窗口在别的桌面,人会被带过去),否则写「正在把应用切到最前面」。
+    wait=True:事先就知道会切时用,弹开后等 FRONT_NOTICE_S 再动手。
+    wait=False:程序已经跳出来了,调用方马上要把前台还回去 → 提示放到旁边去发,不等它
+    (悬浮标进程还没起来时,发一条要先等它起来,最多 3 秒;这几秒里用户打的字会落进跳出来的程序)。
+    连发两条:悬浮标正显示浏览器卡片时,第一条只让它退出浏览器卡片,第二条才弹开写字。
+    悬浮窗关着不提示、不等;任何异常都吞掉。"""
+    try:
+        if os.environ.get("SEEU_NO_WATCH") or str(_settings().get("监看小窗", "开")).strip() in ("关", "off"):
+            return False
+        kind = "desk" if desk else "front"
+
+        def tell():
+            try:
+                _watch(app, kind)
+                _watch(app, kind)
+            except Exception:   # noqa: BLE001
+                pass
+        if wait:
+            tell()
+            time.sleep(FRONT_NOTICE_S)
+        else:
+            t = threading.Thread(target=tell, name="seeu-jump-notice", daemon=True)
+            _JUMP_T[0] = t
+            t.start()
+        return True
+    except Exception:   # noqa: BLE001
+        return False
+
+
+_JUMP_T = [None]           # 最近一次放到旁边发的提示(测试等它发完用)
+
+
+def _real_mouse(app, fn, modal=False, state=None):
+    """真鼠标兜底:拿桌面锁 → 让路检查 → (悬浮标先说一声)→ 激活窗口 → 做 → 还原前台和鼠标 → 放锁。
+    切前台前悬浮标弹开写哪一句(_front_notice):fn 上带 _seeu_notice = "keyboard" 写键盘那句,不带写鼠标那句
+    (不加参数:好些老测试把这个函数换成了固定参数的替身)。
     modal=True:fn 里会查「目标弹着对话框 / 表单就不点」(ig.guarded)的,激活前先查一遍。
     modal 也可以是返回 (要点的屏幕点列表, 按编号点的控件或 None) 的函数:AI 明确指着看过的弹窗里面(_in_modal)就不拦
-    (fn 里自己也要按同样办法放开)。"""
+    (fn 里自己也要按同样办法放开)。
+    state:打字用,返回光标所在输入框的样子(_field_state);等过用户停手后变了就不打。"""
     from seeu_lib import desktop_lock as dl, input_guard as ig
 
     def act():
@@ -1310,7 +1586,8 @@ def _real_mouse(app, fn, modal=False):
             raise ax.AXRefused(OTHER_DESKTOP)
         # 先让路再激活。原来激活后才在 fn 里查用户在不在用 → 用户在用就停手,
         # 但前台已经被抢、还原又因"用户在用"跳过,目标 App 一直挂在前台
-        ig.yield_to_user()
+        # 用户在用不再直接放弃,先等他停手
+        _wait_user(app, ig, modal if callable(modal) else None, state)
         if modal:
             # 弹窗 / 表单这条规则原来只在激活之后(fn 里的 ig.guarded)才查 → 注定被拦的也先把目标拉到前台
             # (Parallels 设置的表单里点下拉框:没点,但窗口被激活变亮)。它按进程号读,不用在前台 → 提到激活前。
@@ -1340,8 +1617,13 @@ def _real_mouse(app, fn, modal=False):
         _rebase()                         # 让路、排队都等完了,真动手前重拍「动作前」
         try:
             _halo("real", 5)              # 借用系统鼠标期间亮光圈(按档位);结束后 0.8 秒淡出
-            with ig.FrontState(avoid_owner=ax.local_name(bg.split_target(app)[0]) if _is_canvas(app) else None):
+            with ig.FrontState(avoid_owner=ax.local_name(bg.split_target(app)[0]) if _is_canvas(app) else None) as fs:
+                _front_notice(app, getattr(fn, "_seeu_notice", "mouse"))
                 _activate(app)
+                try:                      # 记下切了谁:停手时用户在操作,也能切回他原来的程序;读不到进程号就不记
+                    fs.took(_pid(app))
+                except Exception:   # noqa: BLE001
+                    pass
                 fn(ig)
         finally:
             _halo("real", 0.8)
@@ -1359,6 +1641,23 @@ from seeu.where import settings_file as _sf
 from seeu.common import settings as _cfg     # A3:设置文件的读写三个系统共用一份
 from seeu.common import flock as _flk        # B2:文件锁的拿 / 放 / 等,几处共用一份
 from seeu.common import borrow as _borrow     # v2.0.0:借真键盘打字前「字多先问」
+from seeu.common import run_rules as _run     # 编辑器里的运行 / 调试入口(三个系统共用一份表)
+
+
+def _run_family(app, pid=None):
+    """这个 App 是哪一家编辑器(读不到、不是编辑器 → None)。"""
+    try:
+        from seeu import safety
+        name, bundle = safety._info(pid or _pid(app))
+        return _run.family(name, bundle)
+    except Exception:   # noqa: BLE001
+        return None
+
+
+def _run_refused(what=None, route=None):
+    """编辑器里的运行 / 调试不按。what 给了 = 键 / 菜单 / 按钮;不给 = 往命令面板里打的命令名。"""
+    return dict(outcome="refused", route=route, tried=[], png=None, code=_run.CODE,
+                reason=_run.REASON.format(what=what) if what else _run.REASON_PALETTE)
 _SETTINGS = _sf()  # 插件版存用户文件夹(seeu/where.py)
 
 
@@ -1510,6 +1809,9 @@ def real_mode():
 
 def real_allowed(allow=None):
     """现在能不能借真鼠标/真键盘。allow = 用户在「问我」时的回答:once(仅此一次)/ auto(自动使用,本轮不再问)。"""
+    if real_mode() == "off":       # 「关」就是关 —— 之前问过得到的「就这一次 / 本轮不再问」一起作废(原来带着它照样能借)
+        _SESSION_AUTO[0] = False
+        return False
     a = str(allow or "").strip().lower()
     if a in ALLOW_AUTO:
         _SESSION_AUTO[0] = True
@@ -1691,8 +1993,8 @@ def _watch(app, kind=None, x=None, y=None):
         if not g:
             return
         mode = "real" if kind is not None else "bg"     # 只有真鼠标那条路会带 kind 进来(见 _cursor)
-        if kind == "keyboard":                          # 借真键盘(_front_type)→ 浮标写「正在用你的键盘」
-            mode = "keyboard"
+        if kind in ("keyboard", "front", "desk"):       # 借真键盘 → 「正在借用你的系统键盘」;切前台 / 切桌面各一句
+            mode = kind
         ww.show(g["id"], mode)
         try:                                            # 灵动岛那行的圆点用这个任务的光标色
             from seeu import sched as _sc
@@ -2006,6 +2308,97 @@ def _with_hit(fn):
     return wrap
 
 
+SELECT_READBACK_S = 1.0      # 写完立刻读回可能还是旧值
+SELECT_SETTLE_S = 0.2        # 有的程序过一会儿自己把选区改回去:隔这么久再读一次
+
+
+def select_text(app, target, text, nth=None):
+    """在输入框里选中其中一段字(后台,不借鼠标)。target = 输入框的编号 / 名字;text 要一字不差;有好几处时 nth = 第几处(从 1 数)。"""
+    from seeu import safety, web
+    from seeu.common import pick_text as pt
+    if web.is_browser(web.canon(app)) or web.is_cdp(app):
+        return pt.failed(pt.NO_WEB, "bad_args")
+    ref = _host_refused(app)
+    if ref:
+        return ref
+    if _is_canvas(app):
+        return pt.failed(pt.NO_READ)
+    try:
+        x, y, e = _resolve(app, target)
+    except Stale as ex:
+        return pt.failed(str(ex), "stale")
+    if e is None or e.get("role") not in ax.TEXT_ROLES:
+        return pt.failed(pt.NOT_FIELD, "bad_target")
+    el = e["el"]
+    try:
+        ax.check_safe(e, typing=True)         # 密码框、验证码框、窗口上弹着对话框
+    except ax.AXRefused as ex:
+        return dict(outcome="refused", route=pt.ROUTE, tried=[(pt.ROUTE, f"refused:{ex}")], png=None, reason=str(ex))
+    try:
+        ed = _is_editor_app(_pid(app))
+    except Exception:   # noqa: BLE001
+        ed = False
+    if _looks_terminal(el, editor=ed):        # 编辑器里嵌着的终端不碰(同 type_covered)
+        return dict(outcome="refused", route=pt.ROUTE, tried=[(pt.ROUTE, "refused:terminal")], png=None, reason=TERMINAL_FOCUS)
+    val = ax.attr(el, "AXValue")
+    if not pt.readable(val):
+        return pt.failed(pt.NO_READ)
+    try:
+        s, t = pt.locate(val, text, nth)
+    except pt.Pick as ex:
+        return pt.failed(str(ex), ex.code)
+    want = (_utf16_len(val[:s]), _utf16_len(val[s:t]))
+    _shown_at(app, x, y)
+    try:
+        ax._focus(app, e)                     # 先让它所在的窗口成为这个 App 的焦点窗口(不抢前台),接着的打字 / 快捷键才落在这里
+    except Exception:   # noqa: BLE001
+        pass
+    try:
+        ax.set_attr(el, "AXFocused", True)
+    except Exception:   # noqa: BLE001 —— 有的控件不让设;下面照样核焦点
+        pass
+
+    def got():
+        r = ax._axvalue(ax.attr(el, "AXSelectedTextRange"), ["location", "length"])
+        return (int(r[0]), int(r[1])) if r else None
+    try:
+        ax.set_attr(el, "AXSelectedTextRange", ax._AX["AXValueCreate"](ax.kAXValueCFRangeType, want))
+        t0 = time.time()
+        while got() != want:
+            if time.time() - t0 > SELECT_READBACK_S:
+                return pt.failed(pt.NO_TAKE, touched=True)
+            time.sleep(0.05)
+        time.sleep(SELECT_SETTLE_S)
+        if got() != want:
+            return pt.failed(pt.NO_TAKE, touched=True)
+    except Exception:   # noqa: BLE001
+        return pt.failed(pt.NO_TAKE, touched=True)
+    if ax.attr(el, "AXValue") != val:         # 选的这一下里框里的字变了(用户在改):位置对不上
+        return pt.failed(pt.CHANGED, touched=True)
+    picked = ax.attr(el, "AXSelectedText")    # 位置对得上还不够:有的网页壳 App 选区和整段字不是同一套数法
+    if isinstance(picked, str) and picked and not pt.same(picked, val[s:t]):
+        return pt.failed(pt.NO_TAKE, touched=True)
+    return pt.done(_is_focused(app, el), (x, y), note=None if picked else pt.NO_CONTENT)
+
+
+def _is_focused(app, el):
+    """键盘焦点是不是就在这个控件(读不到算不是)。"""
+    try:
+        f = ax.attr(ax.app_element(_pid(app))[0], "AXFocusedUIElement")
+        return f is not None and (f == el or (ax.attr(f, "AXRole") == ax.attr(el, "AXRole") and ax.frame(f) is not None
+                                              and ax.frame(f) == ax.frame(el)))
+    except Exception:   # noqa: BLE001
+        return False
+
+
+def _shown_at(app, x, y):
+    """代理光标挪到那里(只是显示)。"""
+    try:
+        _cursor(app, "click", x, y)
+    except Exception:   # noqa: BLE001
+        pass
+
+
 def type_covered(app, target, text, enter=False):
     """往被同 App 另一个窗口盖着的输入框里写字(tap 报了 code=covered_field 之后由 seeu_type 调)。
     按键会落进上面那个窗口的焦点,所以不按键:能写 AXSelectedText 就插在框里现在的光标处(保留格式、撤销);
@@ -2018,6 +2411,8 @@ def type_covered(app, target, text, enter=False):
         safety.check_app(app)
     except safety.Refused as ex:
         return dict(outcome="refused", route=None, tried=[], png=None, reason=str(ex))
+    if _run.palette_hit(_run_family(app), text):
+        return _run_refused()
     try:
         _x, _y, e = _resolve(app, target)
     except Stale as ex:
@@ -2382,6 +2777,8 @@ def type(app, text, enter=False, fallback=True, allow=None):
     """往 App 当前的输入焦点里打字(细节见 _type)。没有 target 参数:要先对准某个输入框,
     先 tap(app, 编号或屏幕点, real=False) 点进去再调本函数(MCP 的 seeu_type 带 target 时就是这个顺序)。
     「画面上有密码类字样」的提醒放在这里加,_type 里哪条路先 return 都带得上。"""
+    if _run.palette_hit(_run_family(app), text):        # 往编辑器命令面板里打运行 / 调试 / 任务 / 终端类命令名
+        return _run_refused()
     box = {}
     r = _type(app, text, enter, fallback, allow, box)
     scr = box.get("scr")
@@ -2533,7 +2930,9 @@ def _type(app, text, enter=False, fallback=True, allow=None, box=None):
             # v2.0.0 借用鼠标 = 开也一样,要借真键盘打的字超过 100 个先问(Gemini 713 个字占了用户键盘 55 秒)
             fallback, long_ask = None, True
     if fallback and not browser and not ocr_check and bg.split_target(app)[0] not in NO_FRONT_TYPING:
-        front = _real_mouse(app, lambda ig: _front_type(app, ig, text, False))
+        _ft = lambda ig: _front_type(app, ig, text, False)   # noqa: E731
+        _ft._seeu_notice = "keyboard"
+        front = _real_mouse(app, _ft, state=lambda: _field_state(app))
         steps.append(("前台打字", lambda: (_before_front(), front())[1]))
     before_txt = _focused_text(app)
     _TYPED_WIN.pop(app, None)
@@ -3464,6 +3863,28 @@ class _TypeLock:
                 self.f.close()
 
 
+def _hidden_box(app, f, box):
+    """名单里的网页壳 App(apps.AX_REFRESH_BUNDLES)窗口看不见时:找出光标在的输入框,先让它把最新内容交出来,返回这个框。
+    不归这条路管 / 找不到框 → None(照旧读)。原来读到的是上一拍的旧字,打进去了也报「没法核对」。"""
+    try:
+        bid = _bundle_of(_pid(app)).lower()
+        if not any(bid.startswith(b) for b in _apps.AX_REFRESH_BUNDLES) or stale_why(app) is None:
+            return None
+        el = next((e for e in (box, f) if e is not None and ax.attr(e, "AXRole") in ax.TEXT_ROLES), None)
+        if el is None:
+            el = _focused_text_el(app)
+        if el is None:
+            return None
+        ax.perform(el, "AXScrollToVisible")       # 只当刷新用:输入框本来就在画面里,不会真滚
+        time.sleep(AX_REFRESH_S)
+        return el
+    except Exception:   # noqa: BLE001
+        return None
+
+
+AX_REFRESH_S = 0.1
+
+
 def _focused_text(app):
     """目标 App 当前焦点输入框里的文字(辅助功能读,App 在后台也能读);读不到返回 None。"""
     if _is_canvas(app):
@@ -3472,6 +3893,10 @@ def _focused_text(app):
         el, _ = ax.app_element(_pid(app))
         f = ax.attr(el, "AXFocusedUIElement")
         box = getattr(_FIELD, "el", None)
+        fresh = _hidden_box(app, f, box)
+        if fresh is not None:
+            v = ax.attr(fresh, "AXValue")
+            return v if isinstance(v, str) else None
         if box is not None and (f is None or ax.attr(f, "AXRole") not in ax.TEXT_ROLES):
             # 指明了往哪个框打、焦点读到的却不是输入框(JetBrains 的 Java 界面:焦点是「JavaAxIgnore」、值永远是 0)→ 读那个框自己的字
             v = ax.attr(box, "AXValue") if ax.attr(box, "AXRole") in ax.TEXT_ROLES else None
@@ -3516,7 +3941,7 @@ def redo_check(app, text, before):
       "in"   = 这段字比打字前多出现了一次:其实进去了,算成;
       "no"   = 程序有回话、框里跟打字前一样:真没进,可以重打;
       "stop" = 拿不准(读不出字 / 原来就有这段字 / 字还在变 / 一直没回话):不重打,把原因告诉 AI。
-    真机:Copilot for Xcode 的搜索框打第一个字就卡住几秒、JetBrains 的焦点永远读成 0,原来都当成没进又打一遍(「seeuseeu」)。"""
+    例:Copilot for Xcode 的搜索框打第一个字就卡住几秒、JetBrains 的焦点永远读成 0,原来都当成没进又打一遍(「seeuseeu」)。"""
     if _java_focus(app):
         return "stop", TYPE_BLIND
     n0, t0, still = (before or "").count(text), time.time(), 0
@@ -3622,7 +4047,7 @@ def _front_type(app, ig, text, enter):
         blk = _key_danger_block(app, "return", pid=pid)
         if blk:
             raise ax.AXRefused(blk["reason"])
-    _watch(app, "keyboard")           # 借真键盘 → 浮标变橙、弹开「正在用你的键盘 / 别碰键盘」(照 Windows)
+    _watch(app, "keyboard")           # 借真键盘 → 浮标变橙、弹开「正在借用你的系统键盘 / 请别碰键盘」(照 Windows)
     try:
         # 前台兜底原来还是走同一个私有接口(SLEventPostToPid),它不在 / 坏了兜底也一起坏 →
         #   私有接口不可用,或第一下就因接口本身出错(不是安全底线、焦点不对这类拒绝)时,改发系统公开的键盘事件(CGEventPost,发给前台)
@@ -4097,6 +4522,11 @@ def _tap_danger_block(e, app=None, x=None, y=None):
             safety.check_finder_button(names)
     except safety.Refused as ex:
         return dict(outcome="refused", route=None, tried=[], png=None, reason=str(ex))
+    if app is not None and names and _run_family(app):  # 编辑器里叫 Run / Debug / 运行 / 调试 的按钮、菜单项不点
+        for n in names:
+            hit = _run.name_hit(n)
+            if hit:
+                return _run_refused(hit)
     return None
 
 
@@ -4343,6 +4773,9 @@ def press(app, key, *mods, window=None, tab=None):
         safety.check_keys(key, mods)
     except safety.Refused as ex:
         return dict(outcome="refused", route=None, tried=[], png=None, reason=str(ex))
+    hit = _run.key_hit(_run_family(app), "mac", safety.norm_key(key), safety.norm_mods(mods))
+    if hit:                                             # 编辑器里的运行 / 调试键(F5、⌘R…)不按
+        return _run_refused(_run.key_text(safety.norm_key(key), safety.norm_mods(mods)))
     h = _cdp_handle(app)
     if h:
         from seeu import cdp
@@ -4795,9 +5228,15 @@ def _press_native(app, key, *mods, window=None):
     sr = _select_all_ax(app, key, mods, check)      # 名单里的网页壳 App,⌘A 直接设选中范围
     if sr:
         return sr
+    fmt = None
+    if _is_format_key(nk, mods) and not _run_family(app):      # 编辑器里 ⌘B 是别的功能
+        try:
+            fmt = _format_ready(app, check)          # 选着字按 ⌘B 这类:窗口不是键盘窗口时菜单是灰的、发键也不认
+        except ax.AXRetry as ex:
+            return dict(outcome=ex.outcome, route=None, tried=[], png=None, reason=str(ex))
     mr = _press_via_menu(app, key, mods, check)      # ⌘ 快捷键先按对应菜单项(上面那些安全检查都过了才到这)
     if mr:
-        return mr
+        return _format_key_done(mr, fmt)
     sr = _select_all_ax(app, key, mods, check, fallback=True)   # 菜单灰了(App 隐藏)/ 没有全选菜单 → 直接设选中
     if sr:
         return sr
@@ -4837,7 +5276,7 @@ def _press_native(app, key, *mods, window=None):
         bk.press(pid, key, mods)
     r = _ladder(app, [("后台按键", act)], min_change=0.001, expect_factory=_fine_expect(app, min_change=0.001))
     try:
-        return _key_verify(app, r, box.get("before"), nk, mods)
+        return _format_key_done(_key_verify(app, r, box.get("before"), nk, mods), fmt)
     except Exception as ex:   # noqa: BLE001      键已经发出去了:核实出错不能报 failed(AI 会重按)
         if r.get("outcome") == "ineffective":
             r.update(outcome="unverified", reason=KEY_NO_CHANGE)
@@ -4851,6 +5290,9 @@ def menu(app, *path):
         safety.check_menu(path)
     except safety.Refused as ex:
         return dict(outcome="refused", route=None, tried=[], png=None, reason=str(ex))
+    hit = _run.menu_hit(_run_family(app), path)         # 编辑器的 Run / Debug 菜单、Run Task 这类菜单项不点
+    if hit:
+        return _run_refused(hit)
     # 菜单里的「粘贴」跟 ⌘V 是同一件事。先按文字认(哪一级写着粘贴都算)……
     if any(PASTE_MENU.search(str(p)) for p in path):
         r = _secret_block(app, "粘贴")
@@ -4884,6 +5326,10 @@ def _keep_front(app, fn):
     before = ig.frontmost_app()
     ra = NSRunningApplication.runningApplicationWithProcessIdentifier_(pid) if pid else None
     was_hidden = bool(ra and ra.isHidden())
+    # 目标窗口在别的桌面 → 菜单一把它带到前面,人就被切到那个桌面。事先知道,先弹悬浮标再做;
+    # 在同一个桌面的,等真看到它跑到前面那一刻再弹(多数菜单不会把程序带到前面,不白弹)
+    desk = bool(before and before["pid"] != pid and _other_desktop(app))
+    told = desk and jump_notice(app, desk=True, wait=True)
     try:
         return fn()
     finally:
@@ -4893,6 +5339,8 @@ def _keep_front(app, fn):
             while time.time() - t0 < MENU_FRONT_WATCH_S:
                 fa = ig.frontmost_app()
                 if fa and fa["pid"] == pid:
+                    if not told:
+                        jump_notice(app, desk=desk)
                     try:
                         ig._activate_pid(before["pid"], before.get("bundle"))
                         if was_hidden and ra:
@@ -5115,6 +5563,7 @@ try:
     see = _sched.scheduled("see", lease=False)(see)
     tap = _sched.scheduled("tap", positional=_by_pos, lease="focus", focus=True)(tap)
     context_at = _sched.scheduled("tap", positional=lambda a, k: (a[0], a[1]) if len(a) > 1 else None, lease="focus", focus=True)(context_at)
+    select_text = _sched.scheduled("select_text", focus=True)(select_text)
     long_press = _sched.scheduled("long_press", positional=_by_pos, lease="focus", focus=True)(long_press)
     # 带 at(在某一项上滚)时跟按位置点一样:排队久了才轮到,先比那一点附近的画面,变了就不滚(位置是排队前算的)
     scroll = _sched.scheduled("scroll", lease="focus",
@@ -5170,6 +5619,10 @@ def _bad_args(cmd, rest):
     if cmd in need and not plain:
         zh, e = need[cmd]
         return ("Missing argument: " + e) if en else ("参数不全:" + zh)
+    if cmd == "select" and len(rest) < 2:
+        from seeu.common import pick_text as pt
+        return ("Missing argument: select needs the field (number or text) and the text to select, plus which match if there are several" if en
+                else pt.BAD_ARGS)
     if cmd == "scroll" and not (rest and all(num(x) for x in rest[:2])):
         return "Wrong argument: scroll needs numbers (dy [dx])" if en else "参数不对:scroll 后面要写数字(dy [dx])"
     return None
@@ -5206,6 +5659,8 @@ def _main(cmd, app, rest):
         t = (float(rest[0]), float(rest[1])) if len(rest) == 2 and all(
             x.replace(".", "").lstrip("-").isdigit() for x in rest) else rest[0]
         return _report(tap(app, t))
+    if cmd == "select":                      # select <App> <输入框编号或名字> "要选的字" [第几处]
+        return _report(select_text(app, rest[0], rest[1], nth=rest[2] if len(rest) > 2 else None))
     if cmd == "type":
         return _report(type(app, rest[0], enter="--enter" in rest))
     if cmd == "scroll":

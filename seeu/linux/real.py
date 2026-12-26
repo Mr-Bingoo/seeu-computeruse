@@ -178,6 +178,9 @@ def mode():
 
 
 def allowed(allow=None):
+    if mode() == "off":       # 「关」就是关 —— 之前问过得到的「就这一次 / 本轮不再问」一起作废(原来带着它照样能借)
+        _SESSION_AUTO[0] = False
+        return False
     a = str(allow or "").strip().lower()
     if a in ("auto", "自动使用"):
         _SESSION_AUTO[0] = True
@@ -547,6 +550,18 @@ def task_cursor(mode="bg"):
     return (key or "SeeU"), col, key
 
 
+def float_front(app):
+    """程序自己跳到了最前面(点菜单、刚打开)→ 悬浮标说一声「正在把应用切到最前面」(还回去之前)。
+    小插件是老版本(没有悬浮标)不发;只是显示,出错不耽误干活。"""
+    try:
+        if shell.api() < 3:
+            return
+        from seeu.linux import floatwin
+        floatwin.borrow(str(app or ""), "front")
+    except Exception:   # noqa: BLE001
+        pass
+
+
 def _float_borrow(w, kind):
     """告诉悬浮标正在借鼠标 / 键盘,借的这段时间每秒续一次(悬浮标最后一次消息后 2.5 秒自己恢复)。
     返回停止续的开关;小插件是老版本(没有悬浮标)返回 None。只是显示,出错不耽误干活。"""
@@ -596,7 +611,7 @@ def borrow(w, act, kind="mouse", at=None):
             beat, old, p0, f0, back = None, False, None, 0, True
             t0 = time.time()
             try:
-                beat = _float_borrow(w, kind)        # 悬浮标变橙、写「正在用你的鼠标」、这几秒穿透;光圈由它按灯光档位亮
+                beat = _float_borrow(w, kind)        # 悬浮标变橙、写「正在借用你的系统鼠标」、这几秒穿透;光圈由它按灯光档位亮
                 if beat is None:                     # 小插件老版本:老的右上角提示 + 光圈
                     old = True
                     shell.halo(col, True)

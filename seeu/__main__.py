@@ -1,4 +1,4 @@
-"""动作:python3 -m seeu see|tap|type|scroll|press|menu|base|home|open <App> ...
+"""动作:python3 -m seeu see|tap|select|type|scroll|press|menu|base|home|open <App> ...
     例:python3 -m seeu see TextEdit   ·   python3 -m seeu tap TextEdit 加粗   ·   python3 -m seeu type TextEdit "你好" --enter
 管理:python3 -m seeu isee on|off|status|report   ·   python3 -m seeu allow|disallow 网址   ·   python3 -m seeu allowed
 python3 -m seeu 取证 [--shot]   出事时(被抢键盘、打字跑错地方)一键记下现场
@@ -386,7 +386,7 @@ if __name__ == "__main__":
             sys.exit(_wev.main(args[1:]))
         from seeu.win import act as _wact
         sys.exit(_wact.main(args))
-    if cmd in ("see", "tap", "type", "scroll", "press", "menu", "base", "home", "open"):
+    if cmd in ("see", "tap", "select", "type", "scroll", "press", "menu", "base", "home", "open"):
         from seeu import act
         sys.exit(act.main(args))
     elif cmd == "isee":

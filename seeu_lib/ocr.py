@@ -26,7 +26,7 @@ VNRecognizeTextRequest = objc.lookUpClass('VNRecognizeTextRequest')
 VNImageRequestHandler  = objc.lookUpClass('VNImageRequestHandler')
 CIImage                = objc.lookUpClass('CIImage')
 
-def ocr(path, box=None, langs=('zh-Hans', 'en')):
+def ocr(path, box=None, langs=('zh-Hans', 'en'), upright=True):
     img = CIImage.imageWithContentsOfURL_(NSURL.fileURLWithPath_(path))
     if img is None:
         raise SystemExit(f'读不到图片: {path}')
@@ -42,6 +42,26 @@ def ocr(path, box=None, langs=('zh-Hans', 'en')):
         ox, oy = 0, 0
         w, h = W, H
 
+    out, nflip = _recognize(img, langs, None, ox, oy, w, h)
+    # 系统新版认字(第 3 版)会先猜整张图的朝向,偶尔把正着的截图当成倒的读:整页读出倒着的乱字、
+    # 条数少一半(同一张图次次如此,跟图上很小一块内容有关)。每条结果自带四个角的位置,倒着读的那条
+    # 「左上角」落在右下方,据此能直接认出来。一半以上的条目是倒的 = 整张被读倒 → 换不猜朝向的第 2 版重认一次,
+    # 重认的结果不再是倒的才换用;最多多认这一次。upright=False 可关(图本来就可能是倒的时候)。
+    # 零星一两条被读倒的(两版都会有)不重认,只在那一条上标 'flip': True。
+    if upright and out and nflip * 2 >= len(out):
+        try:
+            again, nflip2 = _recognize(img, langs, 2, ox, oy, w, h)
+        except Exception:
+            again, nflip2 = None, 0
+        if again and nflip2 * 2 < len(again):
+            _note_flip(path, len(out), len(again))
+            out = again
+    del img
+    return out
+
+
+def _recognize(img, langs, revision, ox, oy, w, h):
+    """认一遍。返回 (条目列表, 其中倒着读的条数)。revision=None 用系统默认版本。"""
     # 认完字马上退出的短命进程崩过一次(桌面弹「Python quit unexpectedly」)。
     # 原因:直接传 Python 列表,Vision 拿到的是 PyObjC 的代理数组(OC_PythonArray),
     # 它会在自己的后台队列里异步释放;那时主线程若已在收尾解释器,代理去拿 GIL → 线程被强退 → 崩。
@@ -53,6 +73,8 @@ def ocr(path, box=None, langs=('zh-Hans', 'en')):
         # 元素也要转成系统字符串:只转外层,里面的 str 仍是 Python 代理
         req.setRecognitionLanguages_(NSArray.arrayWithArray_([NSString.stringWithString_(str(l)) for l in langs]))
         req.setUsesLanguageCorrection_(True)
+        if revision:
+            req.setRevision_(revision)
 
         # 系统更新后(OS 25.6.0→27.0.0)传空字典 {} 会报
         # "NSInvalidArgumentException - key does not exist",改传 None 才行。
@@ -62,8 +84,33 @@ def ocr(path, box=None, langs=('zh-Hans', 'en')):
         if not ok:
             raise SystemExit('识别失败')
         out = _collect(req, ox, oy, w, h)
-        del req, handler, img
-    return out
+        del req, handler
+    return out, sum(1 for e in out if e.get('flip'))
+
+
+def _flipped(obs):
+    """这条是不是被倒着读的:正着的字「左上角」在「右上角」左边、在「左下角」上面(坐标原点在左下);两样都反了就是倒的。"""
+    try:
+        tl, tr, bl = obs.topLeft(), obs.topRight(), obs.bottomLeft()
+        return tl.x > tr.x and tl.y < bl.y
+    except Exception:
+        return False
+
+
+def _note_flip(path, n_old, n_new):
+    """整张被读倒、重认过的,记一行流水(只追加;超过约 200KB 就不再记),方便事后查多久出一次(时间按北京时间)。出错不影响认字。"""
+    try:
+        import os, time
+        import seeu_lib
+        d = seeu_lib.home()
+        os.makedirs(d, exist_ok=True)
+        f = os.path.join(d, 'ocr_flip.log')
+        if os.path.exists(f) and os.path.getsize(f) > 200_000:
+            return
+        with open(f, 'a', encoding='utf-8') as fh:
+            fh.write(f"{time.strftime('%Y-%m-%d %H:%M:%S', time.gmtime(time.time() + 8 * 3600))} 整张读倒已重认 {n_old}→{n_new} 条 {os.path.abspath(path)}\n")
+    except Exception:
+        pass
 
 
 def _collect(req, ox, oy, w, h):
@@ -81,8 +128,11 @@ def _collect(req, ox, oy, w, h):
         # 用途:两个挨得很近的图标(比如并排的两个数字气泡)会被 Vision 合并识别成同一条
         # 文本(比如"3g4g"),原来只有中心点,拆不出各自坐标——加上宽度后,调用方可以
         # 按字符位置比例在这条 bbox 里插值出每个子匹配的大致 x,不用再猜。
-        out.append({'text': text, 'x': round(cx), 'y': round(cy), 'w': round(bw, 1),
-                    'conf': round(conf, 2)})
+        e = {'text': text, 'x': round(cx), 'y': round(cy), 'w': round(bw, 1),
+             'conf': round(conf, 2)}
+        if _flipped(obs):
+            e['flip'] = True               # 这一条是倒着读出来的,字多半不对
+        out.append(e)
     out.sort(key=lambda d: (d['y'], d['x']))
     return out
 

@@ -42,6 +42,7 @@ objc.loadBundleFunctions(
         ("AXValueCreate", b"@in^{CFRange=qq}"),
         ("AXUIElementGetPid", b"i@o^i"),
         ("AXUIElementCopyElementAtPosition", b"i@ffo^@"),
+        ("AXUIElementCopyParameterizedAttributeValue", b"i@@@o^@"),
     ])
 
 MSG_TIMEOUT = 2.0          # 单次 AX 调用最多等几秒(App 卡死时不陪着卡)
@@ -730,6 +731,23 @@ def set_text(app_name, target, text):
         raise AXError("写入后读回不一致")
     e["value"] = _short(text)
     return e
+
+
+def text_look(el, start, length):
+    """框里 [start, start+length) 这段字的样子:逐段 (字体名, 字号, 下划线, 删除线);控件不给 → None。"""
+    f = _AX.get("AXUIElementCopyParameterizedAttributeValue")
+    if f is None or length <= 0:
+        return None
+    err, v = f(el, "AXAttributedStringForRange", _AX["AXValueCreate"](kAXValueCFRangeType, (start, min(length, 2000))), None)
+    if err or v is None:
+        return None
+    out, i = [], 0
+    while i < v.length():
+        d, r = v.attributesAtIndex_effectiveRange_(i, None)
+        font = d.get("AXFont") or {}
+        out.append((str(font.get("AXFontName")), str(font.get("AXFontSize")), str(d.get("AXUnderline")), str(d.get("AXStrikethrough"))))
+        i = max(i + 1, r.location + r.length)
+    return out if any(x[0] != "None" for x in out) else None      # 一段字体都没给 = 读不到样子,别当成「没变」
 
 
 def select_all(app_name, target):

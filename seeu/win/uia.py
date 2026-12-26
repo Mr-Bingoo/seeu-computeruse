@@ -6,6 +6,7 @@
    所以「按」只能放在 inputs.borrow_front 里做(借前台再还),由动作层决定什么时候走这一档。
 依赖:comtypes(pip install comtypes,纯 Python)。
 """
+import os
 import threading
 
 _LOCAL = threading.local()
@@ -246,10 +247,13 @@ def press(item):
     """按下控件(会抢前台!只在 borrow_front 里调)。返回用的模式名。"""
     U = _U()
     e = item["el"]
+    only = item.get("only")         # 资源管理器里的文件只「选中」,不执行默认动作(= 打开)
     for pat, iface, call in ((PAT_INVOKE, U.IUIAutomationInvokePattern, "Invoke"),
                              (PAT_TOGGLE, U.IUIAutomationTogglePattern, "Toggle"),
                              (PAT_SELECT, U.IUIAutomationSelectionItemPattern, "Select"),
                              (PAT_EXPAND, U.IUIAutomationExpandCollapsePattern, "Expand")):
+        if only and call.lower() != only:
+            continue
         try:
             p = e.GetCurrentPattern(pat)
         except Exception:
@@ -286,6 +290,111 @@ def focused_in(hwnd):
                 autoid=_val(e, P_AUTOID) or "", help=_val(e, P_HELP) or "", el=e)     # 认验证码 / 新密码 / 卡号框要用
 
 
+def explorer_selection(hwnd):
+    """资源管理器(或桌面)里现在选中的文件:[(真实路径, 是不是文件夹, 快捷方式指着谁)];没选中就给光标停着的那个;
+    读不出返回 None。只读(问系统的 Shell 对象,不看界面上的名字:界面常藏着后缀)。
+    Win11 一个窗口能开好几个标签页,窗口号相同、分不清哪个在前面 → 几个都算上(宁可多拦)。"""
+    try:
+        _auto()                 # 这个线程的 COM 先初始化
+        import comtypes.client
+        sh = comtypes.client.CreateObject("Shell.Application", dynamic=True)
+        ws = sh.Windows()
+        from seeu.win import window as W
+        if W.cls(hwnd) in ("Progman", "WorkerW"):
+            docs = [_desktop_doc(ws)]
+        else:
+            docs = _view_docs(ws, hwnd)
+            if not docs:            # 没找到 / 读到一半出错 = 读不出(原来会改读桌面选中了谁,桌面没选中就放行了)
+                return None
+        out = []
+        for d in docs:
+            sel = d.SelectedItems()
+            items = [sel.Item(i) for i in range(sel.Count)] or [d.FocusedItem]
+            out += [_shell_item(it) for it in items if it is not None]
+        return out
+    except Exception:   # noqa: BLE001
+        return None
+
+
+def _shell_item(it):
+    """Shell 里的一项 → (真实路径, 是不是文件夹, 快捷方式指着谁)。"""
+    from seeu.win import safety
+    p, tgt = str(it.Path), None
+    if p.lower().endswith(".lnk"):
+        try:
+            tgt = str(it.GetLink.Path or "")
+            if safety.is_network_path(tgt):     # 查它是不是文件夹就会去连;看写法认不出后缀的当读不出
+                tgt = tgt if "." in tgt.replace("/", "\\").rsplit("\\", 1)[-1] else None
+            elif tgt and os.path.isdir(tgt):
+                return tgt, True, None
+        except Exception:   # noqa: BLE001
+            tgt = None
+    elif p.lower().endswith(".url"):
+        tgt = _url_target(p)
+    return p, bool(it.IsFolder), tgt
+
+
+def _view_docs(ws, hwnd):
+    """这个资源管理器窗口(可能好几个标签页)的文件视图;有一个读不出就返回 None(宁可多拦)。"""
+    docs = []
+    for i in range(ws.Count):
+        w = ws.Item(i)
+        if w is None:
+            continue
+        try:
+            mine = int(w.HWND) == int(hwnd)
+        except Exception:   # noqa: BLE001  别的窗口正在关
+            continue
+        if mine:
+            try:
+                docs.append(w.Document)
+            except Exception:   # noqa: BLE001
+                return None
+    return docs
+
+
+def explorer_lookup(hwnd, name):
+    """资源管理器窗口 / 桌面里,界面上叫 name 的那些文件:[(真实路径, 是不是文件夹, 快捷方式指着谁)];读不出 None。只读。"""
+    try:
+        _auto()
+        import comtypes.client
+        ws = comtypes.client.CreateObject("Shell.Application", dynamic=True).Windows()
+        from seeu.win import window as W
+        docs = [_desktop_doc(ws)] if W.cls(hwnd) in ("Progman", "WorkerW") else _view_docs(ws, hwnd)
+        if not docs:
+            return None
+        out, want = [], str(name).strip().lower()
+        for d in docs:
+            its = d.Folder.Items()
+            for i in range(min(its.Count, 3000)):
+                it = its.Item(i)
+                if it is not None and str(it.Name).strip().lower() == want:
+                    out.append(_shell_item(it))
+        return out or None
+    except Exception:   # noqa: BLE001
+        return None
+
+
+def _desktop_doc(ws):
+    """桌面不在 Shell 的窗口清单里,要单独问(SWC_DESKTOP = 8,SWFO_NEEDDISPATCH = 1)。"""
+    return ws.FindWindowSW(0, 0, 8, 0, 1).Document
+
+
+def _url_target(p):
+    try:
+        with open(p, encoding="utf-8", errors="replace") as f:
+            sec = ""
+            for line in f.read(20000).splitlines():
+                t = line.strip()
+                if t.startswith("["):
+                    sec = t.lower()
+                elif sec == "[internetshortcut]" and t.split("=", 1)[0].strip().lower() == "url" and "=" in t:     # 别的段里的不算(系统也不看)
+                    return t.split("=", 1)[1].strip()
+    except OSError:
+        pass
+    return None
+
+
 def read_element(e):
     """读一个控件的文字(值 / 文本),读不到 None。打字时读「刚点过的那个输入框」用,比猜焦点准(读成了地址栏)。"""
     U = _U()
@@ -305,6 +414,150 @@ def read_element(e):
         except Exception:
             continue
     return None
+
+
+def _text_pattern(e):
+    try:
+        p = e.GetCurrentPattern(PAT_TEXT)
+        return p.QueryInterface(_U().IUIAutomationTextPattern) if p else None
+    except Exception:   # noqa: BLE001
+        return None
+
+
+# 老式输入框(Win10 记事本、很多老程序)没有「文字」接口 → 用它自己的窗口消息读字、设选区。位置按 UTF-16 数,换行是 \\r\\n
+EM_GETSEL, EM_SETSEL, EM_SCROLLCARET = 0x00B0, 0x00B1, 0x00B7
+EDIT_TEXT_MAX = 500000
+
+
+def _edit_hwnd(e):
+    """控件 e 是老式输入框(Edit、.NET 的 EDIT)就返回它的窗口句柄,不是 / 是密码框 → None。"""
+    from seeu.win import api, window as W
+    try:
+        h = int(e.CurrentNativeWindowHandle or 0)
+        c = W.cls(h).upper() if h else ""
+        if not (c == "EDIT" or ".EDIT." in c) or api.user32.GetWindowLongW(h, -16) & 0x20:      # ES_PASSWORD
+            return None
+        return h
+    except Exception:   # noqa: BLE001
+        return None
+
+
+def _edit_msg(h, msg, wp=0, lp=0):
+    """同步发一条消息(程序卡住最多等 1 秒);没回话 → None。"""
+    import ctypes
+    from seeu.win import api
+    out = ctypes.c_size_t(0)
+    if not api.user32.SendMessageTimeoutW(h, msg, wp, lp, 0x0002, 1000, ctypes.byref(out)):
+        return None
+    return int(out.value)
+
+
+def _edit_text(h):
+    import ctypes
+    from seeu.win import api
+    n = _edit_msg(h, api.WM_GETTEXTLENGTH)
+    if n is None or n > EDIT_TEXT_MAX:
+        return None
+    buf = ctypes.create_unicode_buffer(n + 1)
+    if _edit_msg(h, api.WM_GETTEXT, n + 1, ctypes.addressof(buf)) is None:
+        return None
+    return buf.value
+
+
+def _edit_sel(h):
+    import ctypes
+    a, b = ctypes.c_uint32(0), ctypes.c_uint32(0)
+    if _edit_msg(h, EM_GETSEL, ctypes.addressof(a), ctypes.addressof(b)) is None:
+        return None
+    return int(a.value), int(b.value)
+
+
+def _u16(s):
+    return len(s.encode("utf-16-le", "surrogatepass")) // 2
+
+
+def _edit_select(h, val, s, t):
+    import time
+    want = (_u16(val[:s]), _u16(val[:t]))
+    if _edit_text(h) != val or _edit_msg(h, EM_SETSEL, *want) is None:
+        return False
+    _edit_msg(h, EM_SCROLLCARET)
+    time.sleep(SELECT_SETTLE_S)
+    return _edit_sel(h) == want and _edit_text(h) == val
+
+
+def pattern_text(e):
+    """控件「文字」接口给的整段字(选字用,跟选区同一套位置);没有这个接口 / 是密码框 / 读不到 → None。"""
+    try:
+        if _val(e, P_PASSWORD) or e.CurrentIsPassword:
+            return None
+    except Exception:   # noqa: BLE001
+        pass
+    tp = _text_pattern(e)
+    if not tp:
+        h = _edit_hwnd(e)
+        return _edit_text(h) if h else None
+    try:
+        return tp.DocumentRange.GetText(-1)
+    except Exception:   # noqa: BLE001
+        return None
+
+
+SELECT_SETTLE_S = 0.2
+
+
+def select_range(e, val, s, t):
+    """选中整段字 val 里的 [s, t)。不按格数挪(表情、换行各家数法不一样),按内容一处一处找到它再选。
+    读回的内容、前面的字都对得上才回 True。不抢前台(只设选区,不设焦点)。"""
+    import time
+    tp, want = _text_pattern(e), val[s:t]
+    if not want:
+        return False
+    if not tp:
+        h = _edit_hwnd(e)
+        return bool(h) and _edit_select(h, val, s, t)
+
+    def ok():
+        sel = tp.GetSelection()
+        if not sel or sel.Length != 1:
+            return False
+        r = sel.GetElement(0)
+        head = tp.DocumentRange.Clone()
+        head.MoveEndpointByRange(1, r, 0)              # 文档开头 → 选区开头
+        return r.GetText(-1) == want and head.GetText(-1) == val[:s]
+    try:
+        rest = tp.DocumentRange.Clone()
+        for _ in range(val.count(want) + 1):           # 有上限:最多找这么多处
+            hit = rest.FindText(want, False, False)
+            if not hit:
+                return False
+            head = tp.DocumentRange.Clone()
+            head.MoveEndpointByRange(1, hit, 0)
+            if head.GetText(-1) == val[:s]:
+                hit.Select()
+                time.sleep(SELECT_SETTLE_S)
+                return ok()
+            rest.MoveEndpointByRange(0, hit, 1)        # 从这一处的末尾接着找
+    except Exception:   # noqa: BLE001
+        pass
+    return False
+
+
+def same_focus(hwnd, e):
+    """接着打字 / 按键会不会落进控件 e。控件自己就是一个子窗口的:看 SeeU 的字会发给谁(后台时系统报的焦点常读不到,
+    或者只报外层的壳,Win11 记事本就是);别的看窗口自己记的焦点。读不到算不会。"""
+    try:
+        from seeu.win import inputs
+        h = int(e.CurrentNativeWindowHandle or 0)
+        if h not in (0, int(hwnd)) and int(inputs.type_target(hwnd)) == h:
+            return True
+    except Exception:   # noqa: BLE001
+        pass
+    try:
+        f = focused_in(hwnd)
+        return bool(f) and bool(_auto().CompareElements(f["el"], e))
+    except Exception:   # noqa: BLE001
+        return False
 
 
 CARET_MAX = 50000

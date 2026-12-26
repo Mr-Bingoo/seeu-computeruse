@@ -169,8 +169,8 @@ def start(browser="chrome", visible=False):
         p = subprocess.Popen(args, creationflags=0x00000008 | 0x01000000 | 0x00000200, close_fds=True)
     except PermissionError:
         p = subprocess.Popen(args, creationflags=0x00000008 | 0x00000200, close_fds=True)
-    t0 = time.time()
-    while time.time() - t0 < LAUNCH_WAIT:          # 硬上限
+    t0 = time.monotonic()          # 不看系统时钟(对时、改时间一跳就会提前报没起来)
+    while time.monotonic() - t0 < LAUNCH_WAIT:          # 硬上限
         try:
             cdp._http(port, "/json/version", timeout=1)
             d = dict(port=port, pid=p.pid, visible=bool(visible), browser=browser, exe=os.path.basename(exe))   # exe:诊断里写实际是哪个

@@ -596,6 +596,14 @@ def _claude_scope(text):
     return (m.group(1) or m.group(2)).lower() if m else None
 
 
+def _trim_backups(key):
+    """移除成功后:这一家的设置备份只留最近一份。"""
+    from seeu.common import cfg_backup
+    msg = cfg_backup.said(*cfg_backup.keep_latest(BAK, key))
+    if msg:
+        _p(msg[0])
+
+
 def uninstall_json(key):
     c = JSON_CLIENTS[key]
     st = _load()
@@ -651,6 +659,7 @@ def uninstall_json(key):
        f"· {c['label']} 没在跑 SeeU")
     st.pop(key, None)
     _save(st)
+    _trim_backups(key)
     _p("\n移除完了。")
     return 0
 
@@ -757,6 +766,7 @@ def uninstall(key):
     _skill_remove(key, rec)
     st.pop(key, None)
     _save(st)
+    _trim_backups(key)
     _p("\n移除完了。")
     return 0
 

@@ -63,13 +63,69 @@ def stop(P, browser="chrome"):
     return True
 
 
-def show(P, browser="chrome"):
-    """要登录网站时:把专用那份开成普通窗口(会出现在桌面上,只在要登录时调)。"""
+def _unsaved(P, p):
+    """问一个标签页:现在关掉会不会丢没保存的内容(同插件的 pageUnsaved)。返回 {unsaved, blind};问不出来 None。"""
+    try:
+        with P.cdp.Session(p["webSocketDebuggerUrl"]) as s:
+            un = s.eval(P._fn_code("pageUnsaved", []), timeout=ASK_CLOSE_S)
+    except Exception:   # noqa: BLE001   超时、断线、网页卡着:都算问不出来
+        return None
+    return un if isinstance(un, dict) and "unsaved" in un else None
+
+
+ASK_ALL_S = 12         # 重开之前把所有标签页问一遍,最多花几秒;到点还没问到的算问不出来
+
+
+def _ask_all(P, d):
+    """重开浏览器之前逐页问。有没保存的 / 问不出来的 → 抛 WebError(code=unsaved),什么都不关。
+    ex.dirty / ex.mute = 那些标签页的标题;不在允许名单的网站不给标题,只写「别的网站」。"""
+    end, dirty, mute = time.time() + ASK_ALL_S, [], []
+    for p in P._pages(d):
+        un = P._unsaved(p) if time.time() < end else None
+        if un and not un["unsaved"]:
+            continue
+        u = str(p.get("url") or "")
+        name = (p.get("title") or u)[:60] if not u.lower().startswith(("http://", "https://")) or P._allowed(u) else "别的网站"
+        (mute if un is None else dirty).append(name)
+    if not dirty and not mute:
+        return
+    why = []
+    if dirty:
+        why.append(f"{len(dirty)} 个标签页说还有没保存的内容({'、'.join(dirty[:5])})")
+    if mute:
+        why.append(f"{len(mute)} 个标签页没回话,问不出有没有没保存的({'、'.join(mute[:5])})")
+    ex = P.WebError("没重开专用浏览器,什么都没关:" + ";".join(why) + "。重开会把标签页全关掉;告诉用户,用户说不要了,再带 discard=True", "unsaved")
+    ex.dirty, ex.mute = dirty, mute
+    raise ex
+
+
+def unsaved_en(ex, action):
+    """两边 MCP 服务用:上面那个错写成给 AI 的英文。"""
+    en = lambda xs: ", ".join('"%s"' % ("a site not on the allow list" if x == "别的网站" else x) for x in xs[:5])      # noqa: E731
+    why = []
+    if getattr(ex, "dirty", None):
+        why.append(f"{len(ex.dirty)} tab(s) report unsaved content ({en(ex.dirty)})")
+    if getattr(ex, "mute", None):
+        why.append(f"{len(ex.mute)} tab(s) didn't answer, so SeeU can't tell ({en(ex.mute)})")
+    return ("outcome: refused\ncode: unsaved\nreason: nothing was closed. This step restarts SeeU's browser and closes all its tabs, and "
+            + "; ".join(why) + ". Tell the user. Save it first if you can; only if the user agrees to lose it, call seeu_manage again with "
+            f"action={action}, value=discard and user_said = their reply.")
+
+
+def show(P, browser="chrome", discard=False):
+    """要登录网站时:把专用那份开成普通窗口(会出现在桌面上,只在要登录时调)。
+    无界面那份在跑就得关掉重开,标签页全没 → 先逐页问有没有没保存的,有就不动、抛 unsaved;discard=True 不问。"""
+    d = None if discard else P._load(browser)
+    if d and not d.get("visible"):
+        P._ask_all(d)
     return P.start(browser, visible=True)
 
 
-def hide(P, browser="chrome"):
-    """登录完:关掉窗口,无界面重开。"""
+def hide(P, browser="chrome", discard=False):
+    """登录完:关掉窗口,无界面重开。有没保存的内容就不动、抛 unsaved(同 show);discard=True 不问。"""
+    d = None if discard else P._load(browser)
+    if d:
+        P._ask_all(d)
     P.stop(browser)
     time.sleep(1.0)
     return P.start(browser, visible=False)
@@ -822,13 +878,36 @@ def scroll(P, dy, tab=None, browser="chrome"):
     return P._res("delivered")
 
 
-def close_tab(P, tab, browser="chrome"):
+ASK_CLOSE_S = 3        # 关之前问网页最多等几秒
+KEPT = "没关:这个网页说还有没保存的内容,关掉可能会丢。留着没动,告诉用户;用户说不要了,再带 discard=True 关"
+KEPT_MUTE = "没关:网页没回话(可能卡住了,或弹了提示框),问不出有没有没保存的内容。留着没动,告诉用户;用户说不要了,再带 discard=True 关"
+CLOSED_BLIND = "关了。页面里还嵌着别的网站的小网页,那里面有没有没保存的内容问不了"
+
+
+def close_tab(P, tab, browser="chrome", discard=False):
+    """关掉一个标签页。(照 Mac 插件的 close):/json/close 不弹「离开此网站?」、直接关,没保存的就丢了
+    → 先问网页(同插件的 pageUnsaved),有没保存的、或问不出来就不关,抛 WebError(code=unsaved)。
+    discard=True:用户说了不要,不问直接关(隐形浏览器用户看不见、没法自己关)。标签页已经没了:不算错。
+    关之前问到「嵌着别的网站的小网页、问不了」时返回 dict(id, note),别的返回 None。"""
     d = P._load(browser)
     if d:
+        un = None
+        if not discard:
+            p = next((t for t in P._pages(d) if t["id"] == tab), None)
+            if not p:
+                return None
+            un = P._unsaved(p)
+            if un is None:
+                raise P.WebError(KEPT_MUTE, "unsaved")
+            if un["unsaved"]:
+                raise P.WebError(KEPT, "unsaved")
         try:
             P.cdp._http(d["port"], f"/json/close/{tab}")
         except ValueError:                   # 关成了回的是一句话(Target is closing),不是 JSON,原来当出错报
             pass
+        if un and un.get("blind"):
+            return dict(id=tab, note=CLOSED_BLIND)
+    return None
 
 
 # ---------------------------------------------------------------- 接到平台模块上
@@ -894,7 +973,7 @@ def open_page(P, url, browser="chrome"):
     return tid
 
 
-SHARED = ("_free_port", "_load", "_save", "stop", "show", "hide", "_pages", "_page", "_allowed", "_not_allowed",
+SHARED = ("_free_port", "_load", "_save", "stop", "_unsaved", "_ask_all", "show", "hide", "_pages", "_page", "_allowed", "_not_allowed",
           "_session", "_fn_code", "_fn", "_wait_loaded", "tabs", "tabs_view", "see", "describe", "read", "_still", "_act", "_mut", "_new_tab", "_res",
           "_keep_numbers", "tap", "type", "type_keys", "read_body", "insert_image", "is_name_box", "key", "scroll", "close_tab", "_pick")
 

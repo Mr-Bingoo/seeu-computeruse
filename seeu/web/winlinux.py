@@ -141,11 +141,12 @@ def scroll(app=None, dy=None, tab=None):
     return _call(_b().scroll, -float(dy) if dy else None, tab=tab)
 
 
-def close_tab(app, tab=None):
-    """关掉 SeeU 自己开的标签页(Windows / Linux 才有;Mac 上用户的浏览器 SeeU 不替你关)。也可以只写 tab:close_tab(tab)。"""
+def close_tab(app, tab=None, discard=False):
+    """关掉 SeeU 自己开的标签页(Windows / Linux 才有;Mac 上用户的浏览器 SeeU 不替你关)。也可以只写 tab:close_tab(tab)。
+    网页有没保存的内容(或问不出来)就不关,抛 WebError(code=unsaved);用户说不要了,再带 discard=True 关。"""
     if tab is None:
         app, tab = None, app
-    return _call(_b().close_tab, tab)
+    return _call(_b().close_tab, tab, discard=discard)
 
 
 def select(app, target, option=None, tab=None):

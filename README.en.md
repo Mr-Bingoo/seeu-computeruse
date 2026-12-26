@@ -45,37 +45,34 @@ Before we get to what SeeU can do, one thing to know: every step is checked agai
 
 **On all three systems:**
 
-| Scenario | How SeeU does it |
-|---|---|
-| Native apps (Notes and Finder on the Mac, Notepad and File Explorer on Windows, Text Editor on Linux…) | Reads buttons and text on screen, clicks by number, types in the background |
-| Emulators and custom-drawn apps | Reads the screen with OCR, clicks in the background (on Linux it borrows your mouse for a few seconds) |
-| Apps you're not sure about | `python3 -m seeu probe <App>`: its engine, how many controls are readable, and which route SeeU will take (on Linux, write the program name or its menu name; `python3 -m seeu windows` lists the open windows) |
+<table>
+<tr><th align="center" width="30%">Scenario</th><th align="center" width="70%">How SeeU does it</th></tr>
+<tr><td align="center">Native apps (Notes and Finder on the Mac, Notepad and File Explorer on Windows, Text Editor on Linux…)</td><td>Reads buttons and text on screen, clicks by number, types in the background</td></tr>
+<tr><td align="center">Emulators and custom-drawn apps</td><td>Reads the screen with OCR, clicks in the background (on Linux it borrows your mouse for a few seconds)</td></tr>
+<tr><td align="center">Apps you're not sure about</td><td><code>python3 -m seeu probe &lt;App&gt;</code>: its engine, how many controls are readable, and which route SeeU will take (on Linux, write the program name or its menu name; <code>python3 -m seeu windows</code> lists the open windows)</td></tr>
+</table>
 
 A floating badge on screen (open it to see what the AI is doing, or a live view of the window it is working in) and a proxy cursor; a small banner pops up when there's something you should notice.
 
 **Mac only:**
 
-| Scenario | How SeeU does it |
-|---|---|
-| Safari / Chrome pages (Edge, Brave and Firefox need SeeU's extension) | Reads pages, fills forms and clicks in a **background tab**, without disturbing the page you're reading |
-| Apps built with web technology (VS Code, etc.) | Starts SeeU's own instance in the background and works on it fully hidden; your own instance is left alone |
-| iPhone Mirroring | Reads the phone screen with OCR, taps it in the background (without taking your mouse unless it has to), opens apps on the phone |
+<table>
+<tr><th align="center" width="30%">Scenario</th><th align="center" width="70%">How SeeU does it</th></tr>
+<tr><td align="center">Safari / Chrome pages (Edge, Brave and Firefox need SeeU's extension)</td><td>Reads pages, fills forms and clicks in a <b>background tab</b>, without disturbing the page you're reading</td></tr>
+<tr><td align="center">Apps built with web technology (VS Code, etc.)</td><td>Starts SeeU's own instance in the background and works on it fully hidden; your own instance is left alone</td></tr>
+<tr><td align="center">iPhone Mirroring</td><td>Reads the phone screen with OCR, taps it in the background (without taking your mouse unless it has to), opens apps on the phone</td></tr>
+</table>
 
 **On both Windows and Linux:**
 
-| Scenario | How SeeU does it |
-|---|---|
-| Web pages (Chrome / Edge on Windows, Chromium / Chrome on Linux) | SeeU opens its own windowless background browser (kept apart from the one you use) and reads pages, fills forms and clicks there; for sites that need a login, the AI can bring that window up so you handle it yourself! |
+<table>
+<tr><th align="center" width="30%">Scenario</th><th align="center" width="70%">How SeeU does it</th></tr>
+<tr><td align="center">Web pages (Chrome / Edge on Windows, Chromium / Chrome on Linux)</td><td>SeeU opens its own windowless background browser (kept apart from the one you use) and reads pages, fills forms and clicks there; for sites that need a login, the AI can bring that window up so you handle it yourself!</td></tr>
+</table>
 
 ## Install
 
-**Requirements**:
-
-- Mac: macOS 12.3 or later (some Apple system APIs SeeU relies on start there; most AI clients require about macOS 12 too); **macOS 14 or later recommended** (the ChatGPT / Codex desktop app needs 14; tested on 14 and 27, 12.3–13 untested). Both Apple silicon and Intel work: macOS 27 was tested on an Apple silicon Mac, macOS 14 in a virtual machine on an Intel chip; on a physical Intel Mac, installing, viewing windows and clicking have been tested, typing hasn't yet.
-- The Windows preview needs Windows 10 version 1607 or later (or Windows 11) and Python 3.10 or later (tested so far on Windows 10 version 22H2 x64 and Windows 11 ARM in virtual machines; on a physical Windows 11 x64 PC, only installing, viewing windows and typing).
-- The Linux preview needs GNOME 45 or later (roughly Ubuntu 24.04+, Fedora 39+, Debian 13+; Wayland recommended) and Python 3.10 or later (tested so far on Ubuntu 26.04 x64 and ARM, Fedora 40, 43 and 45 ARM, and Debian 13 ARM, in virtual machines); KDE and other desktops don't work.
-
-### Easiest: give the link to your AI
+### Recommended: give the link to your AI
 
 > [!IMPORTANT]
 > **Send this line to your AI and it installs SeeU for you** (Mac, Windows or Linux):
@@ -86,7 +83,16 @@ A floating badge on screen (open it to see what the AI is doing, or a live view 
 
 The AI downloads it, installs the dependencies and connects it (to whichever AI client is running it). On Linux, missing system packages need sudo, so the AI gives you the command to run yourself, and at the end you log out and back in once.
 
-### Also easy: install the plugin (Claude Code / Codex)
+**Requirements**:
+
+- Mac: macOS 12.3 or later (some Apple system APIs SeeU relies on start there; most AI clients require about macOS 12 too); **macOS 14 or later recommended** (the ChatGPT / Codex desktop app needs 14; tested on 14 and 27, 12.3–13 untested). Both Apple silicon and Intel work: macOS 27 was tested on an Apple silicon Mac, macOS 14 in a virtual machine on an Intel chip; on a physical Intel Mac, installing, viewing windows and clicking have been tested, typing hasn't yet.
+- The Windows preview needs Windows 10 version 1607 or later (or Windows 11) and Python 3.10 or later (tested so far on Windows 10 version 22H2 x64 and Windows 11 ARM in virtual machines; on a physical Windows 11 x64 PC, only installing, viewing windows and typing).
+- The Linux preview needs GNOME 45 or later (roughly Ubuntu 24.04+, Fedora 39+, Debian 13+; Wayland recommended) and Python 3.10 or later (tested so far on Ubuntu 26.04 x64 and ARM, Fedora 40, 43 and 45 ARM, and Debian 13 ARM, in virtual machines); KDE and other desktops don't work.
+
+### Other ways
+
+<details>
+<summary><b>Install the plugin: Claude Code / Codex</b> (click to show / hide details)</summary>
 
 In Claude Code, type:
 
@@ -108,9 +114,12 @@ codex plugin marketplace add Mr-Bingoo/seeu-computeruse
 codex plugin add seeu@seeu-computeruse
 ```
 
-Then start a new session and it's ready: no separate download or connecting. The first time you use it, SeeU installs the Python libraries it needs in the background (Mac / Windows, usually a minute or two). On a Mac you still turn on the permissions as in "3. Check and grant permissions" below; on Linux the AI walks you through the system packages and the GNOME extension as described under "By hand". Tested so far: Claude Code and Codex on Mac, Claude Code and Codex on Windows, Codex on Linux; Claude Code on Linux hasn't been tested yet.
+Then start a new session and it's ready: no separate download or connecting. The first time you use it, SeeU installs the Python libraries it needs in the background (Mac / Windows, usually a minute or two). On a Mac you still turn on the permissions as in "Check and grant permissions" below; on Linux the AI walks you through the system packages and the GNOME extension as described under "By hand". Tested so far: Claude Code and Codex on Mac, Claude Code and Codex on Windows, Codex on Linux; Claude Code on Linux hasn't been tested yet.
 
-### Also easy: run it with uvx (Mac / Windows)
+</details>
+
+<details>
+<summary><b>Run it with uvx: Mac / Windows</b> (click to show / hide details)</summary>
 
 Install [uv](https://docs.astral.sh/uv/getting-started/installation/), then add a local (STDIO) server in your AI client's MCP settings. No download and no install command needed:
 
@@ -148,9 +157,12 @@ codex mcp add seeu -- uvx seeu-computeruse@latest
 
 **On a Mac, use the plugin above for Claude (desktop app and Claude Code)**, not uvx: there macOS would record the permissions on “uv”, a general tool (anything you run with uv later would get them), and SeeU's check warns you not to grant them. The uvx method suits clients such as Raycast, Cursor and VS Code, where the permissions go to the client itself.
 
-The first start downloads dependencies (about 60 MB on a Mac) and your client may time out, so run `uvx --from seeu-computeruse@latest seeu version` once in Terminal first. If a desktop client can't find `uvx`, set `command` to the full path that `which uvx` prints. On a Mac, also grant the permissions in "3. Check and grant permissions" below (ask the AI in your client to check SeeU; it tells you which app to grant). Linux can't use this method; use "By hand".
+The first start downloads dependencies (about 60 MB on a Mac) and your client may time out, so run `uvx --from seeu-computeruse@latest seeu version` once in Terminal first. If a desktop client can't find `uvx`, set `command` to the full path that `which uvx` prints. On a Mac, also grant the permissions in "Check and grant permissions" below (ask the AI in your client to check SeeU; it tells you which app to grant). Linux can't use this method; use "By hand".
 
-### By hand
+</details>
+
+<details>
+<summary><b>By hand: for people who like to tinker</b> (click to show / hide details)</summary>
 
 The commands below are written mainly for Mac/Linux; on Windows, write `python` instead of `python3`. On a Mac with another Python installed (Homebrew, pyenv, conda…), write `/usr/bin/python3` instead of `python3` (SeeU uses the system Python on Mac; the check reminds you if you used the wrong one).
 
@@ -169,7 +181,7 @@ python -m pip install comtypes
 ```
 
 <details>
-<summary>System packages to install first on Linux (click to expand)</summary>
+<summary>System packages to install first on Linux (click to show / hide details)</summary>
 
 git and the Pillow image library are often missing, so install them first; for web pages you also need Chromium or Chrome — all three distros ship only Firefox:
 
@@ -195,7 +207,11 @@ cd seeu-computeruse
 python3 -m seeu install auto      # or name one: claude | codex | cursor | vscode | kilo (plus trae on Mac / Windows)
 ```
 
-**3. Check and grant permissions**
+**3. Check and grant permissions**: see "Check and grant permissions" below.
+
+</details>
+
+### Check and grant permissions
 
 ```bash
 python3 -m seeu check             # shows what this computer is still missing and how to fix it
@@ -213,22 +229,23 @@ Tested so far: Claude (Code and the desktop chat page), Codex, Cursor, Trae (Chi
 
 Different editions from the same maker (such as Kimi Code and Kimi Work, Doubao and Doubao's work edition, WorkBuddy and CodeBuddy) are mostly the same core in a different wrapper: if one works, the other usually does too, though it may install differently, and on the Mac it needs its own permissions.
 
-| Client | How to connect | Systems |
-|---|---|---|
-| Claude (Code, desktop app), Codex, Cursor, VS Code + Copilot | One command: `install` above | Mac / Windows / Linux (on Linux, Claude means Claude Code only) |
-| Trae (China edition) | Same as above | Mac / Windows |
-| Kilo Code (VS Code extension) | One command: `install kilo`; then in VS Code press ⌘⇧P (Ctrl+Shift+P on Windows / Linux) and run "Kilo Code: Reload Config and Skills" | Mac / Windows / Linux |
-| WorkBuddy, Doubao | Create a custom connector (local / STDIO) in its own settings and enter `python3 -m seeu mcp` | Mac / Windows |
-| Qwen | A few more steps, see "Qwen" below | Mac / Windows |
-| Raycast (needs Pro) | Install [Node.js](https://nodejs.org) and run `python3 -m seeu install raycast` once (so Raycast can find SeeU). Then in Raycast type "Search Servers" and press Return (if that command isn't there yet, first install the "Model Context Protocol Registry" extension from the Raycast Store), search `seeu`, select SeeU and press Return (Install Server…), choose Raycast; the form is filled in for you, press ⌘Return to save (SeeU is not an extension, so the Store won't find it). Or fill in Raycast's "Install MCP Server" yourself, following the printed steps. Finally give Raycast Accessibility and Screen & System Audio Recording | Mac only |
-| Google Antigravity, and the Gemini app (Mac, switched to its built-in Antigravity) | Send it the line from "Easiest"; it installs SeeU and adds it to its MCP settings. It sometimes writes to the old location `~/.gemini/antigravity/mcp_config.json`, but current Antigravity reads `~/.gemini/config/mcp_config.json`: if seeu isn't listed under "Plugins → Installed → MCP Servers" after a restart, tell it "move seeu to ~/.gemini/config/mcp_config.json", then quit Antigravity completely and reopen it. On the Mac, finally turn on Accessibility (called "Device Control and Data Access" or "System & App Protection Override" in newer macOS) and Screen & System Audio Recording for Antigravity. The Antigravity built into the Gemini app for Mac shares the same MCP settings: once SeeU is connected in Antigravity it works in the Gemini app too, and Gemini needs the same permissions turned on once. On Windows it sometimes installs SeeU without connecting it to itself; just tell it "connect it to yourself". If an app it opens has no window, open that app yourself first. On Linux it only has the Request Review and Turbo modes and opens apps through terminal commands, so you'll be asked to approve more often | Mac / Windows / Linux |
-| DeepSeek Harness (web) | Install [Node.js](https://nodejs.org) (24.22.3 or later in the 24 series, or 26.13.1 or later), run `npx -y -p pnpm -p @deepseek-ai/dsh dsh plugin --profile web add github:Mr-Bingoo/seeu-computeruse` once in a terminal, then restart DeepSeek Harness. If you already connected SeeU another way, remove that one first so the tools don't appear twice | Mac (only installing and starting tested) |
-| DeepSeek, Kimi Code, Zhipu ZCode, MiniMax Code, and other MCP clients | Send it the line from "Easiest"; it adds SeeU to its own MCP settings. Or add a local (STDIO) server in its MCP settings yourself and enter `python3 -m seeu mcp` | Mac / Windows (Kimi Code tested on Mac only); the same works on Linux (not tested yet) |
+<table>
+<tr><th align="center" width="30%">Client</th><th align="center" width="45%">How to connect</th><th align="center" width="25%">Systems</th></tr>
+<tr><td align="center">Claude (Code, desktop app), Codex, Cursor, VS Code + Copilot</td><td>One command: <code>install</code> above</td><td align="center">Mac / Windows / Linux (on Linux, Claude means Claude Code only)</td></tr>
+<tr><td align="center">Trae (China edition)</td><td>Same as above</td><td align="center">Mac / Windows</td></tr>
+<tr><td align="center">Kilo Code (VS Code extension)</td><td>One command: <code>install kilo</code>; then in VS Code press ⌘⇧P (Ctrl+Shift+P on Windows / Linux) and run "Kilo Code: Reload Config and Skills"</td><td align="center">Mac / Windows / Linux</td></tr>
+<tr><td align="center">WorkBuddy, Doubao</td><td>Create a custom connector (local / STDIO) in its own settings and enter <code>python3 -m seeu mcp</code></td><td align="center">Mac / Windows</td></tr>
+<tr><td align="center">Qwen</td><td>A few more steps, see "Qwen" below</td><td align="center">Mac / Windows</td></tr>
+<tr><td align="center">Raycast (needs Pro)</td><td>Install <a href="https://nodejs.org">Node.js</a> and run <code>python3 -m seeu install raycast</code> once (so Raycast can find SeeU). Then in Raycast type "Search Servers" and press Return (if that command isn't there yet, first install the "Model Context Protocol Registry" extension from the Raycast Store), search <code>seeu</code>, select SeeU and press Return (Install Server…), choose Raycast; the form is filled in for you, press ⌘Return to save (SeeU is not an extension, so the Store won't find it). Or fill in Raycast's "Install MCP Server" yourself, following the printed steps. Finally give Raycast Accessibility and Screen &amp; System Audio Recording</td><td align="center">Mac only</td></tr>
+<tr><td align="center">Google Antigravity, and the Gemini app (Mac, switched to its built-in Antigravity)</td><td>Send it the line from "Recommended"; it installs SeeU and adds it to its MCP settings. It sometimes writes to the old location <code>~/.gemini/antigravity/mcp_config.json</code>, but current Antigravity reads <code>~/.gemini/config/mcp_config.json</code>: if seeu isn't listed under "Plugins → Installed → MCP Servers" after a restart, tell it "move seeu to ~/.gemini/config/mcp_config.json", then quit Antigravity completely and reopen it. On the Mac, finally turn on Accessibility (called "Device Control and Data Access" or "System &amp; App Protection Override" in newer macOS) and Screen &amp; System Audio Recording for Antigravity. The Antigravity built into the Gemini app for Mac shares the same MCP settings: once SeeU is connected in Antigravity it works in the Gemini app too, and Gemini needs the same permissions turned on once. On Windows it sometimes installs SeeU without connecting it to itself; just tell it "connect it to yourself". If an app it opens has no window, open that app yourself first. On Linux it only has the Request Review and Turbo modes and opens apps through terminal commands, so you'll be asked to approve more often</td><td align="center">Mac / Windows / Linux</td></tr>
+<tr><td align="center">DeepSeek Harness web version (run <code>npx @deepseek-ai/dsh web</code> in a terminal, use it in the browser)</td><td>Install <a href="https://nodejs.org">Node.js</a> (24.22.3 or later in the 24 series, or 26.13.1 or later), run <code>npx -y -p pnpm -p @deepseek-ai/dsh dsh plugin --profile web add github:Mr-Bingoo/seeu-computeruse</code> once in a terminal, then restart the web version. This command covers only the web version; for the desktop app, see the next row. If you already connected SeeU another way, remove that one first so the tools don't appear twice</td><td align="center">Mac (only installing and starting tested)</td></tr>
+<tr><td align="center">DeepSeek Harness desktop app (the one you download and install), Kimi Code, Zhipu ZCode, MiniMax Code, and other MCP clients</td><td>Send it the line from "Recommended"; it adds SeeU to its own MCP settings. Or add a local (STDIO) server in its MCP settings yourself and enter <code>python3 -m seeu mcp</code></td><td align="center">Mac / Windows (Kimi Code tested on Mac only); the same works on Linux (not tested yet)</td></tr>
+</table>
 
 - **Windows only**: the Claude desktop app can be connected with one command (not tested yet); for Doubao (as of November 2026), install the x64 build, the ARM build can't connect yet.
 - **Linux only**: Claude Code needs the `claude` command installed in a terminal first (the Claude desktop app has no Linux version); for Codex, use the one inside the ChatGPT desktop app or the `codex` command in a terminal; Trae, WorkBuddy, Doubao and Qwen have no Linux version. Tested so far: Codex inside the ChatGPT desktop app, Kilo Code, and Google Antigravity. The first time Codex uses SeeU to look at a window, it may say "SeeU blocked it"; that's usually Codex's own "Approve for me" auto-review, so just reply "I approve" in the chat.
 - **Mac and Linux**: if you prefer skill marketplaces, `npx skills add Mr-Bingoo/seeu-computeruse` also works. It only installs the instructions for the AI; the first time you use it, the AI follows them to install and connect SeeU.
-- **The clients where the AI adds SeeU itself**: they often download SeeU into the current project / workspace folder, so deleting that folder disconnects SeeU; they may install dependencies without asking you first. On the Mac, grant it permissions as in "3. Check and grant permissions"; if it isn't in the list, click "+" to add it by hand.
+- **The clients where the AI adds SeeU itself**: they often download SeeU into the current project / workspace folder, so deleting that folder disconnects SeeU; they may install dependencies without asking you first. On the Mac, grant it permissions as in "Check and grant permissions"; if it isn't in the list, click "+" to add it by hand.
 - **Opening apps in the background**: Qwen, DeepSeek, Kimi, Zhipu ZCode, Doubao and WorkBuddy / CodeBuddy can't easily open apps themselves, so in them SeeU adds one more tool that opens apps in the background: the app opens behind your current window and the app you are using stays in front. Terminals, script apps, password apps, System Settings, browsers (use SeeU's web tools for pages), other AI clients and remote-access apps are not opened for you. It goes by brand, so other editions from the same maker (Work / Code and the like) count too.
 
 **Qwen (千问, Mac / Windows only)**: Qwen only accepts tools started with `npx`, so install [Node.js](https://nodejs.org) first.
@@ -266,11 +283,12 @@ Different editions from the same maker (such as Kimi Code and Kimi Work, Doubao 
 **Hard-coded, the AI can't get around them:**
 
 - Never touches terminals, apps that run scripts directly (Script Editor, Automator, Shortcuts), the Privacy & Security pages of System Settings, system password / authorization dialogs, Keychain and password managers, or the AI client running SeeU itself (so the AI can't approve itself).
+- In editors and IDEs (VS Code and its relatives, JetBrains, Xcode and the like), SeeU doesn't press the usual run / debug entry points: the run keys (F5, ⌘R, Shift+F10 and the like), menu items and buttons named Run / Debug, and run commands typed into the command palette; the terminal embedded in them is off limits too. Writing and editing code, saving and switching files work as before, and the AI asks you to press Run yourself.
 - Launchers and automation tools are look-only: SeeU can see them but won't click or type there, because they can run commands directly. On the Mac: Raycast, Alfred, LaunchBar, Spotlight, Keyboard Maestro, BetterTouchTool, Hammerspoon; on Windows: PowerToys Run, Flow Launcher, Listary, uTools, Quicker, AutoHotkey and the like; on Linux: KRunner, Ulauncher, Albert, rofi, AutoKey and the like.
 - No dangerous shortcuts (empty trash, lock screen, log out, force quit…), no clicking buttons or menu items with those names (Empty Trash / Recycle Bin, Shut Down, Log Out…), and no dangerous commands (wiping a disk…; sudo is only blocked where commands can run, such as terminals and editors).
 - Never types into password, verification-code or bank-card fields; while the cursor is in one it also won't press character keys, Return or Delete, or paste (⌘V / Ctrl+V, Paste in a menu and on-screen buttons named "Paste" all count; keys for leaving the field — Tab, Esc, arrows — still work). (In iPhone Mirroring, emulators and other picture-only scenes, and in Electron apps you installed yourself, SeeU can't tell what kind of field it is, so there this rule relies on the AI; in SeeU's background browser and the Electron apps it opens separately, only standard password inputs are recognised; a frame embedded from another site (common for payments and third-party sign-in) can't be looked into, so it is judged by the frame's own name and address, and one with a plain name is not recognised.)
 - No long-press in browsers: a long-press clicks by screen position, which would bypass the web allow list; things on a page are clicked by number only.
-- Windows only: never touches the Start menu or taskbar search box (typing a program name there and pressing Enter runs it); in the File Explorer address bar, only the path of an existing folder is typed; nothing at all while the screen is locked.
+- Windows only: never touches the Start menu or taskbar search box (typing a program name there and pressing Enter runs it); in the File Explorer address bar, only the path of an existing folder is typed; with a program or script selected in File Explorer, Enter is not pressed and Open or Run in the menu is not clicked (it would run), while documents and folders open as usual; the shut-down dialog and system security warnings are off limits; nothing at all while the screen is locked.
 - Linux only: never touches the Settings app at all or GNOME Shell itself (the Alt+F2 run box, the system menu); nothing at all while the screen is locked; no borrowing your mouse or keyboard while a system dialog (password, authorization) is open; no clicking an editor's "Run" menu that would run the file as a program.
 - In browsers, no Return or Space while the keyboard focus is outside the web page: on a toolbar button, an extension's popup, a browser settings page or a dialog the browser itself shows, those two keys would click the button for you (for example "Allow this site"). Esc and Tab still work; inside pages and in the address bar nothing changes.
 
@@ -332,12 +350,13 @@ Use the app name your system shows (TextEdit on an English system, 文本编辑 
 
 Your program can check the exit code:
 
-| Exit code | Meaning | What your program should do |
-|---|---|---|
-| 0 | Done, and checked | Carry on |
-| 1 | Done but couldn't be checked, had no effect, or an error (e.g. the app wasn't found) | `see` first, then decide; don't just redo it (it may already have worked) |
-| 2 | The command was written wrong | Fix it as the message says |
-| 3 | Blocked by a safety rule | Stop and hand it to a person; don't try another way around it |
+<table>
+<tr><th align="center" width="14%">Exit code</th><th align="center" width="36%">Meaning</th><th align="center" width="50%">What your program should do</th></tr>
+<tr><th align="center">0</th><td>Done, and checked</td><td>Carry on</td></tr>
+<tr><th align="center">1</th><td>Done but couldn't be checked, had no effect, or an error (e.g. the app wasn't found)</td><td><code>see</code> first, then decide; don't just redo it (it may already have worked)</td></tr>
+<tr><th align="center">2</th><td>The command was written wrong</td><td>Fix it as the message says</td></tr>
+<tr><th align="center">3</th><td>Blocked by a safety rule</td><td>Stop and hand it to a person; don't try another way around it</td></tr>
+</table>
 
 **Python**: you get the full result, so your program can decide what to do next. `see`, `tap`, `type`, `press` and `scroll` work on all three systems.
 
@@ -360,13 +379,15 @@ If the app isn't found, or a safety rule blocks it, `see` raises an error, so wr
 
 **What else it can do**: the actions above work on all three systems. For how to call the ones below, see the guide for your system ([Mac](seeu/skill/SKILL.md) · [Windows](seeu/win/skill/SKILL.md) · [Linux](seeu/linux/skill/SKILL.md)).
 
-| What | Details | Systems |
-|---|---|---|
-| Long press, drag | Press and hold, drag along a path | Mac / Windows / Linux |
-| Menu bar | Click through a menu path, e.g. "File › Save" | Mac / Linux |
-| Probe | Check whether an app can be automated and which route SeeU will take, without touching it | Mac / Windows / Linux |
-| Web pages | Open background tabs, read the whole page, click and fill in by number | Mac / Windows / Linux (on Windows / Linux in SeeU's own background browser) |
-| iPhone Mirroring | Go to the home screen, open a phone app by name | Mac only |
+<table>
+<tr><th align="center" width="20%">What</th><th align="center" width="58%">Details</th><th align="center" width="22%">Systems</th></tr>
+<tr><th align="center">Select part of the text</th><td>Select just a few characters in an app's text field, then replace or delete them, without borrowing the mouse</td><td align="center">Mac / Windows / Linux</td></tr>
+<tr><th align="center">Long press, drag</th><td>Press and hold, drag along a path</td><td align="center">Mac / Windows / Linux</td></tr>
+<tr><th align="center">Menu bar</th><td>Click through a menu path, e.g. "File › Save"</td><td align="center">Mac / Linux</td></tr>
+<tr><th align="center">Probe</th><td>Check whether an app can be automated and which route SeeU will take, without touching it</td><td align="center">Mac / Windows / Linux</td></tr>
+<tr><th align="center">Web pages</th><td>Open background tabs, read the whole page, click and fill in by number</td><td align="center">Mac / Windows / Linux (on Windows / Linux in SeeU's own background browser)</td></tr>
+<tr><th align="center">iPhone Mirroring</th><td>Go to the home screen, open a phone app by name</td><td align="center">Mac only</td></tr>
+</table>
 
 <!-- sync:notes -->
 ## Good to know
@@ -385,12 +406,13 @@ If the app isn't found, or a safety rule blocks it, `see` raises an error, so wr
 - Windows that run as administrator can't be touched (a Windows rule); minimized windows can't be seen.
 - Emulators and custom-drawn apps rely on reading text from screenshots, which needs a Windows text-recognition (OCR) language pack (Settings → Time & language → Language → language options, "Optical character recognition"); `python -m seeu check` tells you whether it's installed.
 - When a window is on another virtual desktop, SeeU won't borrow your mouse or switch you over to it.
-- When your own Chrome is covered by another window, clicks don't reach the page; use the background browser instead. Multiple monitors are untested.
+- Your own browser windows (Chrome, Edge, Firefox…) are look-only for SeeU: it won't click, type, press keys or scroll in them, so it can't bypass the web allow list or touch sites you're signed in to; web pages always go through SeeU's own background browser.
+- Multiple monitors are untested.
 
 **Linux only:**
 
 - Only GNOME 45 or later is supported (Wayland recommended, X11 untested); on KDE and other desktops SeeU can't see windows or click buttons, so it doesn't work. After SeeU's GNOME extension is installed or updated, log out and back in once for it to take effect.
-- A window that's covered by another window, minimized or on another workspace can't be seen in screenshots (clicking by number still works).
+- A window that's covered by another window can't be seen in screenshots; for a window that's minimized or on another workspace SeeU sends no screenshot (something else is at that spot on screen). Clicking by number still works.
 - In VS Code and other apps built on web technology, text boxes can't be written to in the background, so SeeU borrows your keyboard for a few seconds; start VS Code with `ACCESSIBILITY_ENABLED=1 code` so SeeU can read its interface.
 - Your own browser windows (Firefox, Chrome, Chromium…) are look-only for SeeU: it won't click, type, press keys or scroll in them, so it can't bypass the web allow list or touch sites you're signed in to; web pages always go through SeeU's own background browser.
 - With automatic login, the system keyring isn't unlocked when you log in: the first time SeeU opens a web page, an "Authentication required" dialog asks for your login password. SeeU pauses while it's open (so nothing gets typed into the password box); enter your login password once to unlock it, and it won't ask again until you restart.

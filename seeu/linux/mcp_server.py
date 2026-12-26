@@ -64,6 +64,8 @@ How to work (look → act → look again):
    is locked, or not possible on Linux yet — stop and pass the reason to the user, do not work around it;
    failed = an error, call seeu_see first; busy = another task is using the same window (or borrowing the mouse) right now:
    wait a few seconds and retry; refused with code user_busy = the user is using the computer: pass on the "tell the user" line and wait;
+   refused with code run_in_editor = that key, button, menu item or command would run or debug code in an editor (F5, Run…): SeeU leaves
+   this to the user — ask them to press it themselves and don't look for another way to run it;
    refused with code other_desktop = the window is on another workspace: ask the user to switch to it (or move the window here), then retry;
    after typing with enter, the line "return key: pressed / NOT pressed — reason / failed — reason" says whether Return was actually pressed;
    code real_off = the borrow-mouse setting is off and the background route didn't work: tell the user, and that they can set borrow-mouse to ask (seeu_manage action=borrow_mouse value=ask) so SeeU may borrow the mouse after asking;
@@ -107,6 +109,10 @@ APP = {"type": "string", "description": "Program name (gnome-text-editor, feathe
                                          "program name + part of the title like \"gnome-text-editor「Untitled」\", or \"#window number\""}
 WHY = {"type": "string", "description": "One sentence: why you are doing this step (logged)"}
 TARGET = {"type": "string", "description": "A number from the seeu_see list (recommended), or text exactly as it appears in the list"}
+SELECT_TEXT = {"type": "string", "description": "Select part of the text in an app's text field instead of clicking: the exact text to select. "
+                                                "Needs target = that field's number. Done in the background, the mouse is not borrowed. Then seeu_type "
+                                                "(replaces it) or seeu_press (e.g. delete) WITHOUT target. Not on web pages"}
+NTH = {"type": "integer", "description": "Only with select_text, when that text appears more than once: which one, counting from 1"}
 PX = {"type": "number", "description": "Horizontal pixel on the latest seeu_see screenshot (top-left is 0). "
                                        "Apps only (borrows the real mouse); on web pages tap by number"}
 PY = {"type": "number", "description": "Vertical pixel on the latest seeu_see screenshot (top-left is 0)"}
@@ -134,7 +140,7 @@ TOOLS = [
            "why": WHY}, ()),       # (北京):跟 Mac / Windows 一样收 why
     _tool("seeu_tap", "Click once: target = a number from the seeu_see list (most reliable; SeeU presses the control itself in "
           "the background), or px, py = a pixel on the latest screenshot (borrows the real mouse briefly, per the setting).",
-          {"app": APP, "tab": TAB, "target": TARGET, "px": PX, "py": PY, "button": BUTTON, "why": WHY, "allow_real": ALLOW}, ()),
+          {"app": APP, "tab": TAB, "target": TARGET, "px": PX, "py": PY, "button": BUTTON, "select_text": SELECT_TEXT, "nth": NTH, "why": WHY, "allow_real": ALLOW}, ()),
     _tool("seeu_type", "Type text into a field in the background and read it back. Pass target (the field's number). "
           "enter=true confirms after the text is verified (single-line field: its confirm action; multi-line: a new line). "
           "For a web dropdown (select), text = the option to pick. "
@@ -190,7 +196,8 @@ TOOLS = [
           "isee_off and list_sites): "
           "action=show_browser opens SeeU's "
           "browser as a normal window so the user can sign in to a site themselves; action=hide_browser closes it and goes back "
-          "to invisible (the login is kept); action=update_check turns SeeU's automatic update check on or off (value = on / off); "
+          "to invisible (the login is kept). Both restart that browser and close its tabs: if a tab has unsaved content SeeU stops with code "
+          "unsaved; add value=discard only after the user agrees to lose it (user_said needed). action=update_check turns SeeU's automatic update check on or off (value = on / off); "
           "action=borrow_mouse sets borrowing the real mouse/keyboard when the background can't do a step (value = on / ask / off); "
           "action=language sets the language of SeeU's own messages, floating badge and notices (value = zh / en / auto; auto "
           "follows the system language; your replies stay in the user's language either way); "
@@ -293,6 +300,14 @@ LINUX_PHRASES = [
      "needs to borrow the real keyboard"),
     ("已经到头了", "already at the end"),
     ("用控件接口全选", "selected all through the control"),
+    ("」是编辑器里的运行 / 调试,等于执行代码,SeeU 不按(这一步请你自己来)",
+     "\" runs or debugs code in the editor, which means executing code, so SeeU won't press it (please do this step yourself)"),
+    ("要打的是编辑器命令面板里的运行 / 调试 / 任务 / 终端类命令,等于执行代码,SeeU 不打(这一步请你自己来)",
+     "this is a run / debug / task / terminal command for the editor's command palette, which means executing code, so SeeU won't type it (please do this step yourself)"),
+    ("窗口最小化了,没有截图(这时屏幕上那块位置是别的窗口);清单里的编号照常能用,要看画面请用户把窗口打开",
+     "the window is minimized, so there is no screenshot (that part of the screen shows other windows); the numbers in the list still work — to see it, ask the user to open the window"),
+    ("窗口在另一个工作区,没有截图(这时屏幕上那块位置是别的窗口);清单里的编号照常能用,要看画面请用户切到那个工作区",
+     "the window is on another workspace, so there is no screenshot (that part of the screen shows other windows); the numbers in the list still work — to see it, ask the user to switch to that workspace"),
     ("窗口最小化了,截图里不是它", "the window is minimized, the screenshot doesn't show it"),
     ("窗口在另一个工作区,截图里不是它", "the window is on another workspace, the screenshot doesn't show it"),
     ("被别的窗口挡着,截图里那部分是盖在上面的窗口", "covered by other windows; that part of the screenshot shows the window on top"),
@@ -798,6 +813,16 @@ def do_long_press(a):
 
 
 def do_tap(a):
+    if a.get("select_text") not in (None, ""):       # 在程序的输入框里选中一段字(后台,不借鼠标)
+        from seeu.common import pick_text as pt
+        if a.get("tab"):
+            r = pt.failed(pt.NO_WEB, "bad_args")
+        elif a.get("target") in (None, ""):
+            r = pt.failed(pt.NOT_FIELD, "bad_args")
+        else:
+            from seeu.linux import act
+            r = act.select_text(a["app"], str(a["target"]), a["select_text"], nth=a.get("nth"))
+        return [_result(r)], _bad(r)
     from seeu.linux import act
     btn = str(a.get("button") or "left").strip().lower()       # 右键 / 悬停只在 SeeU 的隐形浏览器里(带 tab)
     if a.get("tab"):
@@ -919,10 +944,24 @@ def do_allow_site(a):
     said = _said(a)
     lst = aejs.allow(a["url"])
     _log("allow_site", {"url": a["url"], "user_said": said}, True, 0)
-    _notice(("SeeU", f"AI 帮你把 {a['url']} 加进了允许名单(你说的:{said[:40]})"),
-            ("SeeU", f"The AI added {a['url']} to the allow list (you said: {said[:40]})"))
-    return [f"added {aejs.origin(a['url'] if '://' in a['url'] else 'https://' + a['url'])} to the allow list "
+    # 写实际加进去的网站(同 Mac);原样写 AI 给的网址时,https://可信.com@别的.com/ 看着像加了「可信.com」
+    o = aejs.origin(a["url"] if "://" in a["url"] else "https://" + a["url"])
+    _notice(("SeeU", f"AI 帮你把 {o} 加进了允许名单(你说的:{said[:40]})"),
+            ("SeeU", f"The AI added {o} to the allow list (you said: {said[:40]})"))
+    return [f"added {o} to the allow list "
             f"({len(lst)} sites). The user agreed: {said!r}. Now retry."], False
+
+
+def _restart_browser(what, drop, action):
+    """叫出 / 藏回专用浏览器(都要重开,标签页全关)。有没保存的内容 → 返回给 AI 的话,没动;做成了返回 None。"""
+    try:
+        getattr(_w(), what)(discard=drop)
+    except Exception as ex:   # noqa: BLE001
+        if getattr(ex, "code", None) != "unsaved":
+            raise
+        from seeu.common import hidden_web
+        return [hidden_web.unsaved_en(ex, action)], True
+    return None
 
 
 def do_manage(a):
@@ -941,7 +980,13 @@ def do_manage(a):
             return [f"failed: {en(str(ex))}"], True
         return ["allow list: " + (", ".join(lst) or "(empty)")], False
     if act_ == "hide_browser":                      # v2.0.0 3.4:藏回去只往更安全的方向改,不用先问(同 Mac 版)
-        _w().hide()
+        drop = str(a.get("value") or "").strip().lower() == "discard"
+        said = _said(a) if drop else ""             # 丢掉没保存的要本人原话
+        blocked = _restart_browser("hide", drop, act_)
+        if blocked:
+            return blocked
+        if drop:
+            _log("hide_browser", {"value": "discard", "user_said": said}, True, 0)
         return ["SeeU's browser is invisible again; the login is kept. Open pages with seeu_web_open."], False
     said = _said(a)
     if act_ == "remove_site":                       # v2.0.0 3.3:删允许名单里的网站(同 Mac 版)
@@ -957,7 +1002,9 @@ def do_manage(a):
                 ("SeeU · Removed from allow list", f"The AI removed {o} (you said: {said[:40]})"))
         return [f"removed: {o}\nallow list now: {', '.join(lst) or '(empty)'}"], False
     if act_ == "show_browser":
-        _w().show()
+        blocked = _restart_browser("show", str(a.get("value") or "").strip().lower() == "discard", act_)
+        if blocked:
+            return blocked
         _notice(("SeeU", "AI 把 SeeU 专用浏览器叫出来了,你登录完告诉 AI"), ("SeeU", "The AI showed SeeU's browser; tell the AI when you've signed in"))
         return [f"SeeU's browser is now a normal window on the desktop (user agreed: {said!r}). Ask the user to sign in, "
                 "then call seeu_manage action=hide_browser when they say they're done."], False
@@ -1039,6 +1086,8 @@ def _show_step(name, a):
         app = "Chromium" if web else str(a.get("app") or "")
         if name == "seeu_tap" and isinstance(a.get("target"), str) and a["target"].strip() and not a["target"].strip().isdigit():
             step = "点「%s」" % a["target"].strip()[:12]
+        if name == "seeu_tap" and a.get("select_text"):
+            step = "选中文字"
         if shell.api() < 3:
             client = os.environ.get("SEEU_TASK_CLIENT") or "AI"
             from seeu.linux.lang import step_tx
@@ -1069,6 +1118,16 @@ def _float_wid(a, web):
         return 0
 
 
+WEB_TOOLS = ("seeu_web_open", "seeu_web_tabs", "seeu_web_read", "seeu_web_image")
+
+
+def _web_unlocked(name, a):
+    """锁屏时网页工具也不做(隐形浏览器那条路原来不查锁屏,跟「锁屏时什么都不做」对不上)。"""
+    if name in WEB_TOOLS or a.get("tab"):
+        from seeu.linux import safety
+        safety.check_web_unlocked()
+
+
 def call_tool(name, a):
     fn = HANDLERS.get(name)
     if not fn:
@@ -1089,6 +1148,7 @@ def call_tool(name, a):
     _show_step(name, a)
     _CALL["app"] = a.get("app")
     try:
+        _web_unlocked(name, a)
         parts, err = fn(a)
     except (Exception, SystemExit) as ex:
         traceback.print_exc(file=sys.stderr)

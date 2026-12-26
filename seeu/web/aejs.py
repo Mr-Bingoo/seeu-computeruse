@@ -698,6 +698,12 @@ def _restore_front(app_obj, thief=None):
         if thief and (now is None or not same_app(now.localizedName(), thief)):
             return
         if app_obj is not None and now is not None and now.processIdentifier() != app_obj.processIdentifier():
+            if thief:                          # 浏览器跳到了前面 → 悬浮标说一声(切回之前)
+                try:
+                    from seeu import act as _act
+                    _act.jump_notice(thief)
+                except Exception:   # noqa: BLE001
+                    pass
             app_obj.activateWithOptions_(0)
     except Exception:
         pass

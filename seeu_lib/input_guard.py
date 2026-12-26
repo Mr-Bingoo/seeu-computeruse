@@ -25,7 +25,7 @@ input_guard.py —— 真实鼠标/键盘输入之前的"把关层"。
     python3 -m seeu_lib.input_guard wait [min_idle] [timeout]  等到用户停手,超时退出码 2
     python3 -m seeu_lib.input_guard modal <应用名|pid>     这个应用有没有弹窗/表单、焦点控件是什么(读 AX)
 
-试运行:环境变量 SEEU_INPUT_DRYRUN=1(老名字 PSLIB_INPUT_DRYRUN 也认),guarded() 走完所有检查但不调用 do()。
+试运行:环境变量 SEEU_INPUT_DRYRUN=1,guarded() 走完所有检查但不调用 do()。
 两档接手灵敏度:默认 manual(用户一碰就抛 UserTakeover);程序自动跑时设 SEEU_INPUT_MODE=script(老名字 PSLIB_INPUT_MODE 也认)
 (碰一下不算,连续操作 1.5s 才算接手,接手后暂停、用户停手 3s 自动继续),详见 yield_to_user()。
 
@@ -136,6 +136,64 @@ def _cursor_pos():
     return float(p.x), float(p.y)
 
 
+# ---- :系统报的「多久没动」偏大(起跳值)----
+# macOS 27.3 这台 Mac:输入事件发生后,CGEventSourceSecondsSinceLastEventType 的读数不是从 0 起,而是从约 0.5 秒起跳,
+# 连续操作时在 0.5~1.0 秒之间来回(系统大约每半秒才更新一次)。原来用 0.5 / 0.6 秒做门槛的判断(正在打字、接手)因此永远判不出来。
+# 做法:判断「刚动过没有」时把读数减掉起跳值 idle_lag(),并给门槛加 IDLE_JITTER_S 余量;起跳值是 0 的机器行为跟以前完全一样。
+# 起跳值来源(先到先用):环境变量 SEEU_IDLE_LAG(老名字 PSLIB_ 开头的也认)→ ~/.seeu/idle_lag.json(`python3 -m seeu_lib.input_guard lag set 0.5` 写)→ 0。
+# 换电脑 / 升系统后用 `python3 -m seeu_lib.input_guard lag measure` 量一次(只读采样,动动鼠标即可)。
+# 管不了的:系统自己晚半秒到一秒才知道用户动了,这段时间里我们看不见。
+IDLE_LAG_FILE = os.path.expanduser("~/.seeu/idle_lag.json")
+IDLE_JITTER_S = 0.3         # 起跳值不为 0 时给各「刚动过」门槛加的余量(连续操作时读数减掉起跳值后最多约 0.5 秒)
+_lag_cache = [0.0, None]    # [读的时刻, 值]
+
+
+def idle_lag():
+    """这台机器上空闲读数的起跳值(秒),0 = 没有这个毛病。结果缓存 30 秒。"""
+    now = time.time()
+    if _lag_cache[1] is not None and now - _lag_cache[0] < 30:
+        return _lag_cache[1]
+    v = 0.0
+    try:
+        env = _env("IDLE_LAG")
+        if env not in (None, ""):
+            v = float(env)
+        else:
+            with open(IDLE_LAG_FILE) as f:
+                v = float(json.load(f).get("lag", 0))
+    except (OSError, ValueError, TypeError, AttributeError):
+        v = 0.0
+    v = min(1.5, max(0.0, v))
+    _lag_cache[0], _lag_cache[1] = now, v
+    return v
+
+
+def _recent(idle, within_s):
+    """按读数 idle 看,用户是不是在最近 within_s 秒内动过(已扣起跳值、加余量)。"""
+    lag = idle_lag()
+    return (idle - lag) < within_s + (IDLE_JITTER_S if lag else 0.0)
+
+
+def measure_idle_lag(seconds=20.0):
+    """只读量起跳值:每 10 毫秒读一次鼠标 / 按键 / 滚轮的空闲读数,读数变小 = 刚有一次事件,取变小后读数的中位数。
+    不装监听、不发事件。期间没人动键鼠返回 (None, 0)。返回 (起跳值, 事件次数)。"""
+    import Quartz
+    f = Quartz.CGEventSourceSecondsSinceLastEventType
+    kinds = (Quartz.kCGEventMouseMoved, Quartz.kCGEventLeftMouseDown, Quartz.kCGEventKeyDown, Quartz.kCGEventScrollWheel)
+    prev, got, t0 = {}, [], time.time()
+    while time.time() - t0 < seconds and len(got) < 200:
+        for k in kinds:
+            v = float(f(Quartz.kCGEventSourceStateHIDSystemState, k))
+            if k in prev and v < prev[k] - 0.02:
+                got.append(v)
+            prev[k] = v
+        time.sleep(0.01)
+    if len(got) < 5:
+        return None, len(got)
+    got.sort()
+    return round(got[len(got) // 2], 2), len(got)
+
+
 def user_idle_seconds():
     """距离上一个任何输入事件多少秒。注意:我们自己合成的事件也会把它清零,
     所以判断用户在不在用要走 user_active(),别直接拿这个数。"""
@@ -167,7 +225,7 @@ def user_active(min_idle=DEFAULT_MIN_IDLE):
     判据:最近一次输入事件发生在我们最后一次 note_injected() 之后,才算用户的。
     已知盲区:用户动了之后我们紧接着又发了事件,那次用户动作会被我们的盖掉(只影响紧挨着的那一下)。"""
     idle = user_idle_seconds()
-    if idle >= min_idle:
+    if not _recent(idle, min_idle):
         return False, f"已空闲 {idle:.1f}s"
     st = _load_state()
     now = time.time()
@@ -197,7 +255,7 @@ def user_typing(recent_s=KEY_RECENT_S):
     import Quartz
     idle = float(Quartz.CGEventSourceSecondsSinceLastEventType(
         Quartz.kCGEventSourceStateHIDSystemState, Quartz.kCGEventKeyDown))
-    if idle >= recent_s:
+    if not _recent(idle, recent_s):
         return False, f"键盘已空闲 {idle:.1f}s"
     st = _load_state()
     if st and (time.time() - idle) <= st["t"] + OWN_EVENT_SLACK:
@@ -229,7 +287,7 @@ def user_takeover(hold_s=TAKEOVER_HOLD_S, gap_s=TAKEOVER_GAP_S):
     t0 = time.time()
     while time.time() - t0 < hold_s:
         time.sleep(0.1)
-        if user_idle_seconds() > gap_s:
+        if not _recent(user_idle_seconds(), gap_s):
             return False, f"只碰了一下({time.time() - t0:.1f}s 后就停了),不算接手"
     return True, f"连续操作超过 {hold_s:.1f}s,算接手"
 
@@ -615,22 +673,42 @@ def _owner_rects(owner):
     return out
 
 
+def _user_clicked_since(t):
+    """时刻 t 之后用户有没有亲手按过鼠标键(我们自己合成的不算)。"""
+    import Quartz
+    idle = min(float(Quartz.CGEventSourceSecondsSinceLastEventType(Quartz.kCGEventSourceStateHIDSystemState, e))
+               for e in (Quartz.kCGEventLeftMouseDown, Quartz.kCGEventRightMouseDown))
+    at = time.time() - idle
+    if at <= t:
+        return False
+    st = _load_state()
+    return not (st and at <= st["t"] + OWN_EVENT_SLACK)
+
+
 class FrontState:
     """包住一整段操作:进入时记下前台应用和鼠标位置,退出时还原。
     按"一段流程"用,别每点一下就包一次——反复切前台会让窗口一闪一闪。
     avoid_owner:鼠标原位置在这个应用的窗口里就不放回去(iPhone 镜像里停着鼠标会被当长按)。
-    用户中途自己切了应用/挪了鼠标,就不还原,尊重用户当前的操作。"""
+    用户中途自己切了应用/挪了鼠标,就不还原,尊重用户当前的操作。
+    例外:调用方切完前台后调过 took(pid) 的,用户在操作、但前台还是我们切过去的那个应用、切过去以后用户也没亲手点过鼠标
+    → 只把前台切回去(不动鼠标),免得用户正在打的字落进那个应用。"""
 
     def __init__(self, avoid_owner=None):
         self.avoid_owner = avoid_owner
         self.app = None
         self.pos = None
         self.restored = {}
+        self._took = None            # (我们切到前台的进程号, 什么时候切的)
 
     def __enter__(self):
         self.app = frontmost_app()
         self.pos = _cursor_pos()
         return self
+
+    def took(self, pid):
+        """调用方自己把 pid 切到前台后调一下。原来就在前台的不算。"""
+        if pid and self.app and pid != self.app["pid"]:
+            self._took = (pid, time.time())
 
     def __exit__(self, *exc):
         self.restored = self.restore()
@@ -642,6 +720,10 @@ class FrontState:
         active, _ = user_active()
         if active:
             res["skipped"] = "用户正在操作,不打扰"
+            if self._took and self.app:
+                cur = frontmost_app()
+                if cur and cur["pid"] == self._took[0] and not _user_clicked_since(self._took[1]):
+                    res["app"] = _activate_pid(self.app["pid"], self.app["bundle"])
             return res
         if self.app:
             cur = frontmost_app()
@@ -665,6 +747,7 @@ def _status():
     x, y = _cursor_pos()
     return {
         "idle_s": round(user_idle_seconds(), 2),
+        "idle_lag_s": idle_lag(),
         "user_active": active,
         "reason": why,
         "last_inject_ago_s": round(time.time() - st["t"], 1) if st else None,
@@ -712,6 +795,28 @@ def main(argv=None):
         m, why = modal_state(pid)
         print(json.dumps({"pid": pid, "modal": m, "reason": why, "focused": focused_role(pid)},
                          ensure_ascii=False))
+        return 0
+    if cmd == "lag":
+        if len(argv) == 3 and argv[1] == "set":
+            os.makedirs(os.path.dirname(IDLE_LAG_FILE), exist_ok=True)
+            tmp = IDLE_LAG_FILE + ".tmp"
+            with open(tmp, "w") as f:
+                json.dump({"lag": float(argv[2]), "set_at": time.strftime("%Y-%m-%d %H:%M:%S")}, f)
+            os.replace(tmp, IDLE_LAG_FILE)
+            _lag_cache[1] = None
+            print(f"已记下起跳值 {idle_lag()} 秒 → {IDLE_LAG_FILE}")
+            return 0
+        if len(argv) >= 2 and argv[1] == "measure":
+            secs = float(argv[2]) if len(argv) > 2 else 20.0
+            print(f"只读采样 {secs:.0f} 秒,请随便动动鼠标…")
+            v, n = measure_idle_lag(secs)
+            if v is None:
+                print(f"❌ 这段时间只看到 {n} 次输入,量不出来;动动鼠标再来一次")
+                return 2
+            print(f"量到 {n} 次输入,读数起跳值约 {v} 秒(现在记的是 {idle_lag()});"
+                  f"要记下就跑:python3 -m seeu_lib.input_guard lag set {0.0 if v < 0.1 else v}")
+            return 0
+        print(f"现在用的起跳值:{idle_lag()} 秒(文件 {IDLE_LAG_FILE};用法:lag measure [秒] / lag set <秒>)")
         return 0
     if cmd == "wait":
         min_idle = float(argv[1]) if len(argv) > 1 else DEFAULT_MIN_IDLE

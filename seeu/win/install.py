@@ -434,6 +434,14 @@ def _backup(path, tag):
     return b
 
 
+def _trim_backups(tag):
+    """移除成功后:这一家的设置备份只留最近一份。"""
+    from seeu.common import cfg_backup
+    msg = cfg_backup.said(*cfg_backup.keep_latest(BAK, tag))
+    if msg:
+        _pl(*msg)
+
+
 def _rmtree(path):
     """删 Skill 文件夹;删不掉说一句人话、返回 False(原来出英文 traceback、整个接入 / 移除停在半路)。"""
     try:
@@ -668,6 +676,7 @@ def uninstall_claude():
             del servers[NAME]
             if _json_write(cfg, d):
                 _p(f"· Claude 桌面版:已移除 seeu(只删这一条)→ {cfg}")
+                _trim_backups("claude_desktop")
             else:
                 bad = True            # 写不进:接入记录留着
     if not bad:
@@ -890,9 +899,10 @@ def uninstall_codex():
     _p("SeeU 移除 Codex(Windows)\n")
     text = _read_text(cfg)
     sec = _codex_section(text) if text else None
+    other = bool(sec) and (sec[0] < 0 or not _mine_codex(sec[2]))      # 那条不是这份接的:没动设置,备份也不清
     if not sec:
         _p("· 设置里本来就没有 SeeU")
-    elif sec[0] < 0 or not _mine_codex(sec[2]):
+    elif other:
         _p(f"· {cfg} 里那条 seeu 不是这份 SeeU 接的(或者不是一整节),没动。真要删:打开这个文件,手动删掉 seeu 那几行。")
     else:
         lines = text.splitlines(keepends=True)
@@ -924,6 +934,8 @@ def uninstall_codex():
         _p(f"· Skill 已拿掉 → {sk}")
     st.pop("codex", None)
     _save(st)
+    if not other:
+        _trim_backups("codex")
     _p("移除好了。Codex 开着的话退出再开。")
     return 0
 
@@ -1306,6 +1318,8 @@ def uninstall_json(key):
     _save(st)
     if bad:
         return 1
+    if "notmine" not in outs:
+        _trim_backups(key)
     _pl(f"\n移除好了。{lb} 开着的话退出再开。", f"\nRemoved. If {lb} is open, quit and reopen it.")
     return 0
 

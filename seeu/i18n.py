@@ -66,17 +66,21 @@ TEXT = {
     # 自动推「在做什么」、借鼠标 / 卡住自动展开写清楚
     "card.near": ("点「{x}」附近", "Clicking near “{x}”"),
     "card.on": ("点「{x}」", "Clicking “{x}”"),               # 点在字上不写「附近」
-    "card.borrow": ("正在用你的鼠标", "Using your mouse"),
-    "card.borrow_at": ("正在用你的鼠标(点「{x}」附近)", "Using your mouse (near “{x}”)"),
-    "card.borrow_on": ("正在用你的鼠标(点「{x}」)", "Using your mouse (on “{x}”)"),
-    "card.borrow_note": ("别动鼠标,几秒后还你", "Don't move the mouse, back in a few seconds"),
-    "card.borrow_kb": ("正在用你的键盘", "Using your keyboard"),                       # 借真键盘(前台打字)
-    "card.borrow_kb_note": ("别碰键盘,几秒后还你", "Don't touch the keyboard, back in a few seconds"),
+    "card.borrow": ("正在借用你的系统鼠标", "Borrowing your mouse"),
+    "card.borrow_at": ("正在借用你的系统鼠标(点「{x}」附近)", "Borrowing your mouse (near “{x}”)"),
+    "card.borrow_on": ("正在借用你的系统鼠标(点「{x}」)", "Borrowing your mouse (on “{x}”)"),
+    "card.borrow_note": ("请别动鼠标,几秒后还你", "Please don't move it, back in a few seconds"),
+    "card.borrow_kb": ("正在借用你的系统键盘", "Borrowing your keyboard"),                       # 借真键盘(前台打字)
+    "card.borrow_kb_note": ("请别碰键盘,几秒后还你", "Please don't touch it, back in a few seconds"),
+    "card.front": ("正在把应用切到最前面", "Bringing the app to the front"),                          # SeeU 的动作让目标程序到了前面
+    "card.desk": ("可能切到应用所在桌面", "May switch to the app's desktop"),                    # 连带把人带到另一个桌面
+    "card.front_note": ("请稍等一会,做完就还原", "One moment, it goes back when done"),
     "card.stuck_why": ("卡住了: {why}", "Stuck: {why}"),
     # 步骤名(代码里用中文名流转,显示时再翻)
     "step.点击": ("点击", "Clicking"),
     "step.打字": ("打字", "Typing"),
     "step.按键": ("按键", "Pressing keys"),
+    "step.选中文字": ("选中文字", "Selecting text"),
     "step.读网页": ("读网页", "Reading page"),
     "step.看画面": ("看画面", "Looking at the screen"),     # 看画面也写原因,卡片标题用
     "step.勾选": ("勾选", "Checking"),

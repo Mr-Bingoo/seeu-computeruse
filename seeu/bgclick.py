@@ -202,11 +202,33 @@ def _safari_has_focus(pid, wid):
         return False
 
 
+def dry_run():
+    """试运行开关:环境变量 SEEU_INPUT_DRYRUN=1(判断跟 seeu_lib.input_guard.dry_run 一致)。
+    开着时本文件和 bgkey 最底下的发送口只打印一行、不发事件,照「发出去了」返回(上层核对画面没变,自己会报没生效)。
+    每次调用现读,不存。"""
+    v = os.environ.get("SEEU_INPUT_DRYRUN")
+    return v == "1"
+
+
+def _dry(what, pid):
+    """试运行开着:往 stderr 打一行(stdout 是服务跟客户端说话的通道,不能占)并返回 True;没开返回 False。"""
+    if not dry_run():
+        return False
+    try:
+        sys.stderr.write("[试运行] 没发出:%s(进程 %s)\n" % (what, pid))
+        sys.stderr.flush()
+    except Exception:   # noqa: BLE001
+        pass
+    return True
+
+
 def focus_without_raise(pid, wid, keys=False):
     """给目标进程发一条"窗口获得焦点"记录,不把它提到前面(Cua/yabai 的公开做法)。keys=True:只是为了打字、按键(见 _safari_has_focus)。"""
     if not (SLPSPostEventRecordTo and GetProcessForPID):
         return False
     if keys and _safari_has_focus(pid, wid):
+        return True
+    if _dry("窗口得到焦点的记录", pid):
         return True
     psn = (ctypes.c_uint8 * 8)()
     if GetProcessForPID(pid, psn) != 0:
@@ -222,6 +244,28 @@ def focus_without_raise(pid, wid, keys=False):
     return SLPSPostEventRecordTo(psn, buf) == 0
 
 
+def key_window(pid, wid):
+    """让目标窗口当它那个 App 的「键盘窗口」(yabai 的公开做法),不提到前面、不换前台。
+    只发「获得焦点」不够:后台按「加粗」这类按钮,按钮变了、字没变(App 找不到该改哪个框)。"""
+    if not (SLPSPostEventRecordTo and GetProcessForPID):
+        return False
+    if _dry("窗口当键盘窗口的记录", pid):
+        return True
+    psn = (ctypes.c_uint8 * 8)()
+    if GetProcessForPID(pid, psn) != 0:
+        return False
+    done = True
+    for step in (1, 2):
+        buf = (ctypes.c_uint8 * 0x400)()        # 多给些清零的地方,原因同 focus_without_raise
+        buf[0x04], buf[0x08], buf[0x3A] = 0xF8, step, 0x10
+        for i in range(0x20, 0x30):
+            buf[i] = 0xFF
+        for i in range(4):
+            buf[0x3C + i] = (wid >> (8 * i)) & 0xFF
+        done = SLPSPostEventRecordTo(psn, buf) == 0 and done
+    return done
+
+
 DRAG_SUBTYPE = {"down": 3, "drag": 0}   # 实验中:f7 子类型(3=触控,0=普通)
 
 
@@ -234,6 +278,8 @@ def _subtype(etype, drag):
 
 
 def _post(etype, pid, wid, sx, sy, wx, wy, click_state, group, auth, drag=False, delta=None):
+    if _dry("后台鼠标事件 %s @(%d,%d)" % (etype, sx, sy), pid):
+        return
     ev = _CG.CGEventCreateMouseEvent(None, etype, CGPoint(sx, sy), 0)
     if not ev:
         raise RuntimeError("建事件失败")
@@ -966,6 +1012,8 @@ def _wheel_steps(dy, dx, steps):
 
 
 def _wheel(pid, wid, xy, sx, sy, dy, dx, steps):
+    if _dry("后台滚动 dy=%s dx=%s @(%d,%d)" % (dy, dx, sx, sy), pid):
+        return
     import Quartz
     for sy_i, sx_i in _wheel_steps(dy, dx, steps):
         ev = Quartz.CGEventCreateScrollWheelEvent(None, Quartz.kCGScrollEventUnitPixel, 2,
@@ -1033,6 +1081,8 @@ def _scroll_snap(before, after, ratio):
 
 def _move_in(pid, wid, xy, sx, sy, n=15):
     """往进程发一串"鼠标从窗口左边外面移到 (sx,sy)"(不碰真光标),让镜像当成鼠标刚进来(见 scroll)。约 0.3 秒。"""
+    if _dry("后台鼠标移进窗口 @(%d,%d)" % (sx, sy), pid):
+        return
     import Quartz
     ox = xy[0] - 60
     for i in range(n + 1):
@@ -1161,6 +1211,11 @@ def window_candidates(app_name, min_w=50, min_h=50):
         cand.append(dict(x=int(b["X"]), y=int(b["Y"]), w=int(b["Width"]), h=int(b["Height"]),
                          id=int(w["kCGWindowNumber"]), pid=int(w["kCGWindowOwnerPID"]),
                          onscreen=bool(w.get("kCGWindowIsOnscreen")), name=w.get("kCGWindowName") or ""))
+    owner, title = split_target(app_name)
+    aux = getattr(_apps, "AUX_WINDOWS", {}).get(owner)
+    if aux and not title:                    # 设备程序自带的小窗口不算主窗口(只剩它们时照旧留着,让调用方如实报)
+        real = [c for c in cand if c["name"] not in aux]
+        cand = real or cand
     return _drop_shells(app_name, cand)
 
 

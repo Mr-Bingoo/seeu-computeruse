@@ -22,6 +22,7 @@ import time
 
 from seeu.linux import atspi, real, safety, shell, shot, window as W
 from seeu.common import borrow as _borrow     # v2.0.0:借真键盘打字前「字多先问」
+from seeu.common import run_rules as _run     # 编辑器里的运行 / 调试入口(三个系统共用一份表)
 
 _last = {}            # 窗口号 → 上一次 see 的清单
 _FIELD = {}           # 窗口号 → 上一次写过字的输入框(下次不指定 at 就写这里)
@@ -37,6 +38,40 @@ NEED_REAL = ("Linux(Wayland)上按屏幕位置点 / 按键 / 滚动要借你的�
 
 def _refused(reason, route=None, **kw):
     return dict(outcome="refused", route=route, tried=[(route, "refused")] if route else [], reason=str(reason), **kw)
+
+
+def _run_family(w):
+    """这个窗口是哪一家编辑器(不是编辑器 → None)。"""
+    try:
+        return _run.family(w.get("comm"), w.get("wm_class"), w.get("app_id"), *(w.get("names") or []))
+    except Exception:   # noqa: BLE001
+        return None
+
+
+def _run_refused(what=None, route=None):
+    """编辑器里的运行 / 调试不按。what 给了 = 键 / 菜单 / 按钮;不给 = 往命令面板里打的命令名。"""
+    return _refused(_run.REASON.format(what=what) if what else _run.REASON_PALETTE, route=route, code=_run.CODE)
+
+
+def _run_name_block(w, e):
+    """编辑器里叫 Run / Debug / 运行 / 调试 的按钮、菜单项不点。是 → 返回 refused;不是 → None。"""
+    if e is not None and e.get("role") in TAP_CHECK_ROLES and _run_family(w):
+        hit = _run.name_hit(e.get("name"))
+        if hit:
+            return _run_refused(hit)
+    return None
+
+
+def _button_at(w, x, y):
+    """按屏幕位置点 / 长按:这一点底下是哪个按钮、菜单项(好几个叠着取最小的)。读不到 → None(照旧)。
+    不查的话,按编号被拒的「Run and Debug」「注销」换成按位置点就过了。"""
+    try:
+        elems, _ = atspi.elements(_frame(w), _origin(w))
+    except Exception:   # noqa: BLE001
+        return None
+    on = [e for e in elems if e.get("role") in TAP_CHECK_ROLES and e.get("rect")
+          and e["rect"][0] <= x < e["rect"][0] + e["rect"][2] and e["rect"][1] <= y < e["rect"][1] + e["rect"][3]]
+    return min(on, key=lambda e: e["rect"][2] * e["rect"][3]) if on else None
 
 
 def _win(app, sticky=True, look=False):
@@ -95,6 +130,10 @@ def _frame(w):
     return fr
 
 
+NO_SHOT_MIN = "窗口最小化了,没有截图(这时屏幕上那块位置是别的窗口);清单里的编号照常能用,要看画面请用户把窗口打开"
+NO_SHOT_WS = "窗口在另一个工作区,没有截图(这时屏幕上那块位置是别的窗口);清单里的编号照常能用,要看画面请用户切到那个工作区"
+
+
 def _shot(w, wins=None):
     """截这个窗口(整屏截了再裁)。返回 (png, 盖住的比例, 说明)。截不了返回 (None, 比例, 原因)。"""
     return _shot_rect(w, wins)[:3]
@@ -105,6 +144,12 @@ def _shot_rect(w, wins=None):
     窗口有一部分在屏幕外时,裁出来的图比窗口小、左上角也不是窗口左上角;原来把这个范围丢了,
     按截图位置点 / 认字清单都按整窗换算 → 点偏。"""
     cov = W.covered(w, wins)
+    # 截的是整屏、再按窗口位置裁:窗口最小化 / 在别的工作区时,那块位置上是别的窗口(可能是终端、密码程序,而且「只涂盖在上面的」
+    # 那道涂黑管不到它们:最小化的窗口叠放顺序没变)。这时不截、不发图,控件清单照常给
+    if w.get("minimized"):
+        return None, cov, NO_SHOT_MIN, None
+    if not w.get("active_ws", True):
+        return None, cov, NO_SHOT_WS, None
     try:
         full = shot.full()
     except shot.NeedGrant as ex:
@@ -121,11 +166,7 @@ def _shot_rect(w, wins=None):
         except OSError:
             pass
     note = None
-    if w.get("minimized"):
-        note = "窗口最小化了,截图里不是它"
-    elif not w.get("active_ws", True):
-        note = "窗口在另一个工作区,截图里不是它"
-    elif cov > 0.02:
+    if cov > 0.02:
         note = f"窗口有 {cov * 100:.0f}% 被别的窗口挡着,截图里那部分是盖在上面的窗口"
     return png, cov, note, tuple(box)
 
@@ -453,9 +494,13 @@ def _tap(app, target, allow, real_ok, hit, **kw):
         return _refused(ex)
     except RuntimeError as ex:          # 含 Stale(带 code: stale)
         return _fail(ex)
+    under = e if e is not None else _button_at(w, x, y)
+    blocked = _run_name_block(w, under)          # 先查这条:带代码,AI 知道该请用户自己按
+    if blocked:
+        return blocked
     try:
         safety.check_control(e)                  # 内嵌终端
-        _check_name(e)
+        _check_name(under)
     except safety.Refused as ex:
         return _refused(ex)
     fr = _frame(w)
@@ -474,6 +519,7 @@ def _tap(app, target, allow, real_ok, hit, **kw):
         if used is not None:
             outcome, how = _verify(w, fr, before)
             _FIELD.pop(w["id"], None)
+            _PICKED.pop(w["id"], None)
             return dict(outcome=outcome, route="按控件", tried=[("按控件", outcome)], how=f"{used};{how}",
                         xy=(round(x), round(y)), png=None)
     if e is None:
@@ -492,6 +538,7 @@ def _tap(app, target, allow, real_ok, hit, **kw):
     before = _state(w, fr)
     out = _borrowed(r, "借真鼠标", lambda: real.click(w, x, y), lambda: _verify(w, fr, before))
     _FIELD.pop(w["id"], None)
+    _PICKED.pop(w["id"], None)
     return out
 
 
@@ -575,6 +622,9 @@ def menu(app, *path):
         return _refused(ex)
     except RuntimeError as ex:
         return dict(outcome="failed", route=None, tried=[], reason=str(ex))
+    hit = _run.menu_hit(_run_family(w), path)           # 编辑器的 Run / Debug 菜单、Run Task 这类菜单项不点
+    if hit:
+        return _run_refused(hit)
     if any(PASTE_MENU.search(p) for p in path) and _focused_password(w):
         return _refused("光标在密码框里,SeeU 不往里粘贴 / 剪切(这一步请你自己来)")
     try:
@@ -641,6 +691,8 @@ def _keep_front(f0, w=None, before_ids=None):
         try:
             fg = shell.focus()
             if fg not in (f0, 0) and _jumped(fg, w, before_ids):
+                if not moved:
+                    real.float_front((w or {}).get("app_id") or (w or {}).get("wm_class") or (w or {}).get("title") or "")
                 moved = True
                 shell.activate(f0)
         except Exception:   # noqa: BLE001
@@ -709,8 +761,12 @@ def _long_press(app, target, ms, allow, hit):
             return _refused(NO_BROWSER)
         x, y, e = _resolve(app, target, w)
         hit.append(_hit_label(e, w, target))
+        under = e if e is not None else _button_at(w, x, y)
+        blocked = _run_name_block(w, under)
+        if blocked:
+            return blocked
         safety.check_control(e)
-        _check_name(e)
+        _check_name(under)
     except safety.Refused as ex:
         return _refused(ex)
     except (Stale, RuntimeError) as ex:
@@ -756,6 +812,7 @@ def drag(app, pts, hold_ms=0, allow=None):
     before = _state(w, fr)
     out = _borrowed(r, "借真鼠标拖动", lambda: real.drag(w, pts, hold_ms), lambda: _verify(w, fr, before))
     _FIELD.pop(w["id"], None)
+    _PICKED.pop(w["id"], None)
     return out
 
 
@@ -839,6 +896,8 @@ def type(app, text, enter=False, at=None, allow=None):   # noqa: A001   跟 Mac 
         safety.check_text(text, cmd=False)   # sudo 那条等找到框再看它能不能执行命令
         w = _win(app)
         _no_user_browser(w)                 # 用户自己开着的浏览器不碰(绕开网页允许名单)
+        if _run.palette_hit(_run_family(w), text):      # 往编辑器命令面板里打运行 / 调试 / 任务 / 终端类命令名(先于找输入框:读不到控件时也照拒)
+            return _run_refused(route="写字")
         e = _field(app, w, at)
     except safety.Refused as ex:
         return _refused(ex)
@@ -921,6 +980,7 @@ def type(app, text, enter=False, at=None, allow=None):   # noqa: A001   跟 Mac 
             return r
     _FIELD[w["id"]] = e
     _FIELD_T[w["id"]] = time.time()
+    _PICKED.pop(w["id"], None)               # 打过字:刚才选的那段已经用掉了
     if enter:
         if r["outcome"] != "delivered":
             r["enter"] = "skipped"            # 没核实打进去就不回车(跟 Mac 一样)
@@ -941,6 +1001,95 @@ def type(app, text, enter=False, at=None, allow=None):   # noqa: A001   跟 Mac 
             else:
                 r["enter"] = "skipped:这个框没有「确认」动作,按设置没借键盘按回车"
     return r
+
+
+def select_text(app, target, text, nth=None):
+    """在输入框里选中其中一段字(后台,不借鼠标;写法同 Mac)。"""
+    from seeu.common import pick_text as pt
+    try:
+        w = _win(app)
+        _no_user_browser(w)
+        x, y, e = _resolve(app, target, w)
+        if e is None or not e.get("editable"):
+            return pt.failed(pt.NOT_FIELD, "bad_target")
+        if e["password"]:
+            return _refused(f"这是{e.get('secret') or '密码框'},SeeU 不往里写(这一步请你自己来)", route=pt.ROUTE)
+        safety.check_control(e)                  # 内嵌终端
+        if not e.get("writable", True):          # 接着打字得借键盘点进框里,一点选中就没了
+            return pt.failed(pt.NO_WRITE)
+    except safety.Refused as ex:
+        return _refused(ex, route=pt.ROUTE)
+    except RuntimeError as ex:                   # 含 Stale(带 code: stale)
+        return _fail(ex)
+    acc = e["acc"]
+    val = atspi.text_of(acc, SELECT_MAX)
+    if not pt.readable(val):
+        return pt.failed(pt.NO_READ)
+    try:
+        s, t = pt.locate(val, text, nth)
+    except pt.Pick as ex:
+        return pt.failed(str(ex), ex.code)
+    _bg_cursor(x, y, click=True)
+    at = atspi.offsets(acc, val, s, t)
+    if at is None or not atspi.select_range(acc, at[0], at[1], val[s:t]):
+        return pt.failed(pt.NO_TAKE, touched=at is not None)
+    if atspi.text_of(acc, SELECT_MAX) != val:
+        return pt.failed(pt.CHANGED, touched=True)
+    _FIELD[w["id"]] = e                          # 接着不带编号打字就写进这个框,替换选中的这段
+    _FIELD_T[w["id"]] = time.time()
+    _PICKED[w["id"]] = (acc, at, val[s:t], time.time())
+    return pt.done(True, (x, y))
+
+
+_PICKED = {}             # 窗口号 → 最近一次后台选中的那段(控件、位置、内容、时间)
+
+
+PICK_KEEP_S = 600        # 选过的记录留这么久(过了就当没选过)
+
+
+def _press_picked(w, k, m, scan):
+    """后台选中过一段、按键没指定框:退格 / 删除直接删掉这一段(不借键盘);
+    会作用在选区上的键(字、回车、Ctrl+C / X / V / B / I / U)要借键盘,焦点不在那个框里就不按 —— 不然会改到别的框。
+    选中的那段已经不在了:焦点还在那个框就照常按,不在就请 AI 重新选。别的键、没选过 → None,照旧。"""
+    from seeu.common import pick_text as pt
+    acts = (not m and (len(k) == 1 or k in ("space", "backspace", "forwarddelete", "tab", "return"))) or \
+        (m == {"ctrl"} and k in tuple("cxvbiu"))
+    p = _PICKED.get(w["id"]) if acts else None
+    if not p:
+        return None
+    acc, at, want, t = p
+    try:
+        gone = time.time() - t > PICK_KEEP_S or not atspi.still_there(acc)
+    except Exception:   # noqa: BLE001
+        gone = True
+    if gone:
+        _PICKED.pop(w["id"], None)
+        return None
+    try:
+        alive = atspi.selected(acc) == tuple(at) and atspi.piece(acc, *at) == want
+    except Exception:   # noqa: BLE001
+        alive = False
+    if alive and not m and k in ("backspace", "forwarddelete"):
+        n = atspi._count(acc)
+        if atspi.delete_range(acc, *at):         # 它说删了就不再按键(字数更新得慢时再按会多删一个)
+            _PICKED.pop(w["id"], None)
+            t0 = time.time()
+            while time.time() - t0 < 1.0:
+                if n is not None and atspi._count(acc) == n - (at[1] - at[0]):
+                    return dict(outcome="delivered", route=pt.ROUTE, tried=[(pt.ROUTE, "delivered")], png=None, note=pt.DELETED)
+                time.sleep(0.05)
+            return dict(outcome="unverified", route=pt.ROUTE, tried=[(pt.ROUTE, "unverified")], png=None, note=pt.DELETED_UNSURE)
+    f = scan.get("field")
+    try:
+        here = f is not None and f["acc"] == acc
+    except Exception:   # noqa: BLE001
+        here = False
+    if here:
+        return None
+    return pt.failed(pt.OTHER_FIELD if alive else pt.PICK_LOST)
+
+
+SELECT_MAX = 500000      # 最多读这么多字来找
 
 
 def _multiline(e):
@@ -1080,6 +1229,8 @@ def press(app, key, *mods, at=None, allow=None):
         return _refused(ex)
     k = safety.norm_key(key)
     m = set(safety.norm_mods(mods))
+    if _run.key_hit(_run_family(w), "pc", k, m):        # 编辑器里的运行 / 调试键(F5、Shift+F10…)不按
+        return _run_refused(_run.key_text(k, m), route="按键")
     r = dict(outcome="failed", route=None, tried=[])
     e = None
     if at is not None:
@@ -1095,6 +1246,10 @@ def press(app, key, *mods, at=None, allow=None):
         return _refused(ex, route="按键")
     if (e is not None and e["password"] or e is None and scan["password"]) and safety.key_enters(key, list(m)):
         return _refused("光标在密码框里,SeeU 不按会改内容的键(这一步请你自己来)", route="按键")
+    if e is None:
+        done = _press_picked(w, k, m, scan)
+        if done:
+            return done
     # 不指定 at 时,回车 / Ctrl+A 只走「现在真有焦点的框」;原来落到上次写过的、或窗口里唯一的那个框(焦点可能早不在那)
     # 没有任何框报焦点(后台 GTK / Qt 常这样)时,退回这个窗口里最近打过字、还在的那个框(见 _recent_field)
     ctl_key = (k == "return" and not m) or (k == "a" and m == {"ctrl"})
@@ -1257,6 +1412,7 @@ USAGE = """SeeU Linux 版(预览)
   python3 -m seeu windows                       列出窗口
   python3 -m seeu see <App>                     截图 + 编号清单
   python3 -m seeu tap <App> <编号|名字>          按控件点
+  python3 -m seeu select <App> <编号|名字> "一段字" [第几处]   选中输入框里的一段字
   python3 -m seeu type <App> <文字> [--at 编号|名字] [--enter]
   python3 -m seeu press <App> <键> [修饰键…] [--at 编号]
   python3 -m seeu scroll <App> [dy] [dx]       dy 负 = 往下翻
@@ -1308,6 +1464,7 @@ try:
     see = _sched.scheduled("see", lease=False)(see)
     tap = _sched.scheduled("tap", positional=_by_pos, focus=True)(tap)
     menu = _sched.scheduled("menu", focus=True)(menu)
+    select_text = _sched.scheduled("select_text", focus=True)(select_text)
     long_press = _sched.scheduled("long_press", positional=_by_pos, focus=True)(long_press)
     drag = _sched.scheduled("drag", positional=lambda a, k: (lambda p: tuple(p[0][:2]) if p else True)(a[0] if a else k.get("pts")),
                             focus=True)(drag)
@@ -1318,6 +1475,9 @@ try:
     scroll = _sched.scheduled("scroll")(scroll)
 except Exception:   # noqa: BLE001 —— 调度模块出问题不影响 SeeU 本身
     pass
+
+
+from seeu.common.pick_text import BAD_ARGS as BAD_SELECT      # noqa: E402
 
 
 def main(argv=None):
@@ -1347,6 +1507,10 @@ def main(argv=None):
                 print(v["note"])
             builtins.print(lang.tx("截图:"), v["png"])
             return 0
+        if cmd == "select":                      # select <App> <输入框编号或名字> "要选的字" [第几处]
+            if len(rest) < 2:
+                raise RuntimeError(BAD_SELECT)
+            return _report(select_text(app, rest[0], rest[1], nth=rest[2] if len(rest) > 2 else None))
         if cmd == "tap":
             t = (float(rest[0]), float(rest[1])) if len(rest) == 2 and all(
                 x.replace(".", "").lstrip("-").isdigit() for x in rest) else " ".join(rest)

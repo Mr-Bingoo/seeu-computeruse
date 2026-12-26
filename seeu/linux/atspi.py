@@ -360,12 +360,58 @@ def selected(acc):
     return None
 
 
+def _u16(s):
+    return len(s.encode("utf-16-le", "surrogatepass")) // 2
+
+
+def offsets(acc, val, s, t):
+    """整段字 val 里的 [s, t) → 这个控件自己数的 (起点, 终点)。Qt 把一个表情算两个字、GTK 算一个,看它报的总字数认;认不出 → None。"""
+    n = _count(acc)
+    if n == len(val):
+        return s, t
+    if n == _u16(val):
+        return _u16(val[:s]), _u16(val[:t])
+    return None
+
+
+def piece(acc, s, e):
+    return Atspi.Text.get_text(acc, s, e)
+
+
+def delete_range(acc, s, e):
+    try:
+        return bool(Atspi.EditableText.delete_text(acc, s, e))
+    except Exception:   # noqa: BLE001
+        return False
+
+
+def select_range(acc, s, e, want):
+    """只选中 [s, e) 这一段(控件自己的数法;原来选着的先去掉)。读回的位置和内容(want)都对得上才回 True。"""
+    import time
+    try:
+        if Atspi.Text.get_text(acc, s, e) != want:
+            return False
+        for i in range(min(Atspi.Text.get_n_selections(acc), 20) - 1, 0, -1):
+            Atspi.Text.remove_selection(acc, i)
+        ok = Atspi.Text.set_selection(acc, 0, s, e) if Atspi.Text.get_n_selections(acc) > 0 else False
+        if not ok or selected(acc) != (s, e):
+            if Atspi.Text.get_n_selections(acc) > 0:
+                Atspi.Text.remove_selection(acc, 0)
+            Atspi.Text.add_selection(acc, s, e)
+        time.sleep(0.2)
+        return selected(acc) == (s, e) and Atspi.Text.get_text(acc, s, e) == want
+    except Exception:   # noqa: BLE001
+        return False
+
+
 def insert(acc, text):
     """在光标处插入文字(光标读不到就加在末尾)。不经过键盘,不抢前台。返回插入的位置。
     框里有选中的字 → 先删掉再插,跟真键盘打字一样「替换选中的」(Codex 先 Ctrl+A 再写,原来是插在前面、旧字还在)。"""
     pos = caret(acc)
     sel = selected(acc)
+    old = None
     if sel:
+        old = piece(acc, *sel)
         if not Atspi.EditableText.delete_text(acc, sel[0], sel[1]):
             raise RuntimeError("输入框没接受删除选中的字")
         try:
@@ -376,6 +422,8 @@ def insert(acc, text):
     if pos is None:
         pos = _count(acc) or 0
     if not _insert_raw(acc, pos, text):
+        if old and not _insert_raw(acc, pos, old):       # 选中的字已经删了、新字又没写进去:先把原来的放回去
+            raise RuntimeError("输入框没接受插入,选中的字已经删了、没能放回去")
         raise RuntimeError("输入框没接受插入")
     try:
         Atspi.Text.set_caret_offset(acc, pos + len(text))

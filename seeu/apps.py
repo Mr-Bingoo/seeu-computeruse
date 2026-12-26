@@ -48,18 +48,27 @@ AEJS_CHROME_LIKE = {"Google Chrome", "Microsoft Edge", "Brave Browser", "Chromiu
 # ↓ 原在 sched.py(名字 DEVICE_APPS)和 act.py(名字 CANVAS_APPS),两张内容一直一样,合成一份
 # 设备画面:状态全局、会留下来(排队时按设备分开);画面是视频流、辅助功能看不到里面的按钮,
 # 用识字代替控件清单(BlueStacks:安卓画面,同样只能识字)。sched 按顺序挨个比前缀,act 只问在不在
-DEVICE_APPS = ("iPhone Mirroring", "BlueStacks")
+# 加 MuMu(Mac 版每个安卓实例一个窗口,窗口属于「MuMu安卓设备」、标题 = 实例名;主程序「MuMu模拟器」是普通窗口,不算)。
+# 在安卓桌面、系统设置、自带浏览器里,截图认字、后台点击(按位置 / 按名字)、后台滚动、后台打中英文都通,窗口在别的桌面也行
+DEVICE_APPS = ("iPhone Mirroring", "BlueStacks", "MuMu安卓设备")
 CANVAS_APPS = set(DEVICE_APPS)
 
 # ↓ 原在 act.py(名字 NO_FRONT_TYPING)
 # 前台打字兜底救不了的 App:BlueStacks 打不进是安卓里输入连接断了,真键盘也进不去;
 # 而且窗口在别的桌面时激活它只会"应用到前台、窗口不过来",白抢一次前台。→ 直接报 ineffective,交给项目自己的办法。
-NO_FRONT_TYPING = {"BlueStacks"}
+# MuMu 没试过前台打字那条退路,先照 BlueStacks 不走(后台打不进就如实报,不抢前台)
+NO_FRONT_TYPING = {"BlueStacks", "MuMu安卓设备"}
+
+# 设备程序自带的小窗口(不是安卓画面):没写窗口标题时不挑它们。MuMu 每个实例还带一个藏着的「操作录制」窗口和一个没标题的方窗口,
+# 「操作录制」比实例窗口还大,按面积挑会挑中它
+AUX_WINDOWS = {"MuMu安卓设备": {"操作录制", ""}}
 
 
 # ↓ 原在 sched.py(名字 DEVICE_HINTS)
 DEVICE_HINTS = {"iPhone Mirroring": re.compile(r"镜像|鏡像|iphone|mirror", re.I),
-                "BlueStacks": re.compile(r"bluestacks|模拟器|模擬器|emulator|安卓|android", re.I)}
+                # 「模拟器 / 安卓」这类笼统叫法照旧算 BlueStacks;写了 mumu 的归 MuMu(「MuMu安卓设备」里也有「安卓」两个字,要先排掉)
+                "BlueStacks": re.compile(r"^(?!.*mumu).*?(?:bluestacks|模拟器|模擬器|emulator|安卓|android)", re.I | re.S),
+                "MuMu安卓设备": re.compile(r"mumu", re.I)}
 
 # ↓ 原在 bgkey.py(名字 SHIFT_SKIP_APPS)
 SHIFT_SKIP_APPS = {"iPhone Mirroring"}
@@ -97,6 +106,11 @@ AX_FOCUS_ENHANCED = ("com.openai.codex",)
 #   🔴 名单要逐个在真实 App 上核对再加:这个开关在 VS Code 上会弹「检测到读屏软件」、进读屏模式(这类 App 不开)。
 #   DeepSeek Harness 开过:没弹提示、窗口没多。SEEU_NO_AX_SELECT_ALL=1 关掉。
 AX_SELECT_ALL_APPS = {"com.deepseek.dsh"}
+
+# 窗口看不见(在别的桌面、整个被盖住)时,读输入框的字会停在旧内容、慢一拍的网页壳 App(包名前缀):
+#   字其实打进去了,读回来还是原来的 → 只能报「没法核对」。对那个框做一次「滚到可见」(不改内容),最新的字就读得到。
+#   Kimi Code 1.7.2 真机逐个试过:按位置问控件、重写控件树开关都没用。别的 App 没试过,逐个真机核对再加。
+AX_REFRESH_BUNDLES = ("com.kimi.code",)
 
 # ↓ 原在 act.py(名字 EDITOR_BUNDLES)
 # 编辑器类 App(包名前缀 / 显示名,小写):VS Code 一家(Cursor、Trae、Windsurf、VSCodium)、Zed、JetBrains、Android Studio、Sublime、Nova、Kiro

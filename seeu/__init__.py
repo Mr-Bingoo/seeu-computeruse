@@ -32,7 +32,7 @@ except Exception:
 
 # 动作统一挂在包上(import seeu; seeu.tap(...)),实现在 seeu/act.py。
 # 用到才加载:bgclick 等子模块 import seeu 时不连带拉起 act(act 反过来要 import 它们,提前拉会循环导入)。
-ACTIONS = ("see", "tap", "type", "scroll", "press", "menu", "drag", "long_press", "describe",
+ACTIONS = ("see", "tap", "select_text", "type", "scroll", "press", "menu", "drag", "long_press", "describe",
            "mirror_home", "mirror_open_app", "mirror_baseline")
 
 
@@ -41,10 +41,10 @@ SUBMODULES = ("web", "stealth", "cdp", "isee", "safety", "act")   # Skill 里写
 
 
 # 长按、拖动(Linux 还有菜单栏)act 里早就有,命令行 / MCP 能用,这里补上,程序里也能 seeu.long_press(...)
-WIN_ACTIONS = ("see", "tap", "type", "scroll", "press", "long_press", "drag", "describe")
+WIN_ACTIONS = ("see", "tap", "select_text", "type", "scroll", "press", "long_press", "drag", "describe")
 
 
-LINUX_ACTIONS = ("see", "tap", "type", "scroll", "press", "menu", "long_press", "drag", "describe")
+LINUX_ACTIONS = ("see", "tap", "select_text", "type", "scroll", "press", "menu", "long_press", "drag", "describe")
 
 
 def __getattr__(name):

@@ -53,6 +53,7 @@ CANVAS_EXES = {"hd-player.exe", "mumuplayer.exe", "nemuplayer.exe", "dnplayer.ex
 from seeu.where import settings_file as _sf
 from seeu.common import settings as _cfg     # A3:设置文件的读写三个系统共用一份
 from seeu.common import borrow as _borrow     # v2.0.0:借真键盘打字前「字多先问」
+from seeu.common import run_rules as _run     # 编辑器里的运行 / 调试入口、内置终端的名字(三个系统共用一份表)
 _SETTINGS = _sf()   # SEEU_SETTINGS_FILE 优先(在 where 里);插件版存用户文件夹
 
 
@@ -220,6 +221,9 @@ _SESSION_AUTO = [False]
 
 
 def real_allowed(allow=None):
+    if real_mode() == "off":       # 「关」就是关 —— 之前问过得到的「就这一次 / 本轮不再问」一起作废(原来带着它照样能借)
+        _SESSION_AUTO[0] = False
+        return False
     a = str(allow or "").strip().lower()
     if a in ("auto", "自动使用"):
         _SESSION_AUTO[0] = True
@@ -316,6 +320,55 @@ def _cursor(h, kind, x, y, mode="bg"):
 
 def _refused(reason, route=None):
     return dict(outcome="refused", route=route, tried=[], png=None, reason=str(reason))
+
+
+def _run_family(win):
+    """这个窗口是哪一家编辑器(不是编辑器 → None)。"""
+    try:
+        exe = str(win.get("exe") or "")
+        return _run.family(os.path.basename(exe.replace("\\", "/")), exe)
+    except Exception:   # noqa: BLE001
+        return None
+
+
+def _run_refused(what=None):
+    """编辑器里的运行 / 调试不按。what 给了 = 键 / 按钮 / 菜单项;不给 = 往命令面板里打的命令名。"""
+    return dict(_refused(_run.REASON.format(what=what) if what else _run.REASON_PALETTE), code=_run.CODE)
+
+
+def _run_at(win, e, x, y):
+    """编辑器里点 / 长按的这个控件(e;按位置点的 e=None → 从控件清单里找这一点上最小的按钮、菜单项)叫 Run / Debug / 运行 / 调试 → refused。
+    _button_at 只认露在最上面的窗口,编辑器被挡着时后台照样能按位置点,所以这里读清单、不问屏幕。"""
+    if not _run_family(win):
+        return None
+    if e is None:
+        try:
+            on = [i for i in uia.elements(win["hwnd"]) if i["type"] in TAP_CHECK_TYPES
+                  and i["rect"][0] <= x < i["rect"][0] + i["rect"][2] and i["rect"][1] <= y < i["rect"][1] + i["rect"][3]]
+        except Exception:   # noqa: BLE001
+            return None
+        e = min(on, key=lambda i: i["rect"][2] * i["rect"][3]) if on else None
+    hit = _run.name_hit(e.get("name")) if e is not None and e.get("type") in TAP_CHECK_TYPES else None
+    return _run_refused(hit) if hit else None
+
+
+def _term_block(win, e):
+    """编辑器里嵌着的终端(控件名形如「Terminal 1, cmd …」):不点、不打字、不按键。是 → 返回 refused;不是 → None。
+    不拦的话,带着终端输入框的编号打「echo …」加回车,命令会真执行。"""
+    if e is not None and _run_family(win) and _run.looks_terminal_name(e.get("name")):
+        return dict(_refused(_run.TERMINAL_REASON), code=_run.TERMINAL_CODE)
+    return None
+
+
+def _term_focus_block(win):
+    """没指定目标时:窗口里有键盘焦点的控件读得出、而且是内置终端 → refused。读不出照旧(不拦)。"""
+    if not _run_family(win):
+        return None
+    try:
+        f = uia.focused_in(win["hwnd"])
+    except Exception:   # noqa: BLE001
+        f = None
+    return _term_block(win, f)
 
 
 def _shot(hwnd):
@@ -561,6 +614,11 @@ def _keep_front(hwnd, act, info):
             t0 = time.time()
             while time.time() - t0 < 0.5:
                 if W.foreground() == hwnd:
+                    try:                         # 目标窗口自己跑到了前台 → 浮标说一声(还回去之前)
+                        from seeu.win import real as _rl
+                        _rl._tell_float(hwnd, "front")
+                    except Exception:   # noqa: BLE001
+                        pass
                     ok, how = inputs.give_back(fg0)
                     info.update(front_taken=True, front_back=ok, front_how=how)
                     return
@@ -586,6 +644,8 @@ def _ladder(hwnd, steps, near=None, read=None):
             return dict(outcome="refused", route=name, tried=tried, png=png, reason=str(ex))
         except Exception as ex:          # noqa: BLE001 这条路走不通 → 下一条
             tried.append((name, f"error:{ex}"))
+            if isinstance(ex, inputs.KeysBusy):      # 没轮到:停在这里,不换下一档
+                break
             continue
         tried.append((name, out))
         if out in ("delivered", "unverified"):
@@ -795,12 +855,13 @@ def _gate(r, allow, what, h=None):
 
 
 SEEU_BUSY_MARK = "别的 SeeU 任务正在借用户的鼠标键盘"     # = sched.REAL_WHY 开头
+KEYS_BUSY_MARK = "别的 SeeU 任务正在往这个程序按组合键"     # = inputs.KEYS_BUSY 开头
 
 
 def _is_busy(why):
     """_ladder 记下的错(「error:…」)是不是「用户在用电脑」/「别的 SeeU 任务在借鼠标」。"""
     w = str(why)
-    return "用户正在用电脑" in w or SEEU_BUSY_MARK in w
+    return "用户正在用电脑" in w or SEEU_BUSY_MARK in w or KEYS_BUSY_MARK in w
 
 
 AFTER_TRY_NOTE = "后台已经试过一次(可能已经生效、只是画面没变),借真鼠标那一步排不上;先看一眼(see)再决定要不要再做"   # 同 Mac act.AFTER_TRY_NOTE
@@ -815,9 +876,15 @@ def _tried_before(r):
     return False
 
 
+def _keys_busy(r):
+    """后台那一步是不是因为按键锁没轮到才没做(这时不能往下借前台 / 借真鼠标)。是就返回 busy 结果,不是 None。"""
+    b = [t for t in (r.get("tried") or []) if KEYS_BUSY_MARK in str(t[1])]
+    return _busy(r, b[0][1][len("error:"):]) if b else None
+
+
 def _busy(r, ex):
     from seeu.win import real as _rl
-    if isinstance(ex, getattr(_rl, "SeeUBusy", ())) or SEEU_BUSY_MARK in str(ex):   # 别的 SeeU 任务在借鼠标,排不上 → busy(稍后重试),不是被拦
+    if isinstance(ex, getattr(_rl, "SeeUBusy", ())) or SEEU_BUSY_MARK in str(ex) or KEYS_BUSY_MARK in str(ex):   # 别的 SeeU 任务在借鼠标,排不上 → busy(稍后重试),不是被拦
         # 同 Mac:前面后台那一下已经发出去了(只是没看出变化)→ 报 busy 会让 AI 整个重来,同一个按钮点两次;
         # 改报 ineffective + busy_after_try,让它先看一眼
         if _tried_before(r):
@@ -909,6 +976,24 @@ def _drop_resel(app=None):
         _RESEL.clear()
 
 
+FILE_SELECTED = "这个文件本来就选中着,没再点(再点一次会把它打开);要打开文档或文件夹就按回车,程序和脚本请用户自己打开"
+FILE_ITEM_TYPES = {50007, 50029}         # 列表项、数据项(详细信息视图)
+
+
+def _file_item(win, e):
+    """资源管理器 / 桌面 / 打开文件对话框里的文件项:对它「执行默认动作」= 打开(脚本、程序就是运行)。"""
+    return bool(e is not None and e.get("type") in FILE_ITEM_TYPES
+                and ((win.get("exe") or "").lower() == "explorer.exe"        # 开了「项目复选框」时文件也可能带勾,照样算文件
+                     or (win.get("class") == "#32770" and "toggle" not in (e.get("actions") or []))))      # 普通对话框里带勾的列表项不是文件
+
+
+def _selected(e):
+    try:
+        return e["el"].GetCurrentPropertyValue(P_IS_SELECTED) is True or e["el"].GetCurrentPropertyValue(P_IS_SELECTED) == 1
+    except Exception:   # noqa: BLE001
+        return False
+
+
 @_with_hit
 def tap(app, target, allow=None, real=True, stale_check=True):
     _drop_resel(app)         # 点过别处:刚才的全选不算了
@@ -921,6 +1006,8 @@ def _tap(app, target, allow=None, real=True, stale_check=True):
         win = _win(app)
     except safety.Refused as ex:
         return _refused(ex)
+    if _is_browser(win):
+        return _refused(NO_USER_BROWSER)
     h = win["hwnd"]
     x, y, e = _resolve(app, target, h)
     if e is None and isinstance(target, (tuple, list)):
@@ -930,6 +1017,15 @@ def _tap(app, target, allow=None, real=True, stale_check=True):
         _check_name(e, win)
     except safety.Refused as ex:
         return _refused(ex)
+    blocked = _term_block(win, e)                # 编辑器里的内置终端不点
+    if blocked:
+        return blocked
+    blocked = _run_at(win, e, x, y)              # 编辑器里叫 Run / Debug / 运行 / 调试 的按钮、菜单项不点
+    if blocked:
+        return blocked
+    blocked = _open_item_at(win, e, x, y)      # 资源管理器里对程序 / 脚本点「打开」「运行」不点
+    if blocked:
+        return blocked
     # 按 px/py 点的也查这一点是不是「粘贴」;开菜单前记下的焦点框种类也算
     paste = (e is not None and safety.is_paste_name(e.get("name"))) or (e is None and _paste_at(x, y))
     if paste:
@@ -953,12 +1049,22 @@ def _tap(app, target, allow=None, real=True, stale_check=True):
     st_read = _state_reader(h, e, x, y)          # 单选 / 勾选框按「选没选中」核实(见 _state_reader)
     r = _ladder(h, [("后台点击", lambda: inputs.click(h, round(x), round(y)))], near=near, read=st_read)
     r["xy"] = (round(x), round(y))
+    waiting = _keys_busy(r)
+    if waiting:
+        return waiting
     if r["outcome"] not in ("ineffective", "failed") or not real:
         # real=False:只走后台(打字前点输入框用。点空输入框画面只多一个光标,常判「没变」,不能因此借用户的鼠标,否则每次打字都会借一次)
+        return r
+    # Win11 真机:文件已经选中时后台点击画面不变 → 往下「借前台按下」对列表项是「执行默认动作」= 双击打开
+    # (测试用的 .cmd 真被运行了)。只要它现在是选中的就算点成了(放在问用户要不要借鼠标之前);没选中就只「选中」,不执行
+    if _file_item(win, e) and _selected(e):
+        r.update(outcome="delivered", note=FILE_SELECTED)
         return r
     blocked = _gate(r, allow, "前台约 0.2 秒按下这个控件,或借鼠标点一下", h)
     if blocked:
         return blocked
+    if _file_item(win, e):
+        e = dict(e, actions=[a for a in e["actions"] if a == "select"], only="select")
     info = {}
     steps = []
     front_lost = []
@@ -973,6 +1079,7 @@ def _tap(app, target, allow=None, real=True, stale_check=True):
             with _rl.slot():                     # 借前台也会动前台窗口,跟借真鼠标一起排队
                 _rl.wait_idle_front()            # 先等用户停手打字(1 秒,最多等 3 秒,还在用 → user_busy)
                 _rl.rebase()                     # 排完队、等完停手,重拍「动作前」
+                _rl._tell_float(h, "front")      # 借前台:窗口要到前面一下 → 浮标先弹开说一声(跟借鼠标、借键盘一样)
                 info.update(inputs.borrow_front(h, lambda: uia.press(e)))
             if info.get("stolen") and not info.get("back"):
                 # 原来在这抛错 → _ladder 当成这条路没走通,换真鼠标把同一个按钮再点一次。
@@ -1019,6 +1126,50 @@ NO_BROWSER = ("浏览器里不长按 / 不拖动(这两样按屏幕位置操作,
               "网页请用 SeeU 专用浏览器(seeu_web_open)按编号点")
 
 
+def select_text(app, target, text, nth=None):
+    """在输入框里选中其中一段字(后台,不借鼠标;写法同 Mac)。用控件自己的「文字」接口,没有这个接口的程序选不了。"""
+    from seeu.common import pick_text as pt
+    try:
+        win = _win(app)
+    except safety.Refused as ex:
+        return _refused(ex)
+    if _is_browser(win):
+        return _refused(NO_USER_BROWSER)
+    h = win["hwnd"]
+    try:
+        x, y, e = _resolve(app, target, h)
+    except Stale as ex:
+        return pt.failed(str(ex), "stale")
+    if e is None or e.get("type") not in (50004, 50030):       # 输入框、文档
+        return pt.failed(pt.NOT_FIELD, "bad_target")
+    if e["type"] == 50030 and W.cls(h) in inputs.CHROMIUM_TOPS:       # 网页壳程序的「文档」是整张网页,不是输入框(先点它会点到页面中间的东西)
+        return pt.failed(pt.NOT_FIELD, "bad_target")
+    blocked = _term_block(win, e)
+    if blocked:
+        return blocked
+    kind = safety.field_secret(e)
+    if kind:
+        return _refused(safety.SECRET_TYPE.format(kind=kind))
+    val = uia.pattern_text(e["el"])
+    if not pt.readable(val):
+        return pt.failed(pt.NO_READ)
+    try:
+        s, t = pt.locate(val, text, nth)
+    except pt.Pick as ex:
+        return pt.failed(str(ex), ex.code)
+    _drop_resel(app)
+    if e["type"] != 50030 and not uia.same_focus(h, e["el"]):      # 「文档」不点:点的是正中间,可能是链接
+        r = _tap(app, target, real=False)        # 后台点一下:接着的打字 / 快捷键才落进这个框(没点上也照选,下面核焦点)
+        if r.get("outcome") in ("refused", "busy"):
+            return r
+        if uia.pattern_text(e["el"]) != val:
+            return pt.failed(pt.CHANGED, touched=True)
+    if not uia.select_range(e["el"], val, s, t):
+        return pt.failed(pt.NO_TAKE, touched=True)
+    _FIELD[h] = e
+    return pt.done(uia.same_focus(h, e["el"]), (x, y))
+
+
 def _real_step(r, h, name, fn, near, allow, what):
     """后台没效果时借真鼠标那一档(长按、拖动共用):过设置 → 让路 → 做 → 合并 tried。"""
     blocked = _gate(r, allow, what, h)
@@ -1052,10 +1203,17 @@ def long_press(app, target, ms=1000, allow=None):
     h = win["hwnd"]
     x, y, _e = _resolve(app, target, h)
     _HIT.v = _hit_label(_e, app, target)
+    under = _e if _e is not None else _button_at(h, x, y)      # 按位置长按到的正好是按钮,一样查(同 tap)
     try:
-        _check_name(_e, win)         # 长按也是点,同样查危险名字
+        _check_name(under, win)      # 长按也是点,同样查危险名字
     except safety.Refused as ex:
         return _refused(ex)
+    blocked = _run_at(win, under, x, y)
+    if blocked:
+        return blocked
+    blocked = _open_item_at(win, under, x, y)      # 资源管理器里对程序 / 脚本点「打开」「运行」不点
+    if blocked:
+        return blocked
     if _e is None:
         bad = _stale_pixel(h)
         if bad:
@@ -1063,6 +1221,9 @@ def long_press(app, target, ms=1000, allow=None):
     near = _rel(win, x, y)
     _cursor(h, "click", x, y)
     r = _ladder(h, [("后台长按", lambda: inputs.long_press(h, round(x), round(y), ms))], near=near)
+    waiting = _keys_busy(r)
+    if waiting:
+        return waiting
     r["xy"] = (round(x), round(y))
     if r["outcome"] not in ("ineffective", "failed"):
         return r
@@ -1093,10 +1254,16 @@ def drag(app, pts, hold_ms=0, allow=None):
     bad = _stale_pixel(h)        # 拖动全靠截图位置
     if bad:
         return bad
+    why = _drop_run_why(win, pts[-1])
+    if why:
+        return _refused(why)
     near = _rel(win, *pts[-1])
     _cursor(h, "move", *pts[0])
     r = _ladder(h, [("后台拖动", lambda: inputs.drag(h, pts, hold_ms))], near=near)
     _cursor(h, "move", *pts[-1])
+    waiting = _keys_busy(r)
+    if waiting:
+        return waiting
     if r["outcome"] not in ("ineffective", "failed"):
         return r
     from seeu.win import real
@@ -1122,6 +1289,10 @@ BROWSER_EXE_EXTRA = {"browser.exe", "quark.exe", "firefox.exe", "arc.exe",
                      "qutebrowser.exe", "otter-browser.exe"}
 BROWSER_WIN_CLASSES = {"Chrome_WidgetWin_1", "MozillaWindowClass", "IEFrame"}
 _FIELD = {}         # 窗口号 → SeeU 最近一次按 at 点进去的那个输入框(UIA 信息)
+# 用户自己开着的浏览器只看不动(跟 Linux 一个口径):点、打字、按键、滚动都不做,免得绕开网页的允许名单、动到登录着的网站;
+# 网页一律走 SeeU 专用的后台浏览器。看(see)照常。下面 NEED_FIELD / WEB_HINT 那几处浏览器分支因此走不到了,先留着。
+NO_USER_BROWSER = ("这是你自己开着的浏览器:SeeU 不在里面点、打字、按键、滚动(会绕开网页的允许名单,还带着你的登录);"
+                   "网页请用 SeeU 专用的后台浏览器(seeu_web_open),要登录时再叫出来让用户自己登")
 NEED_FIELD = ("这是用户自己的浏览器:后台时 SeeU 读不出光标在哪个框里(可能是密码框),所以网页里打字 / 按会改内容的键,"
               "要先用 at / target 指定输入框(SeeU 会先查它是不是密码框)。网页优先用 SeeU 专用浏览器(seeu_web_open)")
 WEB_HINT = ("这是用户自己的浏览器:它没开网页内容的辅助功能时,后台打字 / 滚动它常常不认(Chrome 157 上如此)。"
@@ -1168,6 +1339,194 @@ def _in_address(win, field):
     except Exception:   # noqa: BLE001
         f = None
     return True if f is None else safety.is_address(f.get("name"))
+
+
+EXPLORER_VIEWS = {"CabinetWClass", "ExploreWClass", "Progman", "WorkerW"}      # 资源管理器窗口、桌面
+
+
+def _in_file_list(win):
+    """资源管理器 / 桌面里,光标在文件那一片(不是地址栏、改名框、搜索框这类输入框,也不是左边的文件夹树)。读不出 = 算在。"""
+    if (win.get("exe") or "").lower() != "explorer.exe" or win.get("class") not in EXPLORER_VIEWS:
+        return False
+    try:
+        f = uia.focused_in(win["hwnd"])
+    except Exception:   # noqa: BLE001
+        f = None
+    if f and f.get("type") == 50033 and not f.get("name"):      # Win11 只报没名字的外框:搜索框、改名框自己标着有没有光标
+        try:
+            if any(i.get("type") == 50004 and i["el"].GetCurrentPropertyValue(30008) for i in uia.elements(win["hwnd"])):
+                return False
+        except Exception:   # noqa: BLE001
+            pass
+    return not (f and f.get("type") in (50004, 50024))
+
+
+def _run_file_why(win):
+    """现在按回车会不会运行程序 / 脚本:会就返回说明,不会返回 None(定下「拦程序和脚本」)。"""
+    if not _in_file_list(win) and not _is_menu_win(win):
+        return None
+    st = _sel_runs(win)
+    return safety.RUN_FILE_UNKNOWN if st is None else (safety.RUN_FILE if st else None)
+
+
+FILE_OPENED = "对选中的这一项做了「打开」,这个窗口的画面没变(文档会在别的窗口里打开);要确认就 see 一下"
+
+
+def _has_focus(e):
+    """这个控件自己标着有键盘焦点(读不出 = 当有,宁可不走「直接打开」那条)。"""
+    try:
+        return bool(e["el"].GetCurrentPropertyValue(30008))
+    except Exception:   # noqa: BLE001
+        return True
+
+
+INVOKE_WAIT = 4.0
+
+
+def _invoke_capped(it, why):
+    """对文件做「打开」,最多等 INVOKE_WAIT 秒:弹出要人回答的框时这一下会一直不返回(其实已经打开了),报错会让 AI 再开一遍。
+    动手前再查一次选中的是不是程序(查完到真做,中间用户可能点了别的)。"""
+    w = why()
+    if w:
+        raise safety.Refused(w)
+    err = []
+
+    def run():
+        try:
+            uia.press(dict(it, only="invoke"))
+        except Exception as ex:   # noqa: BLE001
+            err.append(ex)
+    import threading
+    th = threading.Thread(target=run, daemon=True)
+    th.start()
+    th.join(INVOKE_WAIT)
+    if err:
+        raise err[0]
+
+
+def _file_no_focus(win):
+    """资源管理器在后面、系统记的焦点是窗口外壳时(Win10 / Win11 真机:退到后面后都这样),
+    选中着的那一个文件夹 / 文档 → 返回它的控件;别的情况一律 None(照旧按地址栏的规矩拦)。
+    回车发给外壳或文件列表都没反应,直接对这一项「执行默认动作」(= 打开),点的是文件本身,碰不到地址栏。"""
+    if (win.get("exe") or "").lower() != "explorer.exe" or win.get("class") not in ("CabinetWClass", "ExploreWClass"):
+        return None
+    try:
+        h = win["hwnd"]
+        if W.other_desktop(h) or W.focus_of(h) != int(h) or _address_el(win) is not None:     # 在别的虚拟桌面上打开会把用户切过去
+            return None
+        f = uia.focused_in(h)           # Win10 读不出;Win11 是个没名字的外框(50033)
+        if f is not None and f.get("type") not in FILE_ITEM_TYPES and not (f.get("type") == 50033 and not f.get("name")):
+            return None
+        sel = uia.explorer_selection(h)
+        if not sel or len(sel) != 1 or safety.runs_program(*sel[0]):
+            return None
+        its = uia.elements(h)
+        if any(i.get("type") == 50004 and _has_focus(i) for i in its):      # 搜索框、改名框拿着光标:Win11 上外面也只报那个外框
+            return None
+        on = [i for i in its if i.get("type") in FILE_ITEM_TYPES and _selected(i)]
+        if len(on) != 1:
+            return None
+        base = str(sel[0][0]).rstrip("\\").rsplit("\\", 1)[-1].lower()      # 界面上选中的跟系统说选中的要是同一个(界面可能藏着后缀)
+        return on[0] if str(on[0].get("name") or "").strip().lower() in (base, base.rsplit(".", 1)[0]) else None
+    except Exception:   # noqa: BLE001
+        return None
+
+
+# 资源管理器弹出来的菜单:老式菜单、Win11 新式菜单(后者跟悬停提示是同一个窗口类,分不开,都算)
+EXPLORER_MENUS = {"#32768", "Microsoft.UI.Content.PopupWindowSiteBridge", "Xaml_WindowedPopupClass"}
+
+
+def _is_menu_win(win):
+    return (win.get("exe") or "").lower() == "explorer.exe" and win.get("class") in EXPLORER_MENUS
+
+
+def _sel_runs(win):
+    """资源管理器里选中的有没有程序 / 脚本:True / False,读不出 None。win 是菜单窗口时,找它属于哪个资源管理器窗口;
+    找不到就把开着的资源管理器窗口和桌面都算上(宁可多拦)。"""
+    hs = [win["hwnd"]]
+    if win.get("class") not in EXPLORER_VIEWS:
+        try:
+            cur, hs = win["hwnd"], []
+            for _ in range(8):
+                cur = inputs.u.GetWindow(cur, 4)            # GW_OWNER
+                if not cur:
+                    break
+                if W.cls(cur) in EXPLORER_VIEWS:
+                    hs = [int(cur)]
+                    break
+            if not hs:
+                hs = [w["hwnd"] for w in W.list_windows() if (w.get("exe") or "").lower() == "explorer.exe" and w.get("class") in EXPLORER_VIEWS]
+        except Exception:   # noqa: BLE001
+            return None
+    got = [uia.explorer_selection(h) for h in hs]
+    if any(safety.runs_program(*x) for g in got if g for x in g):
+        return True
+    return None if not got or None in got else False
+
+
+def _drop_run_why(win, p):
+    """资源管理器 / 桌面里拖动的终点落在程序、脚本图标上 = 用它打开拖过去的文件(也就是运行它)→ 返回说明;落在文件夹、文档、空白处 None。"""
+    if (win.get("exe") or "").lower() != "explorer.exe" or win.get("class") not in EXPLORER_VIEWS:
+        return None
+    try:
+        on = [i for i in uia.elements(win["hwnd"], 3000) if i.get("type") in FILE_ITEM_TYPES and i.get("rect")
+              and i["rect"][0] <= p[0] < i["rect"][0] + i["rect"][2] and i["rect"][1] <= p[1] < i["rect"][1] + i["rect"][3]]
+        if not on:
+            return None
+        got = uia.explorer_lookup(win["hwnd"], min(on, key=lambda i: i["rect"][2] * i["rect"][3])["name"])
+    except Exception:   # noqa: BLE001
+        return safety.DROP_RUN
+    return safety.DROP_RUN if not got or any(safety.runs_program(*x) for x in got) else None
+
+
+def _open_item_at(win, e, x, y):
+    """资源管理器(窗口、桌面、右键菜单)里点「打开」「以管理员身份运行」「安装」这类项、而选中的是程序 / 脚本 → refused(定下「一起拦」)。
+    按位置点的(e=None)从控件清单里找这一点上是谁。"""
+    if (win.get("exe") or "").lower() != "explorer.exe" or not (win.get("class") in EXPLORER_VIEWS or _is_menu_win(win)):
+        return None
+    if e is None or e.get("type") == 50020:       # 50020 = 按钮、菜单项里单独列出来的文字:看它落在哪个按钮上
+        try:
+            on = [i for i in uia.elements(win["hwnd"]) if i["type"] in TAP_CHECK_TYPES
+                  and i["rect"][0] <= x < i["rect"][0] + i["rect"][2] and i["rect"][1] <= y < i["rect"][1] + i["rect"][3]]
+        except Exception:   # noqa: BLE001
+            return None if _sel_runs(win) is False else _refused(safety.RUN_FILE_UNKNOWN)
+        e = min(on, key=lambda i: i["rect"][2] * i["rect"][3]) if on else None
+    if e is None or e.get("type") not in TAP_CHECK_TYPES or not safety.opens_item(e.get("name")):
+        return None
+    st = _sel_runs(win)
+    if st is False:
+        return None
+    return _refused(safety.RUN_FILE_UNKNOWN if st is None else safety.RUN_MENU_ITEM.format(name=str(e["name"]).strip()[:30]))
+
+
+def _menu_letter_why(win):
+    """菜单开着、选中的是程序 / 脚本:按字母(O = 打开、A = 以管理员身份运行)、空格就等于点菜单项 → 返回说明;不是返回 None。"""
+    if (win.get("exe") or "").lower() != "explorer.exe":
+        return None
+    if not _is_menu_win(win):
+        if win.get("class") not in EXPLORER_VIEWS:
+            return None
+        try:
+            if not any(W.cls(h) in EXPLORER_MENUS for h in W.process_windows(W.pid_tid(win["hwnd"])[0])):
+                return None
+        except Exception:   # noqa: BLE001
+            return None
+    st = _sel_runs(win)
+    return None if st is False else (safety.RUN_FILE_UNKNOWN if st is None else safety.RUN_MENU_KEY)
+
+
+def _space_button_why(win):
+    """光标在工具栏「打开」「运行」这类按钮上、选中的是程序 / 脚本:按空格 = 点它。"""
+    if (win.get("exe") or "").lower() != "explorer.exe" or win.get("class") not in EXPLORER_VIEWS:
+        return None
+    try:
+        f = uia.focused_in(win["hwnd"])
+    except Exception:   # noqa: BLE001
+        return None
+    if not f or f.get("type") not in TAP_CHECK_TYPES or not safety.opens_item(f.get("name")):
+        return None
+    st = _sel_runs(win)
+    return None if st is False else (safety.RUN_FILE_UNKNOWN if st is None else safety.RUN_FILE)
 
 
 def _known_field(win, field):
@@ -1411,10 +1770,21 @@ def _type_one(app, text, enter=False, at=None, allow=None):
         safety.check_text(text, win=win)     # sudo 那条按目标程序能不能执行命令判断(照 Mac)
     except safety.Refused as ex:
         return _refused(ex)
+    if _is_browser(win):
+        return _refused(NO_USER_BROWSER)
+    if _run.palette_hit(_run_family(win), text):     # 往编辑器命令面板里打运行 / 调试 / 任务 / 终端类命令名
+        return _run_refused()
     h = win["hwnd"]
     r0, field = None, None
+    if at is None:
+        blocked = _term_focus_block(win)
+        if blocked:
+            return blocked
     if at is not None:
         ax_, ay_, field = _resolve(app, at, h)
+        blocked = _term_block(win, field)
+        if blocked:
+            return blocked
         kind = safety.field_secret(field)        # 验证码 / 新密码 / 银行卡框同样不打
         if kind:
             return _refused(safety.SECRET_TYPE.format(kind=kind))
@@ -1442,6 +1812,11 @@ def _type_one(app, text, enter=False, at=None, allow=None):
             safety.check_address_text(text)
         except safety.Refused as ex:
             return _refused(ex)
+    why = _menu_letter_why(win)              # 菜单开着时打字 = 按菜单的快捷字母
+    if why:
+        return _refused(why)
+    if "\n" in str(text).replace("\r", "\n") and _in_file_list(win):
+        return _refused(safety.RUN_FILE_UNKNOWN)     # 文件列表里打字是「跳到叫这个名字的文件」,中间的换行就是对跳到的文件按回车
     dlg = _blocking_dialog(h, field)
     if dlg is not None:
         return dict(outcome="failed", route=None, tried=[], png=None,
@@ -1499,7 +1874,7 @@ def _type_one(app, text, enter=False, at=None, allow=None):
         r.update(outcome="partial", reason=f"打到第 {ex.n} 个字(共 {ex.total} 个)停了:{ex.why}。前面的可能已经打进去,后面的没打、"
                                             "没按回车。先 see 看看打到了哪,只补没打的那部分")
         if _is_busy(ex.why):
-            r["code"] = "user_busy"
+            r["code"] = "busy" if KEYS_BUSY_MARK in ex.why else "user_busy"
         if enter:
             r["enter"] = "skipped"
         return r
@@ -1604,6 +1979,9 @@ def _type_one(app, text, enter=False, at=None, allow=None):
         if r["outcome"] == "delivered" and _in_address(win, field) and not _address_now_folder(win, field):
             r["enter"] = "skipped"      # 地址栏里整串(不只是这次打的字)不是已有文件夹就不按回车
             r["note"] = safety.NOT_FOLDER_ENTER
+        elif r["outcome"] == "delivered" and _run_file_why(win):       # 文件列表里打字会跳到那个文件:是程序就不按回车
+            r["enter"] = "skipped"
+            r["note"] = _run_file_why(win) or safety.RUN_FILE_UNKNOWN
         elif r["outcome"] == "delivered" and r.get("route") == "真键盘":
             # 字是借真键盘打进去的(后台打不进),回车也借真键盘按,别再走后台键
             from seeu.win import real
@@ -1621,8 +1999,12 @@ def _type_one(app, text, enter=False, at=None, allow=None):
             if _is_browser(win):
                 _FIELD.pop(h, None)
         elif r["outcome"] == "delivered":
-            inputs.key(h, "return", target=target)
-            r["enter"] = "sent"
+            try:
+                inputs.key(h, "return", target=target)
+                r["enter"] = "sent"
+            except inputs.KeysBusy as ex:       # 字已经进去了,别报成失败让 AI 整段重打
+                r["enter"] = "skipped"
+                r["note"] = ((r.get("note") or "") + ";" + ENTER_KEYS_BUSY + f"({ex})").lstrip(";")
             if _is_browser(win):
                 _FIELD.pop(h, None)     # 回车可能跳了页,记住的输入框作废(同 press 里的回车)
         else:
@@ -1640,6 +2022,7 @@ ASK_WHAT_EN = {
     BORROW_TYPE: "Typing these characters with your keyboard (brings the window to the front for about 0.2 s, then puts it back)",
     BORROW_TYPE_ENTER: "Typing these characters and pressing Enter (brings the window to the front for about 0.2 s, then puts it back)",
 }
+ENTER_KEYS_BUSY = "字打进去了,回车没按:要回车就 see 看一眼,再单独按一次"
 ENTER_REAL_SKIPPED = "字是借真键盘打进去的,回车没按成(目标窗口不在最前面了,或用户正在用电脑);要回车就 see 看一眼再按"
 
 
@@ -1860,10 +2243,21 @@ def press(app, key, *mods, at=None):
         safety.check_keys(key, mods, win["exe"], win)
     except (safety.Refused, ValueError) as ex:
         return _refused(ex)
+    if _is_browser(win):
+        return _refused(NO_USER_BROWSER)
+    if _run.key_hit(_run_family(win), "pc", safety.norm_key(key), safety.norm_mods(mods)):
+        return _run_refused(_run.key_text(safety.norm_key(key), safety.norm_mods(mods)))     # 编辑器里的运行 / 调试键(F5、Shift+F10…)不按
     h = win["hwnd"]
     field = None
+    if at is None:
+        blocked = _term_focus_block(win)
+        if blocked:
+            return blocked
     if at is not None:
         ax_, ay_, field = _resolve(app, at, h)
+        blocked = _term_block(win, field)
+        if blocked:
+            return blocked
         try:
             _check_name(field, win)  # 带 target 按键会先点它,危险名字的按钮同样不点
         except safety.Refused as ex:
@@ -1888,9 +2282,16 @@ def press(app, key, *mods, at=None):
     if (len(str(key)) == 1 or safety.norm_key(key) == "space") and not set(safety.norm_mods(mods)) - {"shift"} \
             and _in_address(win, field):
         return _refused(safety.NOT_ADDRESS_KEY)      # 一个个按字符拼出命令,再打文件夹路径带回车就绕过去了
+    if at is None and safety.norm_key(key) in ("return", "enter") and not safety.norm_mods(mods):
+        it = _file_no_focus(win)
+        if it is not None:
+            r = _ladder(h, [("后台打开", lambda: _invoke_capped(it, lambda: _run_file_why(win)))], read=_reader(h))
+            if r["outcome"] == "ineffective":
+                r.update(outcome="unverified", reason=FILE_OPENED)
+            return r
     if safety.norm_key(key) in ("return", "enter") and _in_address(win, field):
         # 地址栏里回车 = 运行里面的东西 → 只在地址栏里现在是已有文件夹时才按(读不出来也不按)
-        cur = None
+        cur = el = None
         try:
             el = _address_el(win)
             if el is None and field is not None and safety.is_address(field.get("name") or field.get("text")):
@@ -1899,7 +2300,20 @@ def press(app, key, *mods, at=None):
         except Exception:   # noqa: BLE001
             cur = None
         if not safety.folder_ok(cur):
-            return _refused(safety.NOT_FOLDER_ENTER)
+            # 光标读不出、选中的是程序 / 脚本 → 同样不按,只是把原因说准
+            return _refused(safety.RUN_FILE if el is None and _run_file_why(win) == safety.RUN_FILE else safety.NOT_FOLDER_ENTER)
+    def run_why():
+        """这个键现在按下去会不会运行选中的程序 / 脚本。"""
+        ks, ms = safety.norm_key(key), set(safety.norm_mods(mods))
+        if ks in ("return", "enter"):
+            # Alt+回车 = 看属性,不拦;菜单开着时不算这个例外(会执行选中的菜单项)
+            return _menu_letter_why(win) if ms == {"alt"} else _run_file_why(win)
+        if (len(str(key).strip()) == 1 or ks == "space") and not ms - {"shift", "alt"}:
+            return _menu_letter_why(win) or (_space_button_why(win) if ks == "space" else None)
+        return None
+    why = run_why()
+    if why:
+        return _refused(why)
     target = inputs.type_target(h)
     kind = _secret_focus(h, target) if safety.key_enters(key, mods) else None
     if kind:        # Ctrl+V / Shift+Insert 粘贴也在 key_enters 里,验证码 / 新密码 / 银行卡框同样不按
@@ -1921,6 +2335,9 @@ def press(app, key, *mods, at=None):
     def bg():
         if resel:
             _select_all(h, target)
+        w = run_why()           # 查完到真按隔着截图、读控件,用户可能刚点了别的文件 → 按之前再查一次
+        if w:
+            raise safety.Refused(w)
         inputs.key(h, "backspace" if resel else nk, mods, target=target)      # 全选着时删除 = 退格;微信认「删除」键不稳
     r = _ladder(h, [("后台按键", bg)], read=_reader(h))
     if nk == "a" and list(mods) == ["ctrl"] and _qt5(h) and "目标窗口自己跑到了前台,已还回去" in str(r.get("note")):
@@ -1956,6 +2373,8 @@ def scroll(app, dy=0, dx=0, at=None):
         win = _win(app)
     except safety.Refused as ex:
         return _refused(ex)
+    if _is_browser(win):
+        return _refused(NO_USER_BROWSER)
     h = win["hwnd"]
     if at is None:
         x0, y0, w, hh = win["rect"]
@@ -1974,6 +2393,9 @@ def scroll(app, dy=0, dx=0, at=None):
             how.append("辅助功能滚动")
         steps.append(("后台滚动(辅助功能)", _uia_scroll))
     r = _ladder(h, steps)
+    waiting = _keys_busy(r)
+    if waiting:
+        return waiting
     if how:
         r["how"] = how[-1]
     if r["outcome"] == "ineffective" and win["class"] == "Chrome_WidgetWin_1" and not any(
@@ -1989,6 +2411,7 @@ USAGE = """SeeU(Windows 预览):python -m seeu see|tap|type|scroll|press|longpre
   python -m seeu windows                     列出开着的窗口(App 写程序名就行,如 Notepad、chrome)
   python -m seeu see Notepad                 截图 + 编号清单
   python -m seeu tap Notepad 3               按编号点(也可写名字,或屏幕点 x y)
+  python -m seeu select Notepad 3 "一段字" [2] 选中输入框里的一段字(有好几处时写第几处)
   python -m seeu type Notepad "你好" [--enter] [--at 编号]
   python -m seeu scroll Notepad -600         负数 = 往下翻
   python -m seeu press Notepad a ctrl [--at 编号]   按键(可带 ctrl / shift / alt)
@@ -2010,6 +2433,7 @@ USAGE_EN = """SeeU (Windows preview): python -m seeu see|tap|type|scroll|press|l
   python -m seeu windows                     list the open windows (App = the program name, e.g. Notepad, chrome)
   python -m seeu see Notepad                 screenshot + numbered list
   python -m seeu tap Notepad 3               click by number (or a name, or a screen point x y)
+  python -m seeu select Notepad 3 "some text" [2]  select part of a field's text (which match, if several)
   python -m seeu type Notepad "hello" [--enter] [--at number]
   python -m seeu scroll Notepad -600         negative = scroll down
   python -m seeu press Notepad a ctrl [--at number]   press a key (with ctrl / shift / alt)
@@ -2086,6 +2510,9 @@ def _bad_args(cmd, rest):
     return None
 
 
+from seeu.common.pick_text import BAD_ARGS as BAD_SELECT      # noqa: E402
+
+
 def main(argv=None):
     a = list(sys.argv[1:] if argv is None else argv)
     if a[:1] == ["windows"]:
@@ -2125,6 +2552,10 @@ def main(argv=None):
                      + {COVER_WHY: "请让窗口露出来一点再 see", DESK_WHY: "请切到那个桌面再 see"}.get(v["stale"], "等几秒再 see"))
             print(_lg.L("截图:", "Screenshot:"), v["png"])
             return 0
+        if cmd == "select":                      # select <App> <输入框编号或名字> "要选的字" [第几处]
+            if len(rest) < 2:
+                raise RuntimeError(BAD_SELECT)
+            return _report(select_text(app, rest[0], rest[1], nth=rest[2] if len(rest) > 2 else None))
         if cmd == "tap":
             t = (float(rest[0]), float(rest[1])) if len(rest) == 2 and all(
                 x.replace(".", "").lstrip("-").isdigit() for x in rest) else rest[0]
@@ -2215,6 +2646,7 @@ try:
 
     see = _sched.scheduled("see", lease=False)(see)
     tap = _sched.scheduled("tap", positional=_by_pos, focus=True)(tap)
+    select_text = _sched.scheduled("select_text", focus=True)(select_text)
     long_press = _sched.scheduled("long_press", positional=_by_pos, focus=True)(long_press)
     drag = _sched.scheduled("drag", positional=lambda a, k: (lambda p: tuple(p[0][:2]) if p else True)(a[0] if a else k.get("pts")),
                             focus=True)(drag)

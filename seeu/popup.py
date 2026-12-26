@@ -160,6 +160,11 @@ def _give_back(was, app_now):
     """菜单把 App 带到了最前面 → 切回原来的。用户自己换到了别的 App 就不动。"""
     import subprocess
     if was and was != app_now and _front() == app_now:
+        try:                                   # 菜单把它带到了前面 → 悬浮标说一声(切回之前)
+            from seeu import act
+            act.jump_notice(app_now)
+        except Exception:   # noqa: BLE001
+            pass
         try:
             subprocess.run(["osascript", "-e", "on run a", "-e", "tell application (item 1 of a) to activate", "-e", "end run", was],
                            timeout=5, capture_output=True, check=False)

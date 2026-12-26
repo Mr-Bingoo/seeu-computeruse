@@ -46,6 +46,8 @@ def available():
 
 
 def _send(pid, ev, auth):
+    if bg._dry("后台按键", pid):       # 试运行开关,见 bgclick.dry_run
+        return
     p = ev.__c_void_p__().value
     if auth:
         bg._attach_auth(p, pid)

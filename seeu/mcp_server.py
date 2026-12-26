@@ -37,8 +37,13 @@ if os.environ.pop("PYTHONNOUSERSITE", None) is not None:
 # Claude 聊天页:客户端用 disclaimer 直接拉起 Python → 系统把授权算在 Python 自己头上(谁拉起 Python 都白拿)。
 # 这时本进程就是自己的"负责进程" → 原地换成 SeeU 小程序(seeu/launcher/SeeU.app),由它再拉起本服务,授权只认「SeeU」。
 # 小程序拉起的那份负责进程是 SeeU,不会再转;问不到负责进程(私有接口失效)就照旧跑。改客户端设置没用:客户端开着时会把设置写回去。
+# 在 TRAE 的命令行里直接跑小程序,小程序拉起的这份 Python 仍被系统算成「自己负责」
+# → 又转给小程序 → 又拉起 Python……一条链无限长(每秒十来个,发现时两千多个进程)。
+# 加防循环记号:转之前设 SEEU_VIA_LAUNCHER,带着它进来的(= 已经转过一次)不再转;记号用完就摘掉,不传给后面拉起的子程序。
 def _via_launcher():
     exe = os.path.join(os.path.dirname(os.path.abspath(__file__)), "launcher", "SeeU.app", "Contents", "MacOS", "SeeU")
+    if os.environ.pop("SEEU_VIA_LAUNCHER", None) is not None:
+        return
     if sys.platform != "darwin" or not os.access(exe, os.X_OK) or os.environ.get("SEEU_NO_LAUNCHER"):
         return
     try:
@@ -49,6 +54,7 @@ def _via_launcher():
             return
     except Exception:
         return
+    os.environ["SEEU_VIA_LAUNCHER"] = "1"
     os.execv(exe, [exe])
 
 
@@ -90,6 +96,8 @@ How to work (look → act → look again):
    failed with code shot_untrusted = the screenshot of that window is out of date (it's covered, on another desktop, or the screen is off), so SeeU didn't act by screen position: use a list number, menu or key instead, or ask the user to uncover the window, then call seeu_see again;
    refused with code background_tab = a key can only go to the browser tab shown in front, and the tab you gave is behind it:
    nothing was tapped or pressed; ask the user to bring that tab to the front, or use seeu_type to put text into the field;
+   refused with code run_in_editor = that key, button, menu item or command would run or debug code in an editor (F5, Run…): SeeU leaves
+   this to the user — ask them to press it themselves and don't look for another way to run it;
    refused with code permission_prompt = the browser itself is asking the user for a permission: tell the user which one and let them answer it;
    refused = blocked by a safety rule or the allow list — stop and pass
    the reason to the user, do not try to work around it (allow list: ask the user whether to add the site, see 5); failed = an error occurred, call seeu_see first;
@@ -97,7 +105,7 @@ How to work (look → act → look again):
    retry, or do something else first; if it keeps happening, tell the user several tasks are using that app;
    failed with code focus_moved = another task changed the app's focus after your last step: for seeu_type redo it passing
    target (the field's number) so SeeU taps the field and types in one go; for seeu_press pass target too (SeeU taps the field, then presses);
-   failed with code stale = you waited in the queue and the window moved or changed meanwhile: seeu_see again before tapping;
+   failed with code stale = you waited in the queue (or for the user to stop) and the window moved or changed meanwhile: seeu_see again before tapping;
    failed with code wrong_window = the focused field is in another window of that app: tap the field in the right window first;
    failed with code no_reply = the app didn't answer (it may be hung), nothing was pressed: wait a few seconds, then seeu_see
    before trying again; if it keeps happening, tell the user the app may be hung (don't retry with just the app name);
@@ -149,7 +157,8 @@ Fill in the why parameter of every action with one sentence explaining the step.
 Report to the user in plain language (e.g. "Added a new note with 3 lines in Notes, verified."), not with outcome codes."""
 
 APP = {"type": "string", "description": "App name (process name): TextEdit, Notes, Safari, Google Chrome, iPhone Mirroring, BlueStacks… "
-                                         "For one of several windows write the app name + the window title, e.g. \"Gemini「General」\""}
+                                         "For one of several windows write the app name + the window title, e.g. \"Gemini「General」\". "
+                                         "The MuMu emulator: \"MuMu安卓设备「instance name」\" (each Android instance is its own window)"}
 WHY = {"type": "string", "description": "One sentence: why you are doing this step (logged and shown on the SeeU overlay)"}
 TAB = {"type": "string", "description": "Browser only: tab id (from seeu_web_open / seeu_web_tabs). Omit = current tab"}
 BUTTON = {"type": "string", "enum": ["left", "right", "hover"],
@@ -162,6 +171,10 @@ MENU_ITEM = {"type": "string", "description": "Only with button=right and px, py
 TARGET = {"type": "string", "description": "A number from the seeu_see list (recommended), or text exactly as it appears in the list"}
 TARGET_AT = {"type": "string", "description": "Optional: scroll with the pointer over this item (a number from the seeu_see list, "
                                               "or its text) instead of the middle of the window. Not used on web pages"}
+SELECT_TEXT = {"type": "string", "description": "Select part of the text in an app's text field instead of clicking: the exact text to select. "
+                                                "Needs target = that field's number. Done in the background, the mouse is not borrowed. Then seeu_type "
+                                                "(replaces it) or seeu_press (e.g. delete) WITHOUT target. Not on web pages"}
+NTH = {"type": "integer", "description": "Only with select_text, when that text appears more than once: which one, counting from 1"}
 PX = {"type": "number", "description": "Horizontal pixel on the latest seeu_see screenshot (top-left is 0)"}
 PY = {"type": "number", "description": "Vertical pixel on the latest seeu_see screenshot (top-left is 0)"}
 ALLOW = {"type": "string", "enum": ["once", "auto"],
@@ -190,7 +203,7 @@ TOOLS = [
           "the latest seeu_see screenshot (for targets not in the list — SeeU converts it); x, y = screen point coordinates "
           "(the numbers in brackets in the list).",
           {"app": APP, "target": TARGET, "px": PX, "py": PY, "x": {"type": "number"}, "y": {"type": "number"},
-           "tab": TAB, "button": BUTTON, "menu_item": MENU_ITEM, "allow_real": ALLOW, "why": WHY}),
+           "tab": TAB, "button": BUTTON, "menu_item": MENU_ITEM, "select_text": SELECT_TEXT, "nth": NTH, "allow_real": ALLOW, "why": WHY}),
     _tool("seeu_type", "Type into the focused text field (tap the field first). In a browser pass a target (the field's number) "
           "so the result can be verified; without one, the keys go to the tab showing in the browser (for canvas pages like "
           "Feishu Sheets / Google Docs; unverified, Return not pressed; in a sheet, tab = next column and newline = next row). With a target, the text replaces what is in that field (see mode). "
@@ -519,9 +532,24 @@ def _web_tap(web, a, app, t):
     return r
 
 
+def _do_select(a, web):
+    """seeu_tap 带 select_text:在程序的输入框里选中一段字(后台,不借鼠标)。"""
+    import seeu
+    from seeu.common import pick_text as pt
+    if web:
+        r = pt.failed(pt.NO_WEB, "bad_args")
+    elif a.get("target") in (None, ""):
+        r = pt.failed(pt.NOT_FIELD, "bad_args")
+    else:
+        r = _window_switched(a) or seeu.select_text(a["app"], str(a["target"]), a["select_text"], nth=a.get("nth"))
+    return [_result_text(r)], r.get("outcome") in ("failed", "refused")
+
+
 def do_tap(a):
     import seeu
     app, web = a["app"], _web(a["app"])
+    if a.get("select_text") not in (None, ""):
+        return _do_select(a, web)
     btn = str(a.get("button") or "left").strip().lower()
     if btn in ("right", "hover"):          # 右键 / 悬停,只认编号(按位置右键会绕开网页名单)
         item = str(a.get("menu_item") or "").strip()
@@ -1138,6 +1166,8 @@ def _show_why(name, a):
                 act_ = "看画面"
         if name == "seeu_tap" and str(a.get("button") or "").lower() in ("right", "hover"):
             act_ = "右键" if str(a.get("button")).lower() == "right" else "悬停"
+        if name == "seeu_tap" and a.get("select_text"):
+            act_ = "选中文字"
         if name == "seeu_tap" and not act_:     # 浏览器里点按钮,卡片标题写「点击」(镜像等照旧认点击处的字)
             try:
                 from seeu import web as _web

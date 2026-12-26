@@ -90,6 +90,9 @@ _sig(gdi32.GetDIBits, [wt.HDC, wt.HBITMAP, wt.UINT, wt.UINT, ctypes.c_void_p, ct
 _sig(kernel32.OpenProcess, [wt.DWORD, wt.BOOL, wt.DWORD], wt.HANDLE)
 _sig(kernel32.QueryFullProcessImageNameW, [wt.HANDLE, wt.DWORD, wt.LPWSTR, ctypes.POINTER(wt.DWORD)], wt.BOOL)
 _sig(kernel32.CloseHandle, [wt.HANDLE], wt.BOOL)
+_sig(kernel32.CreateMutexW, [ctypes.c_void_p, wt.BOOL, wt.LPCWSTR], wt.HANDLE)
+_sig(kernel32.WaitForSingleObject, [wt.HANDLE, wt.DWORD], wt.DWORD)
+_sig(kernel32.ReleaseMutex, [wt.HANDLE], wt.BOOL)
 _sig(kernel32.GetCurrentThreadId, [], wt.DWORD)
 _sig(kernel32.GetTickCount, [], wt.DWORD)
 

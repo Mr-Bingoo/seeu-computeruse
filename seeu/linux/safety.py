@@ -397,6 +397,13 @@ def check_unlocked():
         raise Refused("屏幕锁着(或屏保开着),SeeU 什么都不做;等你解锁后再说")
 
 
+def check_web_unlocked():
+    """网页工具用:只在真锁着时拒。小插件没装好 / 还没重新登录不算 —— 隐形浏览器用不着它,别因此把网页也停了。"""
+    from seeu.linux import shell
+    if shell.locked() and not shell.not_loaded():
+        raise Refused("屏幕锁着(或屏保开着),SeeU 什么都不做;等你解锁后再说")
+
+
 # ---------------------------------------------------------------- 菜单(照 Mac safety.check_menu)
 # Mac 那份 + Linux 多两样:注销 / 挂起 / 关机这类会话菜单;「运行 / 执行」(FeatherPad 这类编辑器的「Run」直接把文件当程序跑)
 # 安全对齐:补繁体「永久刪除」、Sign out / Log off(同 Windows)

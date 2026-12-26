@@ -373,7 +373,7 @@ def serve():
             info = dict(info, borrow=st["borrow"])
         lk = min(1.0, (now - st["light_t0"]) / 0.22) if st["light_open"] else 0.0
         ui = dict(light=st["light"], light_k=F.ease(lk) if lk < 1 else 1.0, why=st["why"], isee=st["isee"], more=st["more"],
-                  qmore=st.get("qmore"), mouse=st.get("mouse"))
+                  qmore=st.get("qmore"), mouse=st.get("mouse"), rest=F.resting(now, st["last_msg"], st["borrow"]))
         ntc.ui(ui, now)
         al = F.alive_tasks(tasks, now)
         if st["solo"] and not any(t_["key"] == st["solo"] for t_ in al):
