@@ -127,12 +127,12 @@ block-beta
   D1<["&nbsp;"]>(down):6
   H2["② SeeU"]:6
   J["Decisions<br/>entry: pick route · switch · verify · report<br/>safety rules · step aside · no clicks by an untrustworthy picture<br/>I See"]:2
-  R["Routes<br/>background browser (debugging port)<br/>read controls · post window messages<br/>borrow the front · borrow the real mouse"]:2
+  R["Routes<br/>background browser (debugging port)<br/>read controls · post window messages<br/>borrow the foreground · borrow the real mouse"]:2
   FB["Seeing and feedback<br/>window capture + OCR<br/>floating window · island · agent cursor<br/>toast · check · evidence"]:2
   D2<["&nbsp;"]>(down):6
   H3["③ System abilities it relies on (no permissions to grant)"]:6
   P1["Control interface<br/>(UI Automation)"]:2
-  P3["Mouse / keyboard messages to the window<br/>then borrow the front / real mouse"]:2
+  P3["Mouse / keyboard messages to the window<br/>then borrow the foreground / real mouse"]:2
   P4["Window capture · built-in Windows OCR<br/>debugging port (Chrome / Edge)"]:2
   D3<["&nbsp;"]>(down):6
   H4["④ Three kinds of scenario"]:6
@@ -169,7 +169,7 @@ block-beta
 
 ## ② Capability matrix
 
-Legend: ✅ background, no disturbance · ⚡ briefly borrows the front window or your mouse · ⚠️ with conditions · ❌ not possible
+Legend: ✅ background, no disturbance · ⚡ briefly borrows the foreground or your mouse · ⚠️ with conditions · ❌ not possible
 
 **Mac**
 
@@ -196,7 +196,7 @@ For emulators we suggest ADB first (Android's official debugging tool, a public 
 
 <table>
 <tr><th align="center" width="17%">Scenario</th><th align="center" width="10%">Read content</th><th align="center" width="15%">Click</th><th align="center" width="10%">Type</th><th align="center" width="10%">Scroll</th><th align="center" width="19%">Works while hidden</th><th align="center" width="19%">Permissions needed</th></tr>
-<tr><td align="center">Native apps (Notepad, File Explorer…)</td><td align="center">✅<br>reads controls</td><td align="center">✅<br>background click<br>⚡<br>newer UI (e.g. the new Notepad's dialogs) briefly borrows the front</td><td align="center">✅</td><td align="center">✅</td><td align="center">⚠️<br>fine when covered by other windows;minimized windows can't be seen</td><td>None</td></tr>
+<tr><td align="center">Native apps (Notepad, File Explorer…)</td><td align="center">✅<br>reads controls</td><td align="center">✅<br>background click<br>⚡<br>newer UI (e.g. the new Notepad's dialogs) briefly borrows the foreground</td><td align="center">✅</td><td align="center">✅</td><td align="center">⚠️<br>fine when covered by other windows;minimized windows can't be seen</td><td>None</td></tr>
 <tr><td align="center">Chrome / Edge pages (background browser)</td><td align="center">✅</td><td align="center">✅</td><td align="center">✅</td><td align="center">✅</td><td align="center">✅<br>never shows a window;shown only when you need to sign in yourself</td><td>None; only sites on the allow list</td></tr>
 <tr><td align="center">Electron apps (e.g. VS Code)</td><td align="center">✅<br>reads controls</td><td align="center">✅<br>background click</td><td align="center">✅<br>the input field must be named first</td><td align="center">✅</td><td align="center">❌<br>when the window is covered, clicks don't reach inside</td><td>None</td></tr>
 <tr><td align="center">Your own browser (Chrome, Edge, Firefox…)</td><td align="center">✅<br>look only</td><td align="center">❌</td><td align="center">❌</td><td align="center">❌</td><td align="center">—</td><td>Not touched: it would bypass the allow list and carries your logins; web pages go through the background browser</td></tr>
@@ -515,7 +515,7 @@ sequenceDiagram
 <tr><th align="center" width="17%">Stage</th><th align="center" width="83%">What Windows does</th></tr>
 <tr><td align="center">Before typing</td><td>Doesn't type when the screen is locked, the window runs as administrator or its program can't be identified; when the named field is a password, verification-code or bank-card field, or has a dangerous name; when the field was given by screenshot position and the screenshot can't be trusted (no click either); when a dialog blocks the window (failed). In File Explorer's address bar it only types paths of existing folders</td></tr>
 <tr><td align="center">Your own browser</td><td>Only types into a field SeeU has just clicked into</td></tr>
-<tr><td align="center">How it types</td><td>Clicks the field in the background first, then sends the characters one by one in the background; the front isn't borrowed</td></tr>
+<tr><td align="center">How it types</td><td>Clicks the field in the background first, then sends the characters one by one in the background; the foreground isn't borrowed</td></tr>
 <tr><td align="center">Verifying</td><td>First checks whether the picture, the text read back, the window title or the controls changed; if so, reads back and looks for the last 3 characters (waits up to 1.2 s more when reading back is slow). There's no step that looks for the ending by text recognition in a screenshot</td></tr>
 <tr><td align="center">Scrambled order, dropped characters</td><td>Not judged under 4 characters, nor in your own browser ("the last few characters are missing" is still judged)</td></tr>
 <tr><td align="center">Only part went in (partial)</td><td>Four cases: a line break didn't go through partway in background typing; you switched windows partway while the keyboard was borrowed; the last few characters weren't found when reading back; fewer characters read back than were typed (read once more 0.4 s later and still fewer)</td></tr>
@@ -704,12 +704,12 @@ sequenceDiagram
             S->>S: Wait until you stop
           end
           alt Same button pressed this way within 20 s and the screen didn't change
-            E->>E: Skip borrowing the front this time, go straight on to the real mouse
+            E->>E: Skip borrowing the foreground this time, go straight on to the real mouse
           else Still in use after 3 s
-            E-->>AI: refused (user_busy)<br/>"You're using the computer, not borrowing the front"
+            E-->>AI: refused (user_busy)<br/>"You're using the computer, not borrowing the foreground"
           else You stopped
             F-->>U: Cursor keeps its color, " · borrowing focus" added to its name
-            E->>R: Step 2: borrow the front and press
+            E->>R: Step 2: borrow the foreground and press
             R->>A: Front for about 0.03–0.2 s,<br/>then handed straight back
             alt It worked
               E-->>AI: delivered
@@ -742,7 +742,7 @@ sequenceDiagram
   end
 ```
 
-Main differences from the Mac (3.2): Windows has no private-interface step, background clicks are window messages; there's an extra "borrow the front and press" step, faster than the real mouse and without moving it; no system permissions to grant.
+Main differences from the Mac (3.2): Windows has no private-interface step, background clicks are window messages; there's an extra "borrow the foreground and press" step, faster than the real mouse and without moving it; no system permissions to grant.
 
 ### 3.8 Windows preview: web pages through the background browser
 
