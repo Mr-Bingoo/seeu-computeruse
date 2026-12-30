@@ -228,7 +228,7 @@ Linux 上另外几条 : 只支持 GNOME 45 以上的桌面(推荐 Wayland),SeeU 
 
 ### 3.1 一键接入(把链接丢给 AI)
 
-> 你只说一句「帮我装上 SeeU:https://github.com/Mr-Bingoo/seeu-computeruse」,剩下的 AI 照 SeeU 给它的说明自己做;要你动手的只有开权限(Mac)、sudo 装系统软件和注销重登(Linux);Windows 不用额外做什么,照 AI 的提示走就行。
+> 你只说一句「帮我装上 SeeU : <https://github.com/Mr-Bingoo/seeu-computeruse>」,剩下的 AI 照 SeeU 给它的说明自己做;要你动手的只有开权限(Mac)、sudo 装系统软件和注销重登(Linux);Windows 不用额外做什么,照 AI 的提示走就行。
 > 用插件装(Claude Code / Codex)、用 uvx 装,省掉的是下面的「下载、接入」两步,授权那段一样。
 
 ```mermaid
